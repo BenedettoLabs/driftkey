@@ -211,7 +211,7 @@ func (s *Server) handleExplain(r *http.Request) (int, any) {
 		return http.StatusConflict, apiError("the AI is already working on another request; try again in a moment")
 	}
 	defer s.aiBusy.Store(false)
-	rep, err := scan.Explain(r.Context(), s.opts.Store, p, id, s.opts.Config.AI.Redact)
+	rep, err := scan.Explain(context.WithoutCancel(r.Context()), s.opts.Store, p, id, s.opts.Config.AI.Redact)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return http.StatusNotFound, apiError("no such scan")
