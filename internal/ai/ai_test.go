@@ -61,8 +61,10 @@ func TestUnreachable(t *testing.T) {
 
 func TestOpenAI(t *testing.T) {
 	var got struct {
-		Model    string        `json:"model"`
-		Messages []chatMessage `json:"messages"`
+		Model       string        `json:"model"`
+		Messages    []chatMessage `json:"messages"`
+		Temperature *float64      `json:"temperature"`
+		Seed        *int          `json:"seed"`
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer k" {
@@ -88,6 +90,9 @@ func TestOpenAI(t *testing.T) {
 	}
 	if got.Model != "llama3.1" || got.Messages[0].Role != "system" || got.Messages[0].Content != "sys" {
 		t.Errorf("request = %+v", got)
+	}
+	if got.Temperature == nil || *got.Temperature != 0 || got.Seed == nil {
+		t.Error("request not pinned to temperature 0 with a seed")
 	}
 	if _, err := p.Complete(context.Background(), Request{User: "refuse"}); !errors.Is(err, ErrRefused) {
 		t.Errorf("refusal: %v", err)

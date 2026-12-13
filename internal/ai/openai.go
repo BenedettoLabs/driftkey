@@ -39,6 +39,9 @@ func (p *openAI) Complete(ctx context.Context, req Request) (string, error) {
 	if req.MaxTokens > 0 {
 		body["max_tokens"] = req.MaxTokens
 	}
+	// Repeatable answers: the same scan should get the same advice.
+	body["temperature"] = 0
+	body["seed"] = 7
 	data, err := json.Marshal(body)
 	if err != nil {
 		return "", err

@@ -16,7 +16,7 @@ import (
 // and everything waiting for review on the host. The report is saved with
 // the scan, replacing an older one.
 func Explain(ctx context.Context, st *store.Store, p ai.Provider, scanID int64, redact bool) (*agent.Report, error) {
-	res, rec, err := Load(ctx, st, scanID)
+	res, rec, facts, err := load(ctx, st, scanID)
 	if err != nil {
 		return nil, err
 	}
@@ -33,10 +33,24 @@ func Explain(ctx context.Context, st *store.Store, p ai.Provider, scanID int64, 
 	if err != nil {
 		return nil, err
 	}
+	// Items waiting for review that this scan did not see are marked gone,
+	// so the model does not describe them as present. Without facts
+	// (pruned) nothing can be said either way.
+	var seen map[string]bool
+	if !res.FactsPruned {
+		seen = map[string]bool{}
+		for _, it := range baseline.Derive(facts, res.Findings) {
+			seen[it.ID()] = true
+		}
+	}
+	gone := map[string]bool{}
 	review := make([]baseline.Item, 0, len(items))
 	for _, it := range items {
 		b := baseline.Item{Kind: it.Kind, Key: it.Key, Label: it.Label}
 		_ = json.Unmarshal(it.Data, &b.Data)
+		if seen != nil && !seen[b.ID()] {
+			gone[b.ID()] = true
+		}
 		review = append(review, b)
 	}
 	rep, err := agent.Analyze(ctx, p, agent.Input{
@@ -45,6 +59,7 @@ func Explain(ctx context.Context, st *store.Store, p ai.Provider, scanID int64, 
 		Review:    review,
 		Redact:    redact,
 		FirstScan: rec.Mode == store.ModeDeep,
+		Gone:      gone,
 	})
 	if err != nil {
 		return nil, err

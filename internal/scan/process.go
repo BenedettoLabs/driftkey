@@ -338,17 +338,23 @@ func RecordFailure(ctx context.Context, st *store.Store, target string, started 
 // baseline numbers it had. Facts removed by retention come back empty with
 // FactsPruned set.
 func Load(ctx context.Context, st *store.Store, id int64) (*Result, store.ScanRecord, error) {
+	res, rec, _, err := load(ctx, st, id)
+	return res, rec, err
+}
+
+// load is Load that also returns the scan's facts.
+func load(ctx context.Context, st *store.Store, id int64) (*Result, store.ScanRecord, collect.Facts, error) {
+	var facts collect.Facts
 	rec, fs, raw, err := st.GetScan(ctx, id)
 	if err != nil {
-		return nil, rec, err
+		return nil, rec, facts, err
 	}
 	if rec.Status != store.ScanOK {
-		return nil, rec, nil
+		return nil, rec, facts, nil
 	}
-	var facts collect.Facts
 	if raw != nil {
 		if err := json.Unmarshal(raw, &facts); err != nil {
-			return nil, rec, err
+			return nil, rec, facts, err
 		}
 	}
 	findings := make([]checks.Finding, 0, len(fs))
@@ -380,7 +386,7 @@ func Load(ctx context.Context, st *store.Store, id int64) (*Result, store.ScanRe
 	if c, err := st.BaselineCounts(ctx, rec.HostID); err == nil {
 		res.Baseline = c
 	}
-	return res, rec, nil
+	return res, rec, facts, nil
 }
 
 // AcceptLatest accepts every item of the host's latest successful scan and
