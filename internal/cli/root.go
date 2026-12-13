@@ -49,7 +49,7 @@ func newRootCmd() *cobra.Command {
 	root.SetVersionTemplate("driftkey {{.Version}}\n")
 	root.PersistentFlags().StringVar(&opts.configPath, "config", "", "config file (default ~/.config/driftkey/config.yaml)")
 
-	root.AddCommand(newScanCmd(opts), newVersionCmd())
+	root.AddCommand(newScanCmd(opts), newUICmd(opts), newVersionCmd())
 	return root
 }
 

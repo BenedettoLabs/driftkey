@@ -10,7 +10,7 @@ import (
 
 	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/collect"
-	"github.com/BenedettoLabs/driftkey/internal/transport"
+	"github.com/BenedettoLabs/driftkey/internal/scan"
 )
 
 func sampleReport(findings []checks.Finding, errs ...error) report {
@@ -20,7 +20,9 @@ func sampleReport(findings []checks.Finding, errs ...error) report {
 		Processes:   make([]collect.Process, 3),
 		Keys:        make([]collect.AuthKey, 2),
 	}
-	return newReport(transport.Target{HostName: "127.0.0.1", Port: "60022", User: "nick"}, f, errs, findings, 1500*time.Millisecond)
+	res := scan.NewResult(f, errs, findings)
+	res.Addr, res.User, res.DurationMS = "127.0.0.1:60022", "nick", 1500
+	return newReport(res)
 }
 
 func TestTextNoFindings(t *testing.T) {

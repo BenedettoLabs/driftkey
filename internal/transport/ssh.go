@@ -107,26 +107,35 @@ func ResolveTarget(dest string, configFiles []string) (Target, error) {
 }
 
 func loadSSHConfigs(patterns []string) ([]*ssh_config.Config, error) {
+	_, cfgs, err := loadSSHConfigFiles(patterns)
+	return cfgs, err
+}
+
+// loadSSHConfigFiles parses every file matching the patterns and returns
+// the file names alongside the parsed configs.
+func loadSSHConfigFiles(patterns []string) ([]string, []*ssh_config.Config, error) {
+	var names []string
 	var out []*ssh_config.Config
 	for _, pat := range patterns {
 		matches, err := filepath.Glob(config.ExpandHome(pat))
 		if err != nil {
-			return nil, fmt.Errorf("ssh config pattern %q: %w", pat, err)
+			return nil, nil, fmt.Errorf("ssh config pattern %q: %w", pat, err)
 		}
 		for _, m := range matches {
 			f, err := os.Open(m)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			c, err := ssh_config.Decode(f)
 			f.Close()
 			if err != nil {
-				return nil, fmt.Errorf("parse %s: %w", m, err)
+				return nil, nil, fmt.Errorf("parse %s: %w", m, err)
 			}
+			names = append(names, m)
 			out = append(out, c)
 		}
 	}
-	return out, nil
+	return names, out, nil
 }
 
 // DialSSH connects to a target and probes it.

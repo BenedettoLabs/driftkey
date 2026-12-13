@@ -14,8 +14,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/BenedettoLabs/driftkey/internal/checks"
-	"github.com/BenedettoLabs/driftkey/internal/collect"
-	"github.com/BenedettoLabs/driftkey/internal/transport"
+	"github.com/BenedettoLabs/driftkey/internal/scan"
 )
 
 type scanOpts struct {
@@ -51,19 +50,8 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, cfg.Scan.Timeout)
-	defer cancel()
-
-	files := append(append([]string{}, o.sshConfigs...), cfg.SSH.ConfigFiles...)
-	target, err := transport.ResolveTarget(dest, files)
-	if err != nil {
-		return err
-	}
-
-	start := time.Now()
-	t, err := transport.DialSSH(ctx, target, transport.SSHOptions{
-		KnownHosts: cfg.SSH.KnownHosts,
-		Sudo:       cfg.Scan.Sudo,
+	res, err := scan.Run(ctx, cfg, dest, scan.Options{
+		SSHConfigs: o.sshConfigs,
 		OnNewHostKey: func(host string, key ssh.PublicKey) {
 			fmt.Fprintf(os.Stderr, "Pinned new host key for %s: %s\n", host, ssh.FingerprintSHA256(key))
 		},
@@ -71,26 +59,14 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 	if err != nil {
 		return err
 	}
-	defer t.Close()
 
-	facts, errs := collect.All(ctx, t)
-	r := newReport(target, facts, errs, checks.RunAll(facts), time.Since(start))
+	r := newReport(res)
 	if o.format == "json" {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
 		return enc.Encode(r)
 	}
 	return r.writeText(out)
-}
-
-// Counts summarizes how much was collected.
-type Counts struct {
-	Processes int `json:"processes"`
-	Sockets   int `json:"sockets"`
-	Users     int `json:"users"`
-	Cron      int `json:"cron"`
-	Units     int `json:"units"`
-	Keys      int `json:"keys"`
 }
 
 // HostInfo identifies the scanned host.
@@ -106,30 +82,22 @@ type HostInfo struct {
 type report struct {
 	Host        HostInfo         `json:"host"`
 	CollectedAt time.Time        `json:"collected_at"`
-	Counts      Counts           `json:"counts"`
+	Counts      scan.Counts      `json:"counts"`
 	Errors      []string         `json:"errors"`
 	Findings    []checks.Finding `json:"findings"`
 	took        time.Duration
 }
 
-func newReport(target transport.Target, f collect.Facts, errs []error, findings []checks.Finding, took time.Duration) report {
-	r := report{
-		Host: HostInfo{Hostname: f.Host.Hostname, Kernel: f.Host.Kernel, Release: f.Host.Release,
-			Address: target.Addr(), User: target.User},
-		CollectedAt: f.CollectedAt,
-		Counts: Counts{Processes: len(f.Processes), Sockets: len(f.Sockets), Users: len(f.Users),
-			Cron: len(f.Cron), Units: len(f.Units), Keys: len(f.Keys)},
-		Errors:   []string{},
-		Findings: findings,
-		took:     took,
+func newReport(res *scan.Result) report {
+	return report{
+		Host: HostInfo{Hostname: res.Hostname, Kernel: res.Kernel, Release: res.Release,
+			Address: res.Addr, User: res.User},
+		CollectedAt: res.CollectedAt,
+		Counts:      res.Counts,
+		Errors:      res.Errors,
+		Findings:    res.Findings,
+		took:        time.Duration(res.DurationMS) * time.Millisecond,
 	}
-	for _, e := range errs {
-		r.Errors = append(r.Errors, e.Error())
-	}
-	if r.Findings == nil {
-		r.Findings = []checks.Finding{}
-	}
-	return r
 }
 
 func (r report) writeText(w io.Writer) error {

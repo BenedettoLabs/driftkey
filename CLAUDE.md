@@ -6,4 +6,5 @@
 - Target output is hostile: parsers skip bad input, never panic, cap sizes, and run values through `clean`.
 - Parsers get unit tests against saved output in `testdata/facts/`. Checks (`internal/checks`) are pure functions of `collect.Facts` with table-driven tests on hand-built facts.
 - Lab: `lab/lab.sh` drives Lima VMs on macOS (Apple Silicon). VMs use plain mode so nothing on the Mac is mounted. Attack scenarios go in `lab/scenarios/<name>/` as `plant.sh`, `cleanup.sh` (idempotent) and `expect` (check IDs that must fire); `lab/lab.sh test` runs them all.
+- `internal/scan` runs one scan; the CLI (`scan`) and the web UI (`ui`) both call it. `internal/ui` serves the UI: loopback only, per-run token in the URL fragment, Host header check, strict CSP. Frontend is vanilla JS in `internal/ui/static/` (embedded, no build step); insert API data only with textContent, never innerHTML.
 - License: Apache 2.0. Enterprise features will live in a separate private repo.

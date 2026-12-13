@@ -36,6 +36,18 @@ something; a non-zero exit means the scan itself failed.
 | P4 | T1036.004 | high | process disguised as a kernel thread (`[kworker/...]` with a real program behind it) |
 | P5 | T1059.004 | critical | shell, nc, socat, python or perl with stdin/stdout on a network socket |
 
+### Web interface
+
+```sh
+./bin/driftkey ui                     # opens http://127.0.0.1:8765 in your browser
+```
+
+The UI lists the hosts in your SSH config, runs scans with one click, shows the findings
+at the top of each result, and lets you search, sort and browse each host's
+processes as a table or a tree (processes named in a finding are highlighted). It
+listens on 127.0.0.1 only, and the link it prints carries a one-time token:
+other websites and other users on the network can't reach it.
+
 Driftkey pins each host's SSH key on first contact in
 `~/.local/share/driftkey/known_hosts` and refuses to connect if it changes.
 
@@ -48,6 +60,7 @@ brew install go lima
 lab/lab.sh up          # create and provision lab-web and lab-db
 lab/lab.sh scan web    # build driftkey and scan the web VM
 lab/lab.sh test        # plant each attack scenario, scan, check it was detected, clean up
+lab/lab.sh ui          # open the web UI with lab-web and lab-db listed
 lab/lab.sh destroy     # remove the lab VMs
 ```
 

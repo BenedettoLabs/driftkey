@@ -9,6 +9,7 @@
 #   lab/lab.sh cleanup <scenario> [vm]   remove a planted attack
 #   lab/lab.sh test [vm]       scan the clean VM, then plant, scan and clean up every
 #                              scenario; PASS/FAIL per scenario, non-zero exit on any FAIL
+#   lab/lab.sh ui ...          build driftkey and open the web UI with the lab VMs listed
 #   lab/lab.sh ssh <vm>        open a shell on a lab VM
 #   lab/lab.sh reset <vm>      destroy and rebuild one VM from scratch
 #   lab/lab.sh down            stop all lab VMs (keeps disks)
@@ -151,6 +152,11 @@ case "$cmd" in
     build
     driftkey_scan "$vm" "$@"
     ;;
+  ui)
+    need limactl lima
+    build
+    "$ROOT/bin/driftkey" ui --ssh-config "$LIMA_HOME/lab-*/ssh.config" "$@"
+    ;;
   ssh)
     need limactl lima
     vm="${1:-}"; [[ -n "$vm" ]] || die "usage: lab.sh ssh <vm>"; valid_vm "$vm"
@@ -219,6 +225,7 @@ case "$cmd" in
     ;;
   *)
     sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
     [[ -z "$cmd" ]] || exit 1
     ;;
 esac

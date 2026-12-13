@@ -1,0 +1,136 @@
+// Package scan runs one Driftkey scan against one host. The CLI and the
+// local web UI both call it, so they always behave the same way.
+package scan
+
+import (
+	"context"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/BenedettoLabs/driftkey/internal/checks"
+	"github.com/BenedettoLabs/driftkey/internal/collect"
+	"github.com/BenedettoLabs/driftkey/internal/config"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
+)
+
+// Options configures a scan.
+type Options struct {
+	// SSHConfigs are extra OpenSSH client config files, searched before the
+	// ones in the Driftkey config.
+	SSHConfigs []string
+	// OnNewHostKey is called when a host key is pinned on first contact.
+	OnNewHostKey func(host string, key ssh.PublicKey)
+}
+
+// Counts summarizes how much was collected.
+type Counts struct {
+	Processes int `json:"processes"`
+	Sockets   int `json:"sockets"`
+	Users     int `json:"users"`
+	Cron      int `json:"cron"`
+	Units     int `json:"units"`
+	Keys      int `json:"keys"`
+}
+
+// Result is the outcome of a successful scan. The list fields are never
+// null in JSON. A collector that failed is reported in Errors; it does not
+// fail the scan.
+type Result struct {
+	Target      string              `json:"target"`
+	Hostname    string              `json:"hostname"`
+	Kernel      string              `json:"kernel"`
+	Release     string              `json:"release"`
+	User        string              `json:"user"`
+	Addr        string              `json:"addr"`
+	StartedAt   time.Time           `json:"started_at"`
+	CollectedAt time.Time           `json:"collected_at"`
+	DurationMS  int64               `json:"duration_ms"`
+	NewHostKey  string              `json:"new_host_key,omitempty"`
+	Counts      Counts              `json:"counts"`
+	Errors      []string            `json:"errors"`
+	Findings    []checks.Finding    `json:"findings"`
+	Processes   []collect.Process   `json:"processes"`
+	Sockets     []collect.Socket    `json:"sockets"`
+	Users       []collect.User      `json:"users"`
+	Cron        []collect.CronEntry `json:"cron"`
+	Units       []collect.Unit      `json:"units"`
+	Keys        []collect.AuthKey   `json:"keys"`
+}
+
+// NewResult builds a Result from collected facts, normalizing nil lists to
+// empty ones.
+func NewResult(f collect.Facts, errs []error, findings []checks.Finding) *Result {
+	r := &Result{
+		Hostname: f.Host.Hostname, Kernel: f.Host.Kernel, Release: f.Host.Release,
+		CollectedAt: f.CollectedAt,
+		Errors:      []string{},
+		Findings:    findings,
+		Processes:   f.Processes, Sockets: f.Sockets, Users: f.Users,
+		Cron: f.Cron, Units: f.Units, Keys: f.Keys,
+		Counts: Counts{Processes: len(f.Processes), Sockets: len(f.Sockets), Users: len(f.Users),
+			Cron: len(f.Cron), Units: len(f.Units), Keys: len(f.Keys)},
+	}
+	for _, e := range errs {
+		r.Errors = append(r.Errors, e.Error())
+	}
+	if r.Findings == nil {
+		r.Findings = []checks.Finding{}
+	}
+	if r.Processes == nil {
+		r.Processes = []collect.Process{}
+	}
+	if r.Sockets == nil {
+		r.Sockets = []collect.Socket{}
+	}
+	if r.Users == nil {
+		r.Users = []collect.User{}
+	}
+	if r.Cron == nil {
+		r.Cron = []collect.CronEntry{}
+	}
+	if r.Units == nil {
+		r.Units = []collect.Unit{}
+	}
+	if r.Keys == nil {
+		r.Keys = []collect.AuthKey{}
+	}
+	return r
+}
+
+// Run resolves dest (an ssh config alias or user@host[:port]), connects,
+// collects facts and runs the checks. Collector failures are recorded in
+// Result.Errors; only resolve, connection and auth failures return an error. The scan is bounded by cfg.Scan.Timeout.
+func Run(ctx context.Context, cfg *config.Config, dest string, o Options) (*Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, cfg.Scan.Timeout)
+	defer cancel()
+
+	files := append(append([]string{}, o.SSHConfigs...), cfg.SSH.ConfigFiles...)
+	target, err := transport.ResolveTarget(dest, files)
+	if err != nil {
+		return nil, err
+	}
+
+	res := &Result{Target: dest, User: target.User, Addr: target.Addr(), StartedAt: time.Now()}
+	t, err := transport.DialSSH(ctx, target, transport.SSHOptions{
+		KnownHosts: cfg.SSH.KnownHosts,
+		Sudo:       cfg.Scan.Sudo,
+		OnNewHostKey: func(host string, key ssh.PublicKey) {
+			res.NewHostKey = ssh.FingerprintSHA256(key)
+			if o.OnNewHostKey != nil {
+				o.OnNewHostKey(host, key)
+			}
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer t.Close()
+
+	facts, errs := collect.All(ctx, t)
+	out := NewResult(facts, errs, checks.RunAll(facts))
+	out.Target, out.User, out.Addr = res.Target, res.User, res.Addr
+	out.StartedAt, out.NewHostKey = res.StartedAt, res.NewHostKey
+	out.DurationMS = time.Since(res.StartedAt).Milliseconds()
+	return out, nil
+}
