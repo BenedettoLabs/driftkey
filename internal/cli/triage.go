@@ -133,7 +133,7 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 		}
 		fmt.Fprintf(out, "Accepted %d item(s) on %s.", len(ds), target)
 		if skipped > 0 {
-			fmt.Fprintf(out, " %d high or critical detection(s) or item(s) flagged suspicious were left for you to review one by one: driftkey triage %s", skipped, target)
+			fmt.Fprintf(out, " %d high-risk item(s) were held back for you to review one by one: driftkey triage %s", skipped, target)
 		}
 		fmt.Fprintln(out)
 		return nil
@@ -336,13 +336,13 @@ func listHosts(ctx context.Context, st *store.Store, out io.Writer) error {
 		fmt.Fprintln(out, "No hosts yet. Scan one with: driftkey scan <host>")
 		return nil
 	}
-	fmt.Fprintf(out, "%-24s %-20s %-17s %14s %15s\n", "HOST", "HOSTNAME", "LAST SCAN", "OPEN FINDINGS", "ITEMS TO REVIEW")
+	fmt.Fprintf(out, "%-24s %-20s %-17s  %13s  %15s\n", "HOST", "HOSTNAME", "LAST SCAN", "OPEN FINDINGS", "ITEMS TO REVIEW")
 	for _, h := range hosts {
 		last := "never"
 		if !h.LastScanAt.IsZero() {
 			last = h.LastScanAt.Local().Format("2006-01-02 15:04")
 		}
-		fmt.Fprintf(out, "%-24s %-20s %-17s %14d %15d\n", h.Target, h.Hostname, last, h.ActiveFindings, h.NeedsReview)
+		fmt.Fprintf(out, "%-24s %-20s %-17s  %13d  %15d\n", h.Target, h.Hostname, last, h.ActiveFindings, h.NeedsReview)
 	}
 	return nil
 }

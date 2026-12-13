@@ -189,7 +189,7 @@ func TestDeepThenNormalFlow(t *testing.T) {
 			continue
 		}
 		if fd.BaselineStatus != store.FindingSuspect || fd.Severity.Rank() < checks.High.Rank() ||
-			!strings.HasPrefix(fd.Title, "Still present, flagged suspicious: ") {
+			!strings.HasPrefix(fd.Title, "Still present, not cleared yet: ") {
 			t.Errorf("unexpected re-raise: %+v", fd)
 		}
 		reraised[fd.CheckID] = true

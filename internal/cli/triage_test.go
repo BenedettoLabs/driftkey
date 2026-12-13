@@ -132,7 +132,7 @@ func TestTriageHighFindingNeedsIndividualAnswer(t *testing.T) {
 func TestTriageAcceptAllSkipsHighFindings(t *testing.T) {
 	st, _ := triageStore(t)
 	out := triage(t, st, "", triageOpts{acceptAll: true})
-	if !strings.Contains(out, "left for you to review one by one") || !strings.Contains(out, "Accepted ") {
+	if !strings.Contains(out, "held back for you to review one by one") || !strings.Contains(out, "Accepted ") {
 		t.Errorf("out = %s", out)
 	}
 	for k, v := range statusOf(t, st) {
@@ -256,7 +256,7 @@ func TestTriageAcceptAllSkipsHighDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := triage(t, st, "", triageOpts{acceptAll: true})
-	if !strings.Contains(out, "flagged suspicious were left") {
+	if !strings.Contains(out, "held back for you to review") {
 		t.Errorf("out = %s", out)
 	}
 	for k, v := range statusOf(t, st) {

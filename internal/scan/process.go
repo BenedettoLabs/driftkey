@@ -210,7 +210,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding) p
 				addDrift(it, nil, store.StatusSuspicious)
 				f := &drift[len(drift)-1]
 				f.Title = stillPresentTitle(f.Title)
-				f.Detail += " This item was flagged as suspicious earlier, so Driftkey reports it on every scan until it is removed or you mark it as normal."
+				f.Detail += " It is held as suspicious (high-risk changes are held automatically, or you marked it), so Driftkey reports it on every scan until it is removed or you mark it as normal with driftkey triage."
 			}
 		}
 		for _, it := range delta.Removed {
@@ -267,8 +267,8 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding) p
 }
 
 // stillPresentTitle rewords a drift title for an item that was already
-// flagged: "New local account x" becomes "Still present, flagged
-// suspicious: local account x".
+// flagged: "New local account x" becomes "Still present, not cleared
+// yet: local account x".
 func stillPresentTitle(t string) string {
 	if r := strings.TrimPrefix(t, "New "); r != t && r != "" {
 		t = r
@@ -277,7 +277,7 @@ func stillPresentTitle(t string) string {
 			t = strings.ToLower(r[:1]) + r[1:]
 		}
 	}
-	return "Still present, flagged suspicious: " + t
+	return "Still present, not cleared yet: " + t
 }
 
 func findingStatus(itemStatus string) string {
