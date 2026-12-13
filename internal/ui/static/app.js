@@ -682,7 +682,7 @@
         el('div', { class: 'item-head' },
           severe ? sevBadge(it.data.severity) : null,
           severe ? el('span', { class: 'pill pill-warn', text: 'Needs your individual decision' }) : null,
-          flagged ? el('span', { class: 'pill pill-bad', text: 'Flagged as suspicious by the first scan' }) : null,
+          flagged ? el('span', { class: 'pill pill-bad', text: 'Flagged as suspicious by a scan' }) : null,
           it.gone ? el('span', { class: 'pill', title: 'The latest scan did not find this on the host. It may have been removed.', text: 'No longer on the host' }) : null),
         el('p', { class: 'item-question', text: it.question }),
         it.ai ? el('p', { class: 'ai-hint ai-' + (RECS[it.ai.recommendation] ? it.ai.recommendation : 'unsure') },

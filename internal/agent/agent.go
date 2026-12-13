@@ -208,7 +208,8 @@ Reply with one JSON object and nothing else, in this shape:
 {"summary": "...",
  "findings": [{"id": "F1", "name": "<copied>", "verdict": "suspicious", "explanation": "...", "next_steps": ["..."]}],
  "review": [{"id": "R1", "name": "<copied>", "recommendation": "unsure", "reason": "..."}]}
-Include every finding and every review item exactly once.`
+Include every finding and every review item exactly once. ` +
+		`The ids (F1, R2...) are only for this JSON: never mention them in the summary, explanations or reasons; refer to items by what they are (the port, the job, the account).`
 }
 
 // itemName is a short identity the model must echo, so an answer given
