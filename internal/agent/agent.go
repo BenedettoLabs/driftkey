@@ -12,8 +12,9 @@
 package agent
 
 import (
+	"bytes"
 	"context"
-	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -121,12 +122,29 @@ func Analyze(ctx context.Context, p ai.Provider, in Input) (*Report, error) {
 	if len(in.Findings) == 0 && len(in.Review) == 0 {
 		return nil, ErrNothing
 	}
-	nonce, err := newNonce()
-	if err != nil {
-		return nil, err
+	nf, nr := maxFindings, maxReview
+	budget := 0
+	if l, ok := p.(interface{ ContextLimit() int }); ok && l.ContextLimit() > 0 {
+		// Leave room for the system prompt and the answer; about 3
+		// characters per token for this JSON.
+		budget = (l.ContextLimit() - answerReserve) * 3
 	}
-	user, fids, rids, omitted := buildPrompt(in, nonce)
+	user, nonce, fids, rids, omitted := buildPrompt(in, nf, nr)
+	// A prompt over a small local model's window is silently cut from the
+	// front, losing the instructions, so leave out the least important
+	// items until it fits: review items first, then low-severity findings.
+	for budget > 0 && len(user) > budget && nf+nr > 1 {
+		if nr > 0 {
+			nr = min(nr, len(in.Review)) * 3 / 4
+		} else {
+			nf = min(nf, len(in.Findings)) * 3 / 4
+		}
+		user, nonce, fids, rids, omitted = buildPrompt(in, nf, nr)
+	}
 	text, err := p.Complete(ctx, ai.Request{System: systemPrompt(nonce), User: user, MaxTokens: 16000})
+	if errors.Is(err, ai.ErrTruncated) {
+		return nil, fmt.Errorf("%w; try a model with a larger context window, or Claude", err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -140,12 +158,22 @@ func Analyze(ctx context.Context, p ai.Provider, in Input) (*Report, error) {
 	return rep, nil
 }
 
-func newNonce() (string, error) {
-	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
+// answerReserve is the room, in tokens, kept for the system prompt and the
+// model's answer when a provider reports a context limit.
+const answerReserve = 5000
+
+// nonceFor derives the data block's tag from the data itself, so the same
+// scan gives the same prompt (and, at temperature 0, the same answer). The
+// target cannot close the block: it would have to write text containing a
+// hash of itself.
+func nonceFor(data []byte) string {
+	for i := 0; ; i++ {
+		h := sha256.Sum256(append([]byte(fmt.Sprintf("driftkey-host-data-%d\x00", i)), data...))
+		n := hex.EncodeToString(h[:8])
+		if !bytes.Contains(data, []byte(n)) {
+			return n
+		}
 	}
-	return hex.EncodeToString(b), nil
 }
 
 func systemPrompt(nonce string) string {
@@ -236,18 +264,20 @@ type item struct {
 
 // buildPrompt renders the user message and the id maps back to findings
 // and review items.
-func buildPrompt(in Input, nonce string) (string, map[string]ref, map[string]ref, int) {
+// It keeps at most nf findings (most severe first) and nr review items, and
+// returns the data block's nonce.
+func buildPrompt(in Input, nf, nr int) (string, string, map[string]ref, map[string]ref, int) {
 	fs := append([]checks.Finding(nil), in.Findings...)
 	sort.SliceStable(fs, func(i, j int) bool { return fs[i].Severity.Rank() > fs[j].Severity.Rank() })
 	omitted := 0
-	if len(fs) > maxFindings {
-		omitted += len(fs) - maxFindings
-		fs = fs[:maxFindings]
+	if len(fs) > nf {
+		omitted += len(fs) - nf
+		fs = fs[:nf]
 	}
 	rv := in.Review
-	if len(rv) > maxReview {
-		omitted += len(rv) - maxReview
-		rv = rv[:maxReview]
+	if len(rv) > nr {
+		omitted += len(rv) - nr
+		rv = rv[:nr]
 	}
 	clip := func(s string) string {
 		if in.Redact {
@@ -311,11 +341,10 @@ func buildPrompt(in Input, nonce string) (string, map[string]ref, map[string]ref
 		},
 		"items": items,
 	}, "", " ")
+	nonce := nonceFor(data)
 	tag := "host-data-" + nonce
-	// The data cannot close the block: the tag carries a random nonce the
-	// target never sees.
 	user := fmt.Sprintf("Analyze this server.\n\n<%s>\n%s\n</%s>\n\nReply with the JSON object only.", tag, data, tag)
-	return user, fids, rids, omitted
+	return user, nonce, fids, rids, omitted
 }
 
 func truncate(s string, n int) string {
@@ -387,7 +416,11 @@ func parseReply(text string, fids, rids map[string]ref) (*Report, error) {
 		}
 		expl := truncate(strings.TrimSpace(f.Explanation), maxText)
 		if r.injected {
-			expl = injectionNote + " " + expl
+			// The model's words may repeat the planted claim; show only ours.
+			expl = injectionNote
+		}
+		if expl == "" {
+			continue
 		}
 		rep.Findings = append(rep.Findings, FindingNote{Key: key, Verdict: v, Explanation: expl, NextSteps: steps})
 	}
@@ -405,15 +438,45 @@ func parseReply(text string, fids, rids map[string]ref) (*Report, error) {
 		}
 		reason := truncate(strings.TrimSpace(r.Reason), maxText)
 		if kk.injected {
-			// Text aimed at the AI is a warning sign whatever the model says.
-			rec, reason = RecSuspicious, injectionNote+" "+reason
+			// Text aimed at the AI is a warning sign whatever the model
+			// says, and its words may repeat the planted claim.
+			rec, reason = RecSuspicious, injectionNote
+		}
+		if reason == "" {
+			continue
 		}
 		rep.Review = append(rep.Review, ReviewNote{Kind: kk.kind, Key: kk.key, Recommendation: rec, Reason: reason})
 	}
 	if rep.Summary == "" && len(rep.Findings) == 0 && len(rep.Review) == 0 {
 		return nil, errors.New("the model's answer had nothing usable")
 	}
+	// Items with text aimed at the AI get Driftkey's warning even when the
+	// model said nothing about them.
+	for _, id := range sortedIDs(fids) {
+		if r := fids[id]; r.injected && !seen[id] {
+			rep.Findings = append(rep.Findings, FindingNote{Key: r.key, Verdict: VerdictSuspicious, Explanation: injectionNote, NextSteps: []string{}})
+		}
+	}
+	for _, id := range sortedIDs(rids) {
+		if r := rids[id]; r.injected && !seen[id] {
+			rep.Review = append(rep.Review, ReviewNote{Kind: r.kind, Key: r.key, Recommendation: RecSuspicious, Reason: injectionNote})
+		}
+	}
 	return rep, nil
+}
+
+func sortedIDs(m map[string]ref) []string {
+	ids := make([]string, 0, len(m))
+	for id := range m {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		if len(ids[i]) != len(ids[j]) {
+			return len(ids[i]) < len(ids[j])
+		}
+		return ids[i] < ids[j]
+	})
+	return ids
 }
 
 const (

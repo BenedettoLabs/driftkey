@@ -9,6 +9,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/checks"
+	"github.com/BenedettoLabs/driftkey/internal/collect"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
 
@@ -36,13 +37,7 @@ func Explain(ctx context.Context, st *store.Store, p ai.Provider, scanID int64, 
 	// Items waiting for review that this scan did not see are marked gone,
 	// so the model does not describe them as present. Without facts
 	// (pruned) nothing can be said either way.
-	var seen map[string]bool
-	if !res.FactsPruned {
-		seen = map[string]bool{}
-		for _, it := range baseline.Derive(facts, res.Findings) {
-			seen[it.ID()] = true
-		}
-	}
+	seen := seenIn(res, facts)
 	gone := map[string]bool{}
 	review := make([]baseline.Item, 0, len(items))
 	for _, it := range items {
@@ -88,4 +83,32 @@ func LoadExplanation(ctx context.Context, st *store.Store, scanID int64) (*agent
 		return nil, err
 	}
 	return &rep, nil
+}
+
+// seenIn returns the ids of the baseline items a loaded scan saw, or nil
+// when its facts were pruned and nothing can be said.
+func seenIn(res *Result, facts collect.Facts) map[string]bool {
+	if res == nil || res.FactsPruned {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, it := range baseline.Derive(facts, res.Findings) {
+		seen[it.ID()] = true
+	}
+	return seen
+}
+
+// SeenInLatest returns the ids ("kind\x00key") of the items the host's
+// latest successful scan saw, or nil when that is unknown. An item waiting
+// for review that is not in it is no longer on the host.
+func SeenInLatest(ctx context.Context, st *store.Store, hostID int64) map[string]bool {
+	id, err := st.LatestScanID(ctx, hostID)
+	if err != nil {
+		return nil
+	}
+	res, _, facts, err := load(ctx, st, id)
+	if err != nil {
+		return nil
+	}
+	return seenIn(res, facts)
 }

@@ -365,3 +365,32 @@ func TestUnitLinkFirstRecordedIsNotDrift(t *testing.T) {
 		t.Error("retargeted unit link did not raise S2")
 	}
 }
+
+func TestSeenInLatest(t *testing.T) {
+	st := openStore(t)
+	ctx := context.Background()
+	f := cleanFacts()
+	run(t, st, f)
+	h, err := st.HostByTarget(ctx, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := st.ReviewItems(ctx, h.ID)
+	if err != nil || len(items) == 0 {
+		t.Fatalf("review items: %v %v", items, err)
+	}
+	var key string
+	for _, it := range items {
+		if it.Kind == baseline.KindSSHKey {
+			key = it.Kind + "\x00" + it.Key
+		}
+	}
+	if seen := SeenInLatest(ctx, st, h.ID); !seen[key] {
+		t.Fatalf("key not seen: %q", key)
+	}
+	f.Keys = nil
+	run(t, st, f)
+	if seen := SeenInLatest(ctx, st, h.ID); seen == nil || seen[key] {
+		t.Error("removed key still seen")
+	}
+}

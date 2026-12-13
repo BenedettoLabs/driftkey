@@ -56,6 +56,9 @@ func (p *anthropicProvider) Complete(ctx context.Context, req Request) (string, 
 	if resp.StopReason == anthropic.BetaStopReasonRefusal {
 		return "", ErrRefused
 	}
+	if resp.StopReason == anthropic.BetaStopReasonMaxTokens {
+		return "", ErrTruncated
+	}
 	var b strings.Builder
 	for _, block := range resp.Content {
 		if t, ok := block.AsAny().(anthropic.BetaTextBlock); ok {

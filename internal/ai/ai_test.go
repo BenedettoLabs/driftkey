@@ -102,3 +102,40 @@ func TestOpenAI(t *testing.T) {
 		t.Errorf("HTTP error: %v", err)
 	}
 }
+
+func TestOllamaNative(t *testing.T) {
+	var got struct {
+		Model   string         `json:"model"`
+		Stream  bool           `json:"stream"`
+		Options map[string]any `json:"options"`
+	}
+	reason := "stop"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/chat" {
+			http.Error(w, "not found", 404)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = w.Write([]byte(`{"message":{"role":"assistant","content":"hi"},"done":true,"done_reason":"` + reason + `"}`))
+	}))
+	defer srv.Close()
+	p := &openAI{base: srv.URL + "/v1", model: "llama3.1:8b", native: true}
+	out, err := p.Complete(context.Background(), Request{System: "s", User: "u"})
+	if err != nil || out != "hi" {
+		t.Fatalf("Complete = %q, %v", out, err)
+	}
+	if got.Model != "llama3.1:8b" || got.Stream || got.Options["num_ctx"] != float64(OllamaContext) || got.Options["temperature"] != float64(0) {
+		t.Errorf("request = %+v", got)
+	}
+	if p.ContextLimit() != OllamaContext {
+		t.Error("no context limit")
+	}
+	reason = "length"
+	if _, err := p.Complete(context.Background(), Request{User: "u"}); !errors.Is(err, ErrTruncated) {
+		t.Errorf("cut-off answer: %v", err)
+	}
+	q, _ := New(config.AI{Provider: "openai", BaseURL: "http://localhost:11434/v1"})
+	if !q.(*openAI).native {
+		t.Error("Ollama URL not detected")
+	}
+}

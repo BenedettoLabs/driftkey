@@ -88,6 +88,8 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 		return fmt.Errorf("no scans of %q yet: run `driftkey scan %s` first", target, target)
 	}
 	hints := aiHints(ctx, st, host.ID)
+	seen := scan.SeenInLatest(ctx, st, host.ID)
+	gone := func(it store.Item) bool { return seen != nil && !seen[it.Kind+"\x00"+it.Key] }
 	items, err := st.ReviewItems(ctx, host.ID)
 	if err != nil {
 		return err
@@ -118,6 +120,9 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 			note := ""
 			if it.Status == store.StatusSuspicious {
 				note = "  [flagged suspicious by the scan]"
+			}
+			if gone(it) {
+				note += "  [no longer on the host]"
 			}
 			fmt.Fprintf(out, "  %s%s\n", it.Label, note)
 			if h, ok := hints[it.Kind+"\x00"+it.Key]; ok {
@@ -203,6 +208,9 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 			}
 			if it.Status == store.StatusSuspicious {
 				fmt.Fprintln(out, "(Driftkey flagged this as suspicious on its own.)")
+			}
+			if gone(it) {
+				fmt.Fprintln(out, "(It was not found on the host in the latest scan; it may have been removed.)")
 			}
 			fmt.Fprint(out, "[y]es / [n]o, suspicious / [s]kip / [a]ccept all remaining of this kind / [q]uit: ")
 			if !sc.Scan() {

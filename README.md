@@ -123,7 +123,8 @@ each item waiting for review. Run `driftkey init` to pick one and test it:
 
 - **Ollama** on your own computer: free and private (`ollama pull llama3.1:8b`). Small local
   models are fine for a first look but can be vague or get details wrong; treat their advice
-  loosely.
+  loosely. Driftkey uses Ollama's own API with a 16k-token context window (about 2 GB more
+  memory than the default) and leaves out the least important items if a scan is too big for it.
 - **Claude**: the most reliable explanations. Sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`.
 - **OpenAI** or any OpenAI-compatible server (LM Studio, vLLM, OpenRouter...).
 

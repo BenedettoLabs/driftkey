@@ -584,7 +584,7 @@
         T.items = (d.items || []).map(function (it) {
           var data = it.data && typeof it.data === 'object' ? it.data : {};
           return { uid: ++uidCounter, kind: String(it.kind), key: String(it.key), label: String(it.label || ''),
-            question: String(it.question || it.label || ''), data: data, status: String(it.status), optimistic: null,
+            question: String(it.question || it.label || ''), data: data, status: String(it.status), optimistic: null, gone: it.gone === true,
             ai: it.ai && typeof it.ai === 'object' ? { recommendation: String(it.ai.recommendation || ''), reason: String(it.ai.reason || '') } : null };
         });
         T.loaded = true;
@@ -682,7 +682,8 @@
         el('div', { class: 'item-head' },
           severe ? sevBadge(it.data.severity) : null,
           severe ? el('span', { class: 'pill pill-warn', text: 'Needs your individual decision' }) : null,
-          flagged ? el('span', { class: 'pill pill-bad', text: 'Flagged as suspicious by the first scan' }) : null),
+          flagged ? el('span', { class: 'pill pill-bad', text: 'Flagged as suspicious by the first scan' }) : null,
+          it.gone ? el('span', { class: 'pill', title: 'The latest scan did not find this on the host. It may have been removed.', text: 'No longer on the host' }) : null),
         el('p', { class: 'item-question', text: it.question }),
         it.ai ? el('p', { class: 'ai-hint ai-' + (RECS[it.ai.recommendation] ? it.ai.recommendation : 'unsure') },
           el('strong', { text: 'AI: ' + (RECS[it.ai.recommendation] || RECS.unsure) + '. ' }), it.ai.reason) : null,

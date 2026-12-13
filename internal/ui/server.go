@@ -460,6 +460,8 @@ type baselineItem struct {
 	Question string `json:"question"`
 	// AI is the AI's suggestion from the host's latest scan, if any.
 	AI *agent.ReviewNote `json:"ai,omitempty"`
+	// Gone means the host's latest scan no longer saw the item.
+	Gone bool `json:"gone,omitempty"`
 }
 
 func (s *Server) hostFor(r *http.Request) (store.Host, int, any) {
@@ -528,6 +530,7 @@ func (s *Server) handleBaseline(r *http.Request) (int, any) {
 			}
 		}
 	}
+	seen := scan.SeenInLatest(r.Context(), s.opts.Store, h.ID)
 	out := make([]baselineItem, 0, len(items))
 	for _, it := range items {
 		bi := baseline.Item{Kind: it.Kind, Key: it.Key, Label: it.Label}
@@ -536,6 +539,7 @@ func (s *Server) handleBaseline(r *http.Request) (int, any) {
 		if n, ok := hints[it.Kind+"\x00"+it.Key]; ok {
 			row.AI = &n
 		}
+		row.Gone = seen != nil && !seen[it.Kind+"\x00"+it.Key]
 		out = append(out, row)
 	}
 	return http.StatusOK, map[string]any{"target": h.Target, "counts": counts, "items": out}

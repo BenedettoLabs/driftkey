@@ -33,6 +33,9 @@ type Provider interface {
 // ErrNotConfigured means the config has no ai.provider.
 var ErrNotConfigured = errors.New("no AI provider configured: run `driftkey init` or set ai.provider in the config file")
 
+// ErrTruncated means the answer hit the length limit and was cut off.
+var ErrTruncated = errors.New("the AI's answer was cut off before it finished")
+
 // ErrRefused means the model declined to answer.
 var ErrRefused = errors.New("the model declined to answer")
 
@@ -67,7 +70,7 @@ func New(c config.AI) (Provider, error) {
 		if !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
 			return nil, fmt.Errorf("ai.base_url must start with http:// or https://, got %q", base)
 		}
-		return &openAI{base: base, model: model, key: key}, nil
+		return &openAI{base: base, model: model, key: key, native: strings.Contains(base, ":11434")}, nil
 	}
 	return nil, fmt.Errorf("unknown ai.provider %q (use anthropic or openai)", c.Provider)
 }
