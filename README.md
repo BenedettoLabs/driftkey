@@ -1,10 +1,32 @@
 # Driftkey
 
-Agentless, on-demand host triage. Driftkey connects to a machine over SSH, runs
-read-only checks for attacker behavior, compares the machine to its known-good
-baseline, and explains what changed in plain English.
+**Agentless host triage and compromise assessment for Linux, with AI-assisted explanations.**
 
-> **Status:** early development (milestone 3 of 6). Not ready for production use.
+Driftkey answers the question "is this server compromised, and what changed?" It connects
+to a host over SSH, runs read-only checks for attacker behavior mapped to MITRE ATT&CK,
+compares the host with its own known-good baseline to catch drift, and explains the
+findings in plain English using Claude, any OpenAI-compatible API, or a local Ollama model.
+Nothing is installed on the target.
+
+It is built for incident response, threat hunting and day-to-day blue team work by people
+of any skill level: a solo admin checking a VPS, a homelab, a small IT team without a
+security operations center (SOC), or an analyst who wants a fast live-response first look
+before a full forensic collection.
+
+> **Status:** early development (milestone 5 of 6). Not ready for production use.
+
+### What Driftkey is, and isn't
+
+- **It is** a single binary for on-demand host triage: process, network, persistence and
+  account checks, per-host baselines with drift detection, a review (triage) workflow, a
+  local web dashboard, and an AI analyst that explains results and suggests answers.
+- **It is not** a SIEM, an EDR or a full SOC. It doesn't collect logs, run continuously
+  or block anything. Think of it as the host-investigation piece of a "SOC in a box":
+  you can run it alongside tools like Wazuh, osquery or Velociraptor, or on its own where
+  those would be too much to deploy.
+- **The AI advises, it doesn't decide.** Findings come from deterministic checks; the
+  model only explains and suggests. Scans are read-only, and nothing changes on a host
+  without a human.
 
 ## How it works
 
