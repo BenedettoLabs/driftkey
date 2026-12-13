@@ -1,0 +1,60 @@
+package transport
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
+)
+
+// ErrHostKeyChanged means a target presented a different key than the one pinned.
+var ErrHostKeyChanged = errors.New("host key changed")
+
+// pinnedHostKeyCallback trusts a host's key on first use, records it in path,
+// and refuses any later connection that presents a different key.
+func pinnedHostKeyCallback(path string, onNew func(string, ssh.PublicKey)) (ssh.HostKeyCallback, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	f.Close()
+
+	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+		check, err := knownhosts.New(path)
+		if err != nil {
+			return err
+		}
+		err = check(hostname, remote, key)
+		var keyErr *knownhosts.KeyError
+		switch {
+		case err == nil:
+			return nil
+		case errors.As(err, &keyErr) && len(keyErr.Want) > 0:
+			return fmt.Errorf("%w for %s: pinned %s, got %s (if the host was rebuilt, remove its line from %s)",
+				ErrHostKeyChanged, hostname, ssh.FingerprintSHA256(keyErr.Want[0].Key), ssh.FingerprintSHA256(key), path)
+		case errors.As(err, &keyErr):
+			line := knownhosts.Line([]string{knownhosts.Normalize(hostname)}, key)
+			af, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+			if err != nil {
+				return err
+			}
+			defer af.Close()
+			if _, err := fmt.Fprintln(af, line); err != nil {
+				return err
+			}
+			if onNew != nil {
+				onNew(hostname, key)
+			}
+			return nil
+		default:
+			return err
+		}
+	}, nil
+}

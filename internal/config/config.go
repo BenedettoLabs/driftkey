@@ -1,0 +1,117 @@
+// Package config loads Driftkey's YAML configuration.
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Config is the user's Driftkey configuration.
+type Config struct {
+	SSH   SSH   `yaml:"ssh"`
+	Scan  Scan  `yaml:"scan"`
+	Store Store `yaml:"store"`
+	AI    AI    `yaml:"ai"`
+}
+
+// SSH controls how targets are reached.
+type SSH struct {
+	// ConfigFiles are OpenSSH client config files (globs allowed) used to resolve host aliases.
+	ConfigFiles []string `yaml:"config_files"`
+	// KnownHosts is Driftkey's own pinned host key file.
+	KnownHosts string `yaml:"known_hosts"`
+}
+
+// Scan holds scan defaults.
+type Scan struct {
+	Timeout time.Duration `yaml:"timeout"`
+	// Sudo is "auto" (use passwordless sudo if available), "always" or "never".
+	Sudo string `yaml:"sudo"`
+}
+
+// Store configures the local database.
+type Store struct {
+	Path      string `yaml:"path"`
+	Retention string `yaml:"retention"`
+}
+
+// AI configures the model provider (used from milestone 5).
+type AI struct {
+	Provider  string `yaml:"provider"` // anthropic | openai
+	BaseURL   string `yaml:"base_url"`
+	Model     string `yaml:"model"`
+	APIKeyEnv string `yaml:"api_key_env"`
+	Redact    bool   `yaml:"redact"`
+}
+
+// Default returns the built-in configuration.
+func Default() *Config {
+	return &Config{
+		SSH: SSH{
+			ConfigFiles: []string{"~/.ssh/config"},
+			KnownHosts:  "~/.local/share/driftkey/known_hosts",
+		},
+		Scan:  Scan{Timeout: 120 * time.Second, Sudo: "auto"},
+		Store: Store{Path: "~/.local/share/driftkey/driftkey.db", Retention: "90d"},
+		AI:    AI{Redact: true},
+	}
+}
+
+// DefaultPath is ~/.config/driftkey/config.yaml.
+func DefaultPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "driftkey", "config.yaml"), nil
+}
+
+// Load reads a config file on top of the defaults.
+func Load(path string) (*Config, error) {
+	data, err := os.ReadFile(ExpandHome(path))
+	if err != nil {
+		return nil, err
+	}
+	cfg := Default()
+	if err := yaml.Unmarshal(data, cfg); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if err := cfg.validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+func (c *Config) validate() error {
+	switch c.Scan.Sudo {
+	case "auto", "always", "never":
+	default:
+		return fmt.Errorf("scan.sudo must be auto, always or never, got %q", c.Scan.Sudo)
+	}
+	if c.Scan.Timeout <= 0 {
+		return fmt.Errorf("scan.timeout must be positive")
+	}
+	switch c.AI.Provider {
+	case "", "anthropic", "openai":
+	default:
+		return fmt.Errorf("ai.provider must be anthropic or openai, got %q", c.AI.Provider)
+	}
+	return nil
+}
+
+// ExpandHome replaces a leading ~ with the user's home directory.
+func ExpandHome(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return p
+	}
+	return filepath.Join(home, strings.TrimPrefix(p, "~"))
+}

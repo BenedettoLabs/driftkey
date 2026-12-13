@@ -1,0 +1,100 @@
+package transport
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+)
+
+func TestCommandString(t *testing.T) {
+	if got := ProcessList().String(); got != "ps -eo pid=,ppid=,user:32=,args=" {
+		t.Errorf("ProcessList = %q", got)
+	}
+	c := Command{id: "x", argv: []string{"cat", "it's here", "$(rm -rf /)"}}
+	want := `cat 'it'\''s here' '$(rm -rf /)'`
+	if got := c.String(); got != want {
+		t.Errorf("String = %q, want %q", got, want)
+	}
+}
+
+func TestResolveTargetFromSSHConfig(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "ssh.config")
+	content := "Host lima-lab-web\n  HostName 127.0.0.1\n  Port 60022\n  User nick\n  IdentityFile \"" + dir + "/key\"\n"
+	if err := os.WriteFile(cfg, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tgt, err := ResolveTarget("lima-lab-web", []string{filepath.Join(dir, "*.config")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tgt.Addr() != "127.0.0.1:60022" || tgt.User != "nick" {
+		t.Errorf("target = %+v", tgt)
+	}
+	if len(tgt.IdentityFiles) != 1 || tgt.IdentityFiles[0] != dir+"/key" {
+		t.Errorf("identity files = %v", tgt.IdentityFiles)
+	}
+
+	tgt, err = ResolveTarget("admin@10.0.0.5:2222", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tgt.Addr() != "10.0.0.5:2222" || tgt.User != "admin" {
+		t.Errorf("direct target = %+v", tgt)
+	}
+}
+
+func TestPinnedHostKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sub", "known_hosts")
+	var pinned int
+	cb, err := pinnedHostKeyCallback(path, func(string, ssh.PublicKey) { pinned++ })
+	if err != nil {
+		t.Fatal(err)
+	}
+	k1, k2 := newKey(t), newKey(t)
+	addr := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 60022}
+
+	if err := cb("127.0.0.1:60022", addr, k1); err != nil {
+		t.Fatalf("first use: %v", err)
+	}
+	if err := cb("127.0.0.1:60022", addr, k1); err != nil {
+		t.Fatalf("same key again: %v", err)
+	}
+	if pinned != 1 {
+		t.Errorf("pinned %d times, want 1", pinned)
+	}
+	if err := cb("127.0.0.1:60022", addr, k2); !errors.Is(err, ErrHostKeyChanged) {
+		t.Fatalf("changed key: got %v, want ErrHostKeyChanged", err)
+	}
+	if err := cb("127.0.0.1:60023", addr, k2); err != nil {
+		t.Fatalf("different port is a different host: %v", err)
+	}
+}
+
+func newKey(t *testing.T) ssh.PublicKey {
+	t.Helper()
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func TestLimitedBuffer(t *testing.T) {
+	b := &limitedBuffer{max: 5}
+	b.Write([]byte("abc"))
+	b.Write([]byte("defg"))
+	if b.buf.String() != "abcde" || !b.truncated {
+		t.Errorf("buf = %q truncated = %v", b.buf.String(), b.truncated)
+	}
+}
