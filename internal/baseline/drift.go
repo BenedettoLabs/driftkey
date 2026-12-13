@@ -97,7 +97,7 @@ var stockCronJobs = []struct {
 }{
 	{"/etc/crontab", regexp.MustCompile(`^(cd / && run-parts( --report)? /etc/cron\.(hourly|daily|weekly|monthly)|test -x /usr/sbin/anacron \|\| \{ cd / && run-parts( --report)? /etc/cron\.(daily|weekly|monthly); \})$`)},
 	{"/etc/cron.d/0hourly", regexp.MustCompile(`^run-parts /etc/cron\.hourly$`)},
-	{"/etc/cron.d/e2scrub_all", regexp.MustCompile(`^test -e /run/systemd/system \|\| SERVICE_MODE=1 (/usr/lib/[a-z0-9_-]+/e2fsprogs/e2scrub_all_cron|/sbin/e2scrub_all -A -r)$`)},
+	{"/etc/cron.d/e2scrub_all", regexp.MustCompile(`^test -e /run/systemd/system \|\| SERVICE_MODE=1 (/usr/lib/[a-z0-9_-]+/e2fsprogs/e2scrub_all_cron|/usr/libexec/e2fsprogs/e2scrub_all_cron|/sbin/e2scrub_all -A -r)$`)},
 	{"/etc/cron.d/sysstat", regexp.MustCompile(`^command -v debian-sa1 > /dev/null && debian-sa1 (1 1|60 2)$`)},
 	{"/etc/cron.d/popularity-contest", regexp.MustCompile(`^test -x /etc/cron\.daily/popularity-contest && /etc/cron\.daily/popularity-contest --crond$`)},
 	{"/etc/cron.d/php", regexp.MustCompile(`^\[ -x /usr/lib/php/sessionclean \] && if \[ ! -d /run/systemd/system \]; then /usr/lib/php/sessionclean; fi$`)},
