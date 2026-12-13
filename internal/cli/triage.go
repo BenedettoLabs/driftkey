@@ -43,7 +43,7 @@ func newTriageCmd(g *globalOpts) *cobra.Command {
 			return runTriage(cmd.Context(), st, args[0], cmd.InOrStdin(), cmd.OutOrStdout(), *o)
 		},
 	}
-	cmd.Flags().BoolVar(&o.acceptAll, "accept-all", false, "accept every pending item except findings of severity high or critical")
+	cmd.Flags().BoolVar(&o.acceptAll, "accept-all", false, "accept every pending item except high or critical detections and items flagged suspicious")
 	cmd.Flags().BoolVar(&o.list, "list", false, "print the pending items and exit")
 	return cmd
 }
@@ -122,7 +122,7 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 		var ds []store.Decision
 		skipped := 0
 		for _, it := range items {
-			if protected(toItem(it)) {
+			if protected(toItem(it)) || it.Status == store.StatusSuspicious {
 				skipped++
 				continue
 			}
@@ -133,7 +133,7 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 		}
 		fmt.Fprintf(out, "Accepted %d item(s) on %s.", len(ds), target)
 		if skipped > 0 {
-			fmt.Fprintf(out, " %d high or critical detection(s) were left for you to review one by one.", skipped)
+			fmt.Fprintf(out, " %d high or critical detection(s) or item(s) flagged suspicious were left for you to review one by one: driftkey triage %s", skipped, target)
 		}
 		fmt.Fprintln(out)
 		return nil
@@ -168,7 +168,7 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 			}
 			return st.Decide(ctx, host.ID, []store.Decision{{Kind: it.Kind, Key: it.Key, Status: status}})
 		}
-		if acceptKind == it.Kind && !protected(bi) {
+		if acceptKind == it.Kind && !protected(bi) && it.Status != store.StatusSuspicious {
 			if err := decide(store.StatusAccepted); err != nil {
 				return err
 			}
@@ -336,13 +336,13 @@ func listHosts(ctx context.Context, st *store.Store, out io.Writer) error {
 		fmt.Fprintln(out, "No hosts yet. Scan one with: driftkey scan <host>")
 		return nil
 	}
-	fmt.Fprintf(out, "%-24s %-20s %-20s %8s %8s\n", "HOST", "HOSTNAME", "LAST SCAN", "FINDINGS", "TO REVIEW")
+	fmt.Fprintf(out, "%-24s %-20s %-17s %14s %15s\n", "HOST", "HOSTNAME", "LAST SCAN", "OPEN FINDINGS", "ITEMS TO REVIEW")
 	for _, h := range hosts {
 		last := "never"
 		if !h.LastScanAt.IsZero() {
 			last = h.LastScanAt.Local().Format("2006-01-02 15:04")
 		}
-		fmt.Fprintf(out, "%-24s %-20s %-20s %8d %8d\n", h.Target, h.Hostname, last, h.ActiveFindings, h.NeedsReview)
+		fmt.Fprintf(out, "%-24s %-20s %-17s %14d %15d\n", h.Target, h.Hostname, last, h.ActiveFindings, h.NeedsReview)
 	}
 	return nil
 }

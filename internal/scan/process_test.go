@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,8 +155,13 @@ func TestDeepThenNormalFlow(t *testing.T) {
 			t.Errorf("missing %s in %v", id, res4.Findings)
 			continue
 		}
-		if f.BaselineStatus != store.FindingNew || f.Detail == "" || f.Technique == "" {
-			t.Errorf("%s = %+v", id, f)
+		// High and critical drift starts suspicious so bulk accepts skip it.
+		want := store.FindingNew
+		if f.Severity.Rank() >= checks.High.Rank() {
+			want = store.FindingSuspect
+		}
+		if f.BaselineStatus != want || f.Detail == "" || f.Technique == "" {
+			t.Errorf("%s = %+v, want status %s", id, f, want)
 		}
 	}
 	if len(res4.Findings) > 0 && res4.Findings[0].CheckID != "A1" {
@@ -174,11 +180,35 @@ func TestDeepThenNormalFlow(t *testing.T) {
 		t.Errorf("new items should be pending: %+v", res4.Baseline)
 	}
 
-	// 6. Next scan with the same attacker state: items are pending already, so no re-raise.
+	// 6. Next scan with the same attacker state: pending items are not
+	// re-raised, suspicious (high and critical) ones are, as still present.
 	res5 := run(t, st, g)
+	reraised := map[string]bool{}
 	for _, fd := range res5.Findings {
-		if fd.BaselineStatus != store.FindingBaselined {
-			t.Errorf("pending item re-raised: %+v", fd)
+		if fd.BaselineStatus == store.FindingBaselined {
+			continue
+		}
+		if fd.BaselineStatus != store.FindingSuspect || fd.Severity.Rank() < checks.High.Rank() ||
+			!strings.HasPrefix(fd.Title, "Still present, flagged suspicious: ") {
+			t.Errorf("unexpected re-raise: %+v", fd)
+		}
+		reraised[fd.CheckID] = true
+	}
+	for _, id := range []string{"S1", "S3", "A1"} {
+		if !reraised[id] {
+			t.Errorf("%s not re-raised: %+v", id, res5.Findings)
+		}
+	}
+	if s3 := ids(res5.Findings)["S3"]; !strings.Contains(s3.Title, ": SSH key can log in") {
+		t.Errorf("S3 title = %q", s3.Title)
+	}
+	if bulk, err := st.ReviewItems(ctx, host.ID); err != nil {
+		t.Fatal(err)
+	} else {
+		for _, it := range bulk {
+			if it.Kind == baseline.KindCron && it.Status != store.StatusSuspicious {
+				t.Errorf("new cron job should wait as suspicious: %+v", it)
+			}
 		}
 	}
 
@@ -207,6 +237,24 @@ func TestDeepThenNormalFlow(t *testing.T) {
 	}
 	if !foundUser {
 		t.Errorf("removed user not reported: %+v", res7.Removed)
+	}
+	// Undecided items that are gone leave the review queue; detections
+	// flagged suspicious stay for the analyst.
+	left, err := st.ReviewItems(ctx, host.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range left {
+		if it.Kind == baseline.KindListener || it.Kind == baseline.KindProcessExe {
+			t.Errorf("vanished pending item still waits for review: %+v", it)
+		}
+	}
+	keptCron := false
+	for _, it := range left {
+		keptCron = keptCron || it.Kind == baseline.KindCron
+	}
+	if !keptCron {
+		t.Errorf("vanished suspicious cron job dropped from review: %+v", left)
 	}
 	res8 := run(t, st, h)
 	for _, r := range res8.Removed {

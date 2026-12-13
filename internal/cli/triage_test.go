@@ -241,3 +241,27 @@ func TestStoreEnvOverride(t *testing.T) {
 		t.Errorf("flag: %v %v", cfg, err)
 	}
 }
+
+func TestTriageAcceptAllSkipsHighDrift(t *testing.T) {
+	ctx := context.Background()
+	st, _ := triageStore(t)
+	triage(t, st, "", triageOpts{acceptAll: true})
+	// A backdoor appears after the baseline: a cron job and a new account.
+	f := collect.Facts{
+		Host:  collect.Host{Hostname: "web"},
+		Users: []collect.User{{Name: "root", UID: 0, Shell: "/bin/bash"}, {Name: "app", UID: 1001, Shell: "/bin/sh"}, {Name: "svc", UID: 1002, Shell: "/bin/sh"}},
+		Cron:  []collect.CronEntry{{Source: "/etc/cron.d/x", User: "root", Schedule: "* * * * *", Command: "/tmp/a"}},
+	}
+	if _, err := scan.Process(ctx, st, scan.Meta{Target: "web", StartedAt: time.Now()}, f, nil); err != nil {
+		t.Fatal(err)
+	}
+	out := triage(t, st, "", triageOpts{acceptAll: true})
+	if !strings.Contains(out, "flagged suspicious were left") {
+		t.Errorf("out = %s", out)
+	}
+	for k, v := range statusOf(t, st) {
+		if (strings.HasPrefix(k, baseline.KindCron+"/") || strings.HasPrefix(k, baseline.KindUser+"/svc")) && v == store.StatusAccepted {
+			t.Errorf("backdoor accepted in bulk: %s", k)
+		}
+	}
+}

@@ -78,10 +78,21 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 	if o.format == "json" {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
-		return enc.Encode(r)
+		err = enc.Encode(r)
+	} else {
+		err = r.writeText(out)
 	}
-	return r.writeText(out)
+	if err == nil && len(r.Findings) > 0 {
+		// Scripts and cron jobs can tell a clean host from one with findings.
+		return exitCode(2)
+	}
+	return err
 }
+
+// exitCode ends the program with that status and no error message.
+type exitCode int
+
+func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 
 // HostInfo identifies the scanned host.
 type HostInfo struct {

@@ -741,13 +741,13 @@
         if (!T.confirm) {
           card.appendChild(el('div', { class: 'item-actions' },
             el('button', { class: 'btn btn-primary', type: 'button', disabled: !eligible.length || T.busy > 0,
-              text: 'Accept everything that is not a high/critical finding (' + eligible.length + ')',
+              text: 'Accept everything except high-risk and suspicious items (' + eligible.length + ')',
               onclick: function () { T.confirm = true; draw(); } })));
         } else {
           card.appendChild(el('div', { class: 'confirm-panel', role: 'alertdialog', 'aria-label': 'Confirm accepting everything' },
             el('p', null, el('strong', { text: 'Mark ' + plural(eligible.length, 'item') + ' as normal? ' }),
-              'Future scans will stay quiet about them. ' + (vis.length - eligible.length) +
-              ' will stay here for you to look at one by one (high/critical findings and items flagged suspicious).'),
+              'Future scans will stay quiet about them. High/critical detections and items flagged suspicious are not included: ' +
+              'they stay out of the baseline, and Driftkey keeps reporting them until you mark them normal one by one.'),
             el('div', { class: 'item-actions' },
               el('button', { id: 'confirm-yes', class: 'btn btn-primary', type: 'button', text: 'Yes, mark them normal',
                 onclick: function () { submit(eligible, 'accepted', null); } }),
@@ -1032,7 +1032,7 @@
         pidCell.firstChild.style.paddingLeft = (depth * 16) + 'px';
       } else pidCell = cell('num', String(p.pid));
 
-      var userCell = el('td', { class: 'user', title: p.user }, p.user, i.root ? el('span', { class: 'tag', text: 'root' }) : null);
+      var userCell = el('td', { class: i.root ? 'user user-root' : 'user', title: i.root ? 'root (full administrator)' : p.user }, p.user);
       var shown = p.cmdline || (p.comm ? '[' + p.comm + ']' : '');
       var cmd = shown
         ? el('span', { class: 'cmd-text', text: shown })

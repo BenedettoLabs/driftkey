@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
@@ -169,6 +170,11 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding) p
 
 	for _, it := range delta.Added {
 		st := initial(it)
+		// A high or critical drift (a new cron job, account, SSH key...)
+		// starts suspicious so no bulk accept can wave it into the baseline.
+		if f, ok := baseline.DriftFinding(it, nil); ok && !deep && f.Severity.Rank() >= checks.High.Rank() {
+			st = store.StatusSuspicious
+		}
 		status[it.ID()] = st
 		p.ops = append(p.ops, store.ItemOp{Op: store.OpInsert, Kind: it.Kind, Key: it.Key, Label: it.Label, Data: mustJSON(it.Data), Status: st})
 		p.added++
@@ -183,6 +189,9 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding) p
 			if status[id] != store.StatusSuspicious {
 				op = store.OpRepend
 				status[id] = store.StatusPending
+				if f, ok := baseline.DriftFinding(ch.New, &ch.Old); ok && f.Severity.Rank() >= checks.High.Rank() {
+					status[id] = store.StatusSuspicious
+				}
 			}
 			old := ch.Old
 			addDrift(ch.New, &old, status[id])
@@ -199,6 +208,9 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding) p
 			id := it.ID()
 			if status[id] == store.StatusSuspicious && it.Kind != baseline.KindFinding && !changed[id] && baseMap[id].Key != "" {
 				addDrift(it, nil, store.StatusSuspicious)
+				f := &drift[len(drift)-1]
+				f.Title = stillPresentTitle(f.Title)
+				f.Detail += " This item was flagged as suspicious earlier, so Driftkey reports it on every scan until it is removed or you mark it as normal."
 			}
 		}
 		for _, it := range delta.Removed {
@@ -206,6 +218,13 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding) p
 				p.removed = append(p.removed, it)
 				p.ops = append(p.ops, store.ItemOp{Op: store.OpDelete, Kind: it.Kind, Key: it.Key})
 			}
+		}
+	}
+	// Undecided items that are gone from the host leave nothing to review.
+	// Suspicious ones stay so an analyst still sees what was detected.
+	for _, it := range delta.Removed {
+		if status[it.ID()] == store.StatusPending {
+			p.ops = append(p.ops, store.ItemOp{Op: store.OpDelete, Kind: it.Kind, Key: it.Key})
 		}
 	}
 
@@ -245,6 +264,20 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding) p
 		})
 	}
 	return p
+}
+
+// stillPresentTitle rewords a drift title for an item that was already
+// flagged: "New local account x" becomes "Still present, flagged
+// suspicious: local account x".
+func stillPresentTitle(t string) string {
+	if r := strings.TrimPrefix(t, "New "); r != t && r != "" {
+		t = r
+		// Lower the first letter unless it starts an acronym ("SSH key").
+		if len(r) < 2 || r[1] < 'A' || r[1] > 'Z' {
+			t = strings.ToLower(r[:1]) + r[1:]
+		}
+	}
+	return "Still present, flagged suspicious: " + t
 }
 
 func findingStatus(itemStatus string) string {

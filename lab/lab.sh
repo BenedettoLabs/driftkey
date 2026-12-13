@@ -76,7 +76,10 @@ driftkey_target() { echo "lima-$(name "$1")"; }
 # driftkey_scan <vm> [driftkey scan flags]: scan a lab VM with the built binary.
 driftkey_scan() {
   local vm="$1"; shift
-  "$ROOT/bin/driftkey" scan --ssh-config "$LIMA_HOME/$(name "$vm")/ssh.config" "$(driftkey_target "$vm")" "$@"
+  local rc=0
+  "$ROOT/bin/driftkey" scan --ssh-config "$LIMA_HOME/$(name "$vm")/ssh.config" "$(driftkey_target "$vm")" "$@" || rc=$?
+  # Exit status 2 means the scan worked and reported findings.
+  [[ $rc -eq 0 || $rc -eq 2 ]]
 }
 
 SCENARIOS="$ROOT/lab/scenarios"

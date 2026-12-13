@@ -248,6 +248,7 @@ col.c-exe { width: 220px; }
 }
 td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 td.user { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.user-root { color: var(--warn); font-weight: 600; }
 td.cmd { font-family: var(--mono); font-size: 12.5px; }
 .cmd-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kthread td.cmd, .context td { color: var(--muted); }

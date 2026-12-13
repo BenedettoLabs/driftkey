@@ -31,6 +31,10 @@ func Execute() int {
 
 	root := newRootCmd()
 	if err := root.ExecuteContext(ctx); err != nil {
+		var ec exitCode
+		if errors.As(err, &ec) {
+			return int(ec)
+		}
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
