@@ -380,7 +380,7 @@
       el('div', null,
         el('strong', { text: 'First scan of this host' }),
         el('p', { text: 'Driftkey recorded what is on the machine right now and accepted the ordinary, low-risk things on its own. ' +
-          plural(review, 'item') + (review === 1 ? ' looks risky and needs' : ' look risky and need') + ' your decision, so future scans know whether ' + (review === 1 ? 'it is' : 'they are') + ' normal.' })),
+          plural(review, 'item') + (review === 1 ? ' is' : ' are') + ' worth a quick look: places where software or people can set up access (accounts, SSH keys, scheduled jobs, services, open ports). Confirm ' + (review === 1 ? 'it is' : 'they are') + ' expected.' })),
       el('button', { class: 'btn btn-primary', type: 'button', text: 'Review now', onclick: function () { go(triageHref(target)); } }));
   }
 

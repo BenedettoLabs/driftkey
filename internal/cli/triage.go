@@ -67,6 +67,9 @@ func toItem(it store.Item) baseline.Item {
 
 // protected reports whether an item must be reviewed one by one: a high or
 // critical detection is never accepted in bulk.
+// persistKinds are the item kinds attackers use to keep access.
+var persistKinds = map[string]bool{baseline.KindCron: true, baseline.KindUnit: true, baseline.KindSSHKey: true, baseline.KindUser: true}
+
 func protected(it baseline.Item) bool {
 	if it.Kind != baseline.KindFinding {
 		return false
@@ -130,6 +133,17 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 		}
 		if err := st.Decide(ctx, host.ID, ds); err != nil {
 			return err
+		}
+		// Name what was accepted from the places attackers use to stay on
+		// a machine, so a bulk accept never waves them through silently.
+		var named []string
+		for _, it := range items {
+			if persistKinds[it.Kind] && it.Status != store.StatusSuspicious && !protected(toItem(it)) {
+				named = append(named, "  "+kindTitles[it.Kind]+": "+it.Label)
+			}
+		}
+		if len(named) > 0 {
+			fmt.Fprintf(out, "Accepted these as normal (check you recognize them):\n%s\n", strings.Join(named, "\n"))
 		}
 		fmt.Fprintf(out, "Accepted %d item(s) on %s.", len(ds), target)
 		if skipped > 0 {
