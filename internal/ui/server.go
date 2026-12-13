@@ -20,6 +20,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +31,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
+	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/config"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
@@ -131,6 +133,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.Handle("GET /", http.FileServerFS(static))
 	mux.HandleFunc("GET /api/info", s.api(s.handleInfo))
 	mux.HandleFunc("GET /api/hosts", s.api(s.handleHosts))
+	mux.HandleFunc("GET /api/alerts", s.api(s.handleAlerts))
 	mux.HandleFunc("GET /api/scans", s.api(s.handleListScans))
 	mux.HandleFunc("POST /api/scans", s.api(s.handleScan))
 	mux.HandleFunc("GET /api/scans/{id}", s.api(s.handleGetScan))
@@ -242,6 +245,52 @@ func (s *Server) handleHosts(r *http.Request) (int, any) {
 		known = append(known, k...)
 	}
 	return http.StatusOK, map[string]any{"hosts": hosts, "known": known}
+}
+
+// alert is an active finding as the alerts page shows it.
+type alert struct {
+	store.Alert
+	// AI is the AI's note on the finding from the same scan, if any.
+	AI *agent.FindingNote `json:"ai,omitempty"`
+}
+
+// handleAlerts lists the active findings of every host's latest scan, worst
+// first, then newest.
+func (s *Server) handleAlerts(r *http.Request) (int, any) {
+	if s.opts.Store == nil {
+		return http.StatusOK, map[string]any{"alerts": []alert{}}
+	}
+	as, err := s.opts.Store.Alerts(r.Context())
+	if err != nil {
+		return http.StatusInternalServerError, apiError("read alerts: " + err.Error())
+	}
+	notes := map[int64]map[string]agent.FindingNote{}
+	out := make([]alert, 0, len(as))
+	for _, a := range as {
+		m, ok := notes[a.ScanID]
+		if !ok {
+			m = map[string]agent.FindingNote{}
+			if rep, _ := scan.LoadExplanation(r.Context(), s.opts.Store, a.ScanID); rep != nil {
+				for _, n := range rep.Findings {
+					m[n.Key] = n
+				}
+			}
+			notes[a.ScanID] = m
+		}
+		row := alert{Alert: a}
+		if n, ok := m[agent.FindingID(checks.Finding{Key: a.Key, CheckID: a.CheckID, Title: a.Title})]; ok {
+			row.AI = &n
+		}
+		out = append(out, row)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, rj := checks.Severity(out[i].Severity).Rank(), checks.Severity(out[j].Severity).Rank()
+		if ri != rj {
+			return ri > rj
+		}
+		return out[i].FirstSeen.After(out[j].FirstSeen)
+	})
+	return http.StatusOK, map[string]any{"alerts": out}
 }
 
 func (s *Server) handleListScans(r *http.Request) (int, any) {

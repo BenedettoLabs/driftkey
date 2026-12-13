@@ -173,7 +173,8 @@
     }
     if (page === 'triage') return { page: 'triage', target: arg };
     if (page === 'host' && arg) return { page: 'host', target: arg };
-    return { page: 'hosts' };
+    if (page === 'hosts') return { page: 'hosts' };
+    return { page: 'alerts' };
   }
 
   function go(hash) {
@@ -186,7 +187,7 @@
 
   function renderNav() {
     var page = state.route.page === 'host' ? 'hosts' : state.route.page;
-    ['hosts', 'scans', 'triage'].forEach(function (p) {
+    ['alerts', 'hosts', 'scans', 'triage'].forEach(function (p) {
       var a = $('nav-' + p);
       if (p === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -195,6 +196,11 @@
     var badge = $('nav-triage-count');
     badge.textContent = n > 0 ? String(n) : '';
     badge.hidden = n === 0;
+    var a = 0;
+    Object.keys(state.known).forEach(function (t) { a += state.known[t].active_findings || 0; });
+    var ab = $('nav-alerts-count');
+    ab.textContent = a > 0 ? String(a) : '';
+    ab.hidden = a === 0;
   }
 
   function route() {
@@ -205,9 +211,10 @@
     renderNav();
     var m = $('main');
     clear(m);
-    var titles = { hosts: 'Hosts', host: 'Host', scans: 'Scan results', triage: 'Triage' };
-    document.title = (titles[r.page] || 'Hosts') + ' · Driftkey';
-    if (r.page === 'host') pageHost(m, r.target, cur);
+    var titles = { alerts: 'Alerts', hosts: 'Hosts', host: 'Host', scans: 'Scan results', triage: 'Triage' };
+    document.title = (titles[r.page] || 'Alerts') + ' · Driftkey';
+    if (r.page === 'alerts') pageAlerts(m, cur);
+    else if (r.page === 'host') pageHost(m, r.target, cur);
     else if (r.page === 'scans') pageScans(m, r.id, cur);
     else if (r.page === 'triage') pageTriage(m, r.target, cur);
     else pageHosts(m, cur);
@@ -339,6 +346,125 @@
         el('ul', null, files.map(function (f) { return el('li', null, el('code', { text: f })); }))));
     }
     loadHosts().then(function () { if (cur()) renderHostList(box); }).catch(fail);
+  }
+
+  // ---------- alerts page ----------
+
+  var alertPrefs = { sev: '', host: '', status: '' };
+
+  function pageAlerts(m, cur) {
+    m.appendChild(el('h1', { class: 'page-title', text: 'Alerts' }));
+    var head = el('div', { class: 'alerts-summary', role: 'status', text: 'Loading alerts…' });
+    var filters = el('div', { class: 'alert-filters' });
+    var list = el('div', { class: 'alert-list' });
+    m.appendChild(head);
+    m.appendChild(filters);
+    m.appendChild(list);
+    var alerts = [];
+    var open = {};
+    var busy = {};
+    var errText = '';
+
+    function select(label, key, options) {
+      var s = el('select', { class: 'input input-small', 'aria-label': label, onchange: function (e) { alertPrefs[key] = e.target.value; draw(); } },
+        options.map(function (o) { return el('option', { value: o[0], text: o[1], selected: alertPrefs[key] === o[0] }); }));
+      return el('label', { class: 'filter' }, el('span', { class: 'muted small', text: label + ' ' }), s);
+    }
+
+    function decide(a, status) {
+      var id = alertID(a);
+      busy[id] = true; errText = ''; draw();
+      api('/api/hosts/' + encodeURIComponent(a.target) + '/baseline/decisions', {
+        method: 'POST', body: [{ kind: String(a.item_kind), key: String(a.item_key), status: status }]
+      }).then(function () {
+        if (!cur()) return;
+        delete busy[id];
+        if (status === 'accepted') alerts = alerts.filter(function (x) { return alertID(x) !== id; });
+        else a.baseline_status = 'suspicious';
+        draw();
+        loadHosts().catch(function () {});
+      }, function (err) {
+        if (!cur()) return;
+        delete busy[id];
+        if (err.status === 401) { showAuthScreen(); return; }
+        errText = err.message; draw();
+      });
+    }
+
+    function alertID(a) { return String(a.target) + '|' + String(a.key || a.title); }
+
+    function row(a) {
+      var id = alertID(a);
+      var sev = sevClass(a.severity);
+      var isOpen = !!open[id];
+      var ai = a.ai && typeof a.ai === 'object' ? a.ai : null;
+      var v = ai ? VERDICTS[ai.verdict] : null;
+      var ev = a.evidence || {};
+      var keys = Object.keys(ev).filter(function (k) { return String(ev[k]) !== ''; }).sort();
+      var canDecide = !!a.item_kind && !!a.item_key;
+      return el('article', { class: 'alert-row sev-' + sev + (isOpen ? ' alert-open' : '') },
+        el('button', {
+          class: 'alert-main', type: 'button', 'aria-expanded': isOpen ? 'true' : 'false',
+          onclick: function () { open[id] = !isOpen; draw(); }
+        },
+          el('span', { class: 'badge badge-' + sev, text: String(a.severity || 'unknown') }),
+          el('span', { class: 'alert-title', text: String(a.title || '') }),
+          el('span', { class: 'alert-host mono', text: String(a.target) }),
+          v ? el('span', { class: v[1], title: 'The AI\'s verdict', text: 'AI: ' + v[0] }) : null,
+          statusBadge(a),
+          el('span', { class: 'muted small alert-time', title: 'First seen ' + fmtTime(a.first_seen), text: 'since ' + relTime(a.first_seen) })),
+        isOpen ? el('div', { class: 'alert-body' },
+          el('div', { class: 'finding-meta' },
+            el('span', { class: 'mono', text: String(a.check_id || '') }),
+            a.technique ? el('span', { class: 'mono', text: 'ATT&CK ' + a.technique }) : null,
+            el('span', { class: 'muted', text: 'last scanned ' + relTime(a.scanned_at) })),
+          el('p', { class: 'finding-detail', text: String(a.detail || '') }),
+          ai && ai.explanation ? el('p', { class: 'ai-hint' }, el('strong', { text: 'AI: ' }), String(ai.explanation)) : null,
+          ai && ai.next_steps && ai.next_steps.length ? el('ul', { class: 'ai-steps' }, ai.next_steps.map(function (st) { return el('li', { class: 'mono', text: String(st) }); })) : null,
+          keys.length ? el('dl', { class: 'evidence' }, keys.map(function (k) {
+            return [el('dt', { text: k }), el('dd', { class: 'mono', text: String(ev[k]) })];
+          })) : null,
+          el('div', { class: 'item-actions' },
+            el('a', { class: 'btn btn-small', href: scanHref(a.scan_id), text: 'Open scan' }),
+            canDecide ? el('button', { class: 'btn btn-small btn-ok', type: 'button', disabled: !!busy[id], text: 'Expected, stop alerting',
+              title: 'Accept it into this host\'s baseline', onclick: function () { decide(a, 'accepted'); } }) : null,
+            canDecide && a.baseline_status !== 'suspicious' ? el('button', { class: 'btn btn-small btn-bad', type: 'button', disabled: !!busy[id], text: 'Mark suspicious',
+              title: 'Keep alerting on every scan until it is gone', onclick: function () { decide(a, 'suspicious'); } }) : null)) : null);
+    }
+
+    function draw() {
+      clear(filters); clear(list);
+      if (errText) list.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: errText }));
+      var hosts = {};
+      var c = {};
+      alerts.forEach(function (a) { hosts[a.target] = true; c[a.severity] = (c[a.severity] || 0) + 1; });
+      var nh = Object.keys(hosts).length;
+      if (!alerts.length) {
+        head.className = 'alerts-summary all-clear';
+        head.textContent = Object.keys(state.known).length ? 'No open alerts. Every finding on your hosts has been reviewed or is gone.' : 'No alerts yet. Scan a host to start.';
+        list.appendChild(el('p', { class: 'empty-note' }, el('a', { href: '#/hosts', text: 'Go to Hosts' }), ' to run a scan.'));
+        return;
+      }
+      head.className = 'alerts-summary has-findings';
+      head.textContent = ['critical', 'high', 'medium', 'low', 'info'].filter(function (k) { return c[k]; })
+        .map(function (k) { return c[k] + ' ' + k; }).join(', ') + ' on ' + plural(nh, 'host');
+      filters.appendChild(select('Severity', 'sev', [['', 'All'], ['critical', 'Critical'], ['high', 'High and up'], ['medium', 'Medium and up']]));
+      filters.appendChild(select('Host', 'host', [['', 'All hosts']].concat(Object.keys(hosts).sort().map(function (h) { return [h, h]; }))));
+      filters.appendChild(select('Status', 'status', [['', 'All'], ['new', 'Not reviewed'], ['suspicious', 'Marked suspicious']]));
+      var min = alertPrefs.sev ? sevRank(alertPrefs.sev) : 0;
+      var shown = alerts.filter(function (a) {
+        return sevRank(a.severity) >= min && (!alertPrefs.host || a.target === alertPrefs.host) &&
+          (!alertPrefs.status || a.baseline_status === alertPrefs.status);
+      });
+      if (!shown.length) list.appendChild(el('p', { class: 'empty-note', text: 'No alerts match these filters.' }));
+      shown.forEach(function (a) { list.appendChild(row(a)); });
+    }
+
+    Promise.all([api('/api/alerts'), loadHosts()]).then(function (res) {
+      if (!cur()) return;
+      alerts = (res[0] && res[0].alerts) || [];
+      draw();
+    }).catch(fail);
   }
 
   // ---------- host page and history ----------
