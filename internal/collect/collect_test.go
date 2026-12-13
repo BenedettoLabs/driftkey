@@ -210,8 +210,14 @@ func TestParseCronEdgeCases(t *testing.T) {
 
 func TestParseUnits(t *testing.T) {
 	units := ParseUnits(fixture(t, "systemd_ubuntu.txt"))
-	if len(units) != 7 {
-		t.Fatalf("got %d units, want 7: %+v", len(units), units)
+	if len(units) != 8 {
+		t.Fatalf("got %d units, want 8: %+v", len(units), units)
+	}
+	if u := units[7]; u.Name != "syslog.service" || u.Link != "/usr/lib/systemd/system/rsyslog.service" || u.ExecStart != "/usr/sbin/rsyslogd -n -iNONE" {
+		t.Errorf("symlinked unit = %+v", u)
+	}
+	if units[0].Link != "" {
+		t.Errorf("regular file has a link: %+v", units[0])
 	}
 	if u := units[0]; u.Name != "backup-sync.service" || u.Path != "/etc/systemd/system/backup-sync.service" || u.ExecStart != "/usr/local/bin/backup-sync --to s3://backups" {
 		t.Errorf("unit 0 = %+v", u)

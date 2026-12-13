@@ -66,7 +66,8 @@ exit 0
 `
 
 // systemdScript prints each unit file under a "<nonce> FILE <path>" header,
-// followed by its ExecStart= lines when it lives in an admin or user directory.
+// followed by a Link=<resolved target> line when it is a symlink and its
+// ExecStart= lines when it lives in an admin or user directory.
 // Directories that resolve to the same place (/lib -> /usr/lib) are read once.
 // Symlinks count only at the top level of a directory, so the enablement
 // links in *.wants/ do not list every unit twice; real files count at any
@@ -82,6 +83,10 @@ for d in /etc/systemd/system /lib/systemd/system /usr/lib/systemd/system /run/sy
   { find "$d" -maxdepth 2 -type f \( -name "*.service" -o -name "*.timer" \); find "$d" -maxdepth 1 -type l \( -name "*.service" -o -name "*.timer" \); } 2>/dev/null | head -n 5000 | while IFS= read -r f; do
     v=$f; c
     printf "%s FILE %s\n" "$M" "$v"
+    if [ -L "$f" ]; then
+      v=$(readlink -f "$f" 2>/dev/null); c
+      printf "Link=%s\n" "$v"
+    fi
     if [ -n "$ex" ] && [ -f "$f" ]; then
       grep -h "^ExecStart=" "$f" 2>/dev/null | head -n 8 | cut -c1-2048
     fi

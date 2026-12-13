@@ -347,3 +347,21 @@ func TestDeepScanAcceptsLowRisk(t *testing.T) {
 		t.Errorf("second scan mode = %s", res2.Mode)
 	}
 }
+
+func TestUnitLinkFirstRecordedIsNotDrift(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	run(t, st, cleanFacts())
+	if _, err := AcceptLatest(ctx, st, "web"); err != nil {
+		t.Fatal(err)
+	}
+	f := cleanFacts()
+	f.Units[0].Link = "/usr/lib/systemd/system/ssh.service"
+	if s2 := ids(run(t, st, f).Findings)["S2"]; s2.CheckID != "" {
+		t.Errorf("link recorded for the first time raised S2: %+v", s2)
+	}
+	f.Units[0].Link = "/opt/evil/ssh.service"
+	if s2 := ids(run(t, st, f).Findings)["S2"]; s2.CheckID == "" {
+		t.Error("retargeted unit link did not raise S2")
+	}
+}

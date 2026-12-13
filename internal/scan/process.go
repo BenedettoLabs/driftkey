@@ -199,7 +199,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	for _, ch := range delta.Changed {
 		id := ch.New.ID()
 		op := store.OpUpdate
-		if ch.New.Kind == baseline.KindUnit && !deep {
+		if ch.New.Kind == baseline.KindUnit && !deep && unitMoved(ch.Old, ch.New) {
 			if status[id] != store.StatusSuspicious {
 				op = store.OpRepend
 				status[id] = store.StatusPending
@@ -278,6 +278,17 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		})
 	}
 	return p
+}
+
+// unitMoved reports whether a unit now runs something else: its program
+// changed, or the symlink points elsewhere. A link recorded for the first
+// time (baselines taken before links were collected) is not a change.
+func unitMoved(old, cur baseline.Item) bool {
+	if old.Data["exec_hash"] != cur.Data["exec_hash"] {
+		return true
+	}
+	ol, had := old.Data["link"]
+	return had && ol != cur.Data["link"]
 }
 
 // stillPresentTitle rewords a drift title for an item that was already

@@ -12,3 +12,6 @@ DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE /lib/systemd/system/ssh.service
 DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE /lib/systemd/system/cron.service
 DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE /home/deploy/.config/systemd/user/agent.service
 ExecStart=/home/deploy/.local/bin/.agent --quiet
+DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE /etc/systemd/system/syslog.service
+Link=/usr/lib/systemd/system/rsyslog.service
+ExecStart=/usr/sbin/rsyslogd -n -iNONE

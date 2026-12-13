@@ -158,7 +158,7 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 			Kind:  KindUnit,
 			Key:   part(u.Name) + ":" + part(u.Path),
 			Label: l + " (" + u.Path + ")",
-			Data:  map[string]string{"name": u.Name, "path": u.Path, "exec_start": u.ExecStart, "exec_hash": short(u.ExecStart)},
+			Data:  unitData(u),
 		})
 	}
 
@@ -272,4 +272,12 @@ func sameData(a, b map[string]string) bool {
 		}
 	}
 	return true
+}
+
+func unitData(u collect.Unit) map[string]string {
+	d := map[string]string{"name": u.Name, "path": u.Path, "exec_start": u.ExecStart, "exec_hash": short(u.ExecStart)}
+	if u.Link != "" {
+		d["link"] = u.Link
+	}
+	return d
 }

@@ -2,6 +2,7 @@ package baseline
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -57,14 +58,18 @@ func LowRisk(it Item) bool {
 	case KindListener:
 		return !riskyExe(d["exe"]) && (loopback(d["addr"]) || commonPorts[d["port"]])
 	case KindCron:
-		// The stock /etc/crontab lines run the cron.hourly/daily/... folders.
-		return d["source"] == "/etc/crontab" && strings.Contains(d["command"], "run-parts")
+		return stockCron(d["source"], d["command"])
 	case KindUnit:
 		p := d["path"]
 		if isUserUnitPath(p) || riskyExe(strings.TrimLeft(firstWord(d["exec_start"]), "-@:+!")) {
 			return false
 		}
 		if rest, ok := strings.CutPrefix(p, "/etc/systemd/system/"); ok {
+			// An alias or mask made by systemctl points at a packaged unit
+			// (or /dev/null) and adds no program of its own.
+			if l := d["link"]; l == "/dev/null" || strings.HasPrefix(l, "/lib/systemd/system/") || strings.HasPrefix(l, "/usr/lib/systemd/system/") {
+				return true
+			}
 			// Units placed directly in /etc/systemd/system are admin-made;
 			// ones linked into a .wants folder normally point at a packaged
 			// unit, so they pass when their program is a system one.
@@ -82,6 +87,29 @@ func LowRisk(it Item) bool {
 		return uid != 0 && (uid < 1000 || uid == 65534) && !loginShell(d["shell"])
 	}
 	return true
+}
+
+// stockCronJobs are cron lines that distribution packages install, by file
+// and exact command, so an edited copy is still asked about.
+var stockCronJobs = []struct {
+	source  string
+	command *regexp.Regexp
+}{
+	{"/etc/crontab", regexp.MustCompile(`^(cd / && run-parts( --report)? /etc/cron\.(hourly|daily|weekly|monthly)|test -x /usr/sbin/anacron \|\| \{ cd / && run-parts( --report)? /etc/cron\.(daily|weekly|monthly); \})$`)},
+	{"/etc/cron.d/0hourly", regexp.MustCompile(`^run-parts /etc/cron\.hourly$`)},
+	{"/etc/cron.d/e2scrub_all", regexp.MustCompile(`^test -e /run/systemd/system \|\| SERVICE_MODE=1 (/usr/lib/[a-z0-9_-]+/e2fsprogs/e2scrub_all_cron|/sbin/e2scrub_all -A -r)$`)},
+	{"/etc/cron.d/sysstat", regexp.MustCompile(`^command -v debian-sa1 > /dev/null && debian-sa1 (1 1|60 2)$`)},
+	{"/etc/cron.d/popularity-contest", regexp.MustCompile(`^test -x /etc/cron\.daily/popularity-contest && /etc/cron\.daily/popularity-contest --crond$`)},
+	{"/etc/cron.d/php", regexp.MustCompile(`^\[ -x /usr/lib/php/sessionclean \] && if \[ ! -d /run/systemd/system \]; then /usr/lib/php/sessionclean; fi$`)},
+}
+
+func stockCron(source, command string) bool {
+	for _, j := range stockCronJobs {
+		if j.source == source && j.command.MatchString(command) {
+			return true
+		}
+	}
+	return false
 }
 
 // commonPorts are system services that listen on the network on a stock

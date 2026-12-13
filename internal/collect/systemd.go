@@ -15,6 +15,8 @@ type Unit struct {
 	// ExecStart holds the unit's ExecStart= commands joined with "; ". It is
 	// only collected for units in /etc/systemd/system and user directories.
 	ExecStart string `json:"exec_start,omitempty"`
+	// Link is where the unit file points when it is a symlink, resolved.
+	Link string `json:"link,omitempty"`
 }
 
 // Units lists systemd service and timer unit files.
@@ -38,7 +40,12 @@ func ParseUnits(out []byte) []Unit {
 			continue
 		}
 		var execs []string
+		var link string
 		for _, line := range sec.Lines {
+			if v, ok := strings.CutPrefix(line, "Link="); ok && link == "" {
+				link = clean(v)
+				continue
+			}
 			// Only lines the script printed for this file: ExecStart=...
 			if v, ok := strings.CutPrefix(line, "ExecStart="); ok {
 				if v = strings.TrimSpace(clean(v)); v != "" {
@@ -46,7 +53,7 @@ func ParseUnits(out []byte) []Unit {
 				}
 			}
 		}
-		units = append(units, Unit{Name: path.Base(name), Path: name, ExecStart: strings.Join(execs, "; ")})
+		units = append(units, Unit{Name: path.Base(name), Path: name, ExecStart: strings.Join(execs, "; "), Link: link})
 	}
 	return units
 }
