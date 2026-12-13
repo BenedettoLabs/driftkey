@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Attack: a web-server-looking process (as www-data) spawns a shell, like a
+# web shell would. The python process renames itself to "nginx" with
+# prctl(PR_SET_NAME) and runs `sh -c ...` as a child.
+# Runs as root inside the VM. Expect: P3.
+set -euo pipefail
+cd /
+
+# The trailing ": " keeps sh from exec'ing sleep directly, so a real
+# "sh" process stays alive as the child.
+py='
+import ctypes, subprocess
+ctypes.CDLL(None).prctl(15, b"nginx", 0, 0, 0)  # PR_SET_NAME
+subprocess.Popen(["sh", "-c", "sleep 3600; :"]).wait()
+'
+setsid nohup runuser -u www-data -- python3 -c "$py" </dev/null >/dev/null 2>&1 &
+sleep 1

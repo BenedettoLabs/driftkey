@@ -1,0 +1,14 @@
+1	0	0	systemd	/usr/lib/systemd/systemd	/				/sbin/init splash
+2	0	0	kthreadd		/				
+6	2	0	kworker/R-mm_pe		/				
+412	1	0	systemd-journal	/usr/lib/systemd/systemd-journald	/	/dev/null	/dev/null	/dev/null	/usr/lib/systemd/systemd-journald
+689	1	0	sshd	/usr/sbin/sshd	/	/dev/null	/dev/null	/dev/null	sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups
+801	1	0	nginx	/usr/sbin/nginx	/	/dev/null	/dev/null	/dev/null	nginx: master process /usr/sbin/nginx -g daemon on; master_process on;
+802	801	33	nginx	/usr/sbin/nginx	/	/dev/null	/dev/null	/dev/null	nginx: worker process
+1420	689	0	sshd	/usr/sbin/sshd	/	socket:[20114]	socket:[20114]	socket:[20114]	sshd: nick [priv]
+1502	1	1000	systemd	/usr/lib/systemd/systemd	/	/dev/null	/dev/null	/dev/null	/usr/lib/systemd/systemd --user
+1533	1420	1000	sshd	/usr/sbin/sshd	/home/nick				sshd: nick@pts/0
+1534	1533	1000	bash	/usr/bin/bash	/home/nick	/dev/pts/0	/dev/pts/0	/dev/pts/0	-bash
+2210	1	0	cache-update	/tmp/.cache-update (deleted)	/tmp	/dev/null	/dev/null	/dev/null	sleep 3600
+2300	1	1000	my daemon	/home/nick/bin/my daemon	/home/nick	/dev/null	/dev/null	/dev/null	/home/nick/bin/my daemon --flag=a b
+#END

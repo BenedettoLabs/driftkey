@@ -4,6 +4,11 @@
 #   lab/lab.sh up              create, start and provision all lab VMs
 #   lab/lab.sh status          list lab VMs
 #   lab/lab.sh scan <vm> ...   build driftkey and scan a lab VM (extra args go to driftkey scan)
+#   lab/lab.sh scenarios       list attack scenarios (lab/scenarios/<name>/)
+#   lab/lab.sh attack <scenario> [vm]    plant an attack in a VM (default vm: web)
+#   lab/lab.sh cleanup <scenario> [vm]   remove a planted attack
+#   lab/lab.sh test [vm]       scan the clean VM, then plant, scan and clean up every
+#                              scenario; PASS/FAIL per scenario, non-zero exit on any FAIL
 #   lab/lab.sh ssh <vm>        open a shell on a lab VM
 #   lab/lab.sh reset <vm>      destroy and rebuild one VM from scratch
 #   lab/lab.sh down            stop all lab VMs (keeps disks)
@@ -62,6 +67,71 @@ build() {
   (cd "$ROOT" && go build -o bin/driftkey ./cmd/driftkey)
 }
 
+# driftkey_scan <vm> [driftkey scan flags]: scan a lab VM with the built binary.
+driftkey_scan() {
+  local vm="$1"; shift
+  "$ROOT/bin/driftkey" scan --ssh-config "$LIMA_HOME/$(name "$vm")/ssh.config" "lima-$(name "$vm")" "$@"
+}
+
+SCENARIOS="$ROOT/lab/scenarios"
+
+scenario_names() {
+  local d
+  for d in "$SCENARIOS"/*/; do [[ -f "${d}plant.sh" ]] && basename "$d"; done
+  return 0
+}
+
+valid_scenario() {
+  [[ -n "$1" && "$1" != */* && -f "$SCENARIOS/$1/plant.sh" && -f "$SCENARIOS/$1/cleanup.sh" ]] \
+    || die "unknown scenario '$1' (choose: $(scenario_names | tr '\n' ' '))"
+}
+
+# run_script <vm> <file>: run a script as root inside a VM.
+run_script() {
+  limactl shell "$(name "$1")" sudo bash -s < "$2"
+}
+
+plant()   { run_script "$1" "$SCENARIOS/$2/plant.sh"; }
+cleanup() { run_script "$1" "$SCENARIOS/$2/cleanup.sh"; }
+
+# has_check <json> <check id>: does the scan output hold a finding from that check?
+has_check() {
+  if command -v jq >/dev/null 2>&1; then
+    jq -e --arg id "$2" '[.findings[].check_id] | index($id) != null' <<<"$1" >/dev/null
+  else
+    grep -Eq "\"check_id\": *\"$2\"" <<<"$1"
+  fi
+}
+
+# finding_ids <json>: the distinct check IDs in the scan output, space separated.
+finding_ids() {
+  if command -v jq >/dev/null 2>&1; then
+    jq -r '[.findings[].check_id] | unique | join(" ")' <<<"$1"
+  else
+    grep -Eo "\"check_id\": *\"[A-Za-z0-9]+\"" <<<"$1" | sed -E 's/.*: *"//; s/"$//' | sort -u | tr '\n' ' '
+  fi
+}
+
+test_scenario() {
+  local vm="$1" sc="$2" json missing="" id
+  plant "$vm" "$sc" || { echo "FAIL  $sc (plant failed)"; cleanup "$vm" "$sc" || true; return 1; }
+  sleep 2
+  if ! json="$(driftkey_scan "$vm" --format json)"; then
+    echo "FAIL  $sc (scan failed)"; cleanup "$vm" "$sc" || true; return 1
+  fi
+  cleanup "$vm" "$sc" || echo "warning: cleanup of $sc failed" >&2
+  while IFS= read -r id; do
+    [[ -z "$id" ]] && continue
+    has_check "$json" "$id" || missing+="$id "
+  done < "$SCENARIOS/$sc/expect"
+  if [[ -z "$missing" ]]; then
+    echo "PASS  $sc (found: $(finding_ids "$json"))"
+  else
+    echo "FAIL  $sc (missing: ${missing% }; found: $(finding_ids "$json"))"
+    return 1
+  fi
+}
+
 cmd="${1:-}"; shift || true
 case "$cmd" in
   up)
@@ -79,7 +149,7 @@ case "$cmd" in
     vm="${1:-}"; [[ -n "$vm" ]] || die "usage: lab.sh scan <vm> [driftkey flags]"; shift
     valid_vm "$vm"
     build
-    "$ROOT/bin/driftkey" scan --ssh-config "$LIMA_HOME/$(name "$vm")/ssh.config" "lima-$(name "$vm")" "$@"
+    driftkey_scan "$vm" "$@"
     ;;
   ssh)
     need limactl lima
@@ -103,11 +173,52 @@ case "$cmd" in
       if exists "$vm"; then forget_key "$vm"; limactl delete --force "$(name "$vm")"; fi
     done
     ;;
-  attack|test)
-    die "'$cmd' arrives in milestone 2 (attack scenarios)"
+  scenarios)
+    scenario_names
+    ;;
+  attack)
+    need limactl lima
+    sc="${1:-}"; [[ -n "$sc" ]] || die "usage: lab.sh attack <scenario> [vm]"; valid_scenario "$sc"
+    vm="${2:-web}"; valid_vm "$vm"
+    plant "$vm" "$sc"
+    echo "Planted '$sc' in $vm. Scan it with: lab/lab.sh scan $vm   Remove it with: lab/lab.sh cleanup $sc $vm"
+    ;;
+  cleanup)
+    need limactl lima
+    sc="${1:-}"; [[ -n "$sc" ]] || die "usage: lab.sh cleanup <scenario> [vm]"; valid_scenario "$sc"
+    vm="${2:-web}"; valid_vm "$vm"
+    cleanup "$vm" "$sc"
+    echo "Cleaned up '$sc' in $vm."
+    ;;
+  test)
+    need limactl lima
+    vm="${1:-web}"; valid_vm "$vm"
+    build
+    # Start from a known state: remove leftovers from an interrupted run.
+    for sc in $(scenario_names); do cleanup "$vm" "$sc" >/dev/null 2>&1 || true; done
+
+    echo "==> Scanning clean $vm"
+    clean_json="$(driftkey_scan "$vm" --format json)" || die "scan of clean $vm failed"
+    if [[ -n "$(finding_ids "$clean_json")" ]]; then
+      echo "WARN  clean $vm has findings (false positives): $(finding_ids "$clean_json")" >&2
+      if command -v jq >/dev/null 2>&1; then
+        jq -r '.findings[] | "      \(.check_id) \(.title)"' <<<"$clean_json" >&2
+      fi
+    else
+      echo "OK    clean $vm has no findings"
+    fi
+
+    failed=0
+    for sc in $(scenario_names); do
+      echo "==> Scenario $sc"
+      test_scenario "$vm" "$sc" || failed=$((failed + 1))
+    done
+    echo
+    if (( failed > 0 )); then echo "$failed scenario(s) FAILED"; exit 1; fi
+    echo "All scenarios passed"
     ;;
   *)
-    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
     [[ -z "$cmd" ]] || exit 1
     ;;
 esac

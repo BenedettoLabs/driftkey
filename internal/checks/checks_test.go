@@ -1,0 +1,323 @@
+package checks
+
+import (
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/BenedettoLabs/driftkey/internal/collect"
+)
+
+// proc builds a process with sensible defaults for the fields a test ignores.
+func proc(pid, ppid int, comm, exe, cmdline string) collect.Process {
+	return collect.Process{PID: pid, PPID: ppid, User: "root", Comm: comm, Exe: exe, Cmdline: cmdline,
+		FD0: "/dev/null", FD1: "/dev/null", FD2: "/dev/null"}
+}
+
+func facts(procs ...collect.Process) collect.Facts { return collect.Facts{Processes: procs} }
+
+// runCheck runs one check by ID.
+func runCheck(t *testing.T, id string, f collect.Facts) []Finding {
+	t.Helper()
+	for _, c := range All() {
+		if c.ID() == id {
+			return c.Run(f)
+		}
+	}
+	t.Fatalf("no check %s", id)
+	return nil
+}
+
+func TestChecksMetadata(t *testing.T) {
+	want := map[string]string{"P1": "T1070.004", "P2": "T1105", "P3": "T1505.003", "P4": "T1036.004", "P5": "T1059.004"}
+	got := map[string]string{}
+	for _, c := range All() {
+		got[c.ID()] = c.Technique()
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("checks = %v, want %v", got, want)
+	}
+}
+
+func TestP1DeletedExecutable(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		p    collect.Process
+		sev  Severity // empty means no finding
+		key  string
+	}{
+		{"deleted in tmp", proc(10, 1, "x", "/tmp/.x (deleted)", "x"), High, "P1:/tmp/.x"},
+		{"deleted in home", proc(10, 1, "x", "/home/u/bin/x (deleted)", "x"), High, "P1:/home/u/bin/x"},
+		{"deleted by upgrade in usr", proc(10, 1, "sshd", "/usr/sbin/sshd (deleted)", "sshd"), Medium, "P1:/usr/sbin/sshd"},
+		{"deleted in lib", proc(10, 1, "x", "/lib/systemd/systemd-logind (deleted)", "x"), Medium, "P1:/lib/systemd/systemd-logind"},
+		{"library-like name is not /lib/", proc(10, 1, "x", "/library/x (deleted)", "x"), High, "P1:/library/x"},
+		{"memfd", proc(10, 1, "x", "/memfd:payload (deleted)", "x"), High, "P1:/memfd:payload"},
+		{"kernel thread", proc(2, 0, "kthreadd", "", ""), "", ""},
+		{"normal", proc(10, 1, "sshd", "/usr/sbin/sshd", "sshd"), "", ""},
+		{"deleted only in the middle", proc(10, 1, "x", "/tmp/a (deleted) b", "x"), "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runCheck(t, "P1", facts(tc.p))
+			if tc.sev == "" {
+				if len(got) != 0 {
+					t.Fatalf("unexpected findings: %+v", got)
+				}
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("got %d findings, want 1", len(got))
+			}
+			f := got[0]
+			if f.Severity != tc.sev || f.Key != tc.key || f.CheckID != "P1" || f.Technique != "T1070.004" {
+				t.Errorf("finding = %+v", f)
+			}
+			if f.Evidence["pid"] != "10" || f.Evidence["exe"] != tc.p.Exe {
+				t.Errorf("evidence = %v", f.Evidence)
+			}
+			if !strings.Contains(f.Detail, "upgrade") {
+				t.Errorf("detail should mention package upgrades: %q", f.Detail)
+			}
+		})
+	}
+}
+
+func TestP2RunsFromUnusualLocation(t *testing.T) {
+	for _, tc := range []struct {
+		exe  string
+		fire bool
+	}{
+		{"/tmp/x", true},
+		{"/tmp/.cache-update (deleted)", true},
+		{"/var/tmp/payload", true},
+		{"/dev/shm/a.out", true},
+		{"/home/u/.cache/miner", true},
+		{"/home/u/.local/bin/tool", true},
+		{"/opt/.hidden/run", true},
+		{"/usr/bin/.real-bin", true},
+		{"/usr/sbin/sshd", false},
+		{"/home/nick/bin/my daemon", false},
+		{"/tmpfiles/x", false},
+		{"/opt/app/run.sh", false},
+		{"/opt/app/v1.2/run", false},
+		{"", false},
+	} {
+		t.Run(tc.exe, func(t *testing.T) {
+			got := runCheck(t, "P2", facts(proc(10, 1, "x", tc.exe, "x")))
+			if (len(got) == 1) != tc.fire || len(got) > 1 {
+				t.Fatalf("exe %q: got %d findings, want fire=%v", tc.exe, len(got), tc.fire)
+			}
+			if tc.fire {
+				if got[0].Severity != High || got[0].Key != "P2:"+strings.TrimSuffix(tc.exe, " (deleted)") {
+					t.Errorf("finding = %+v", got[0])
+				}
+			}
+		})
+	}
+}
+
+func TestP3SuspiciousParentChild(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		parent, kid string
+		kidCmd      string
+		fire        bool
+	}{
+		{"nginx spawns sh", "nginx", "sh", "sh -c sleep 3600", true},
+		{"apache spawns bash", "apache2", "bash", "bash -i", true},
+		{"php-fpm versioned spawns curl", "php-fpm8.3", "curl", "curl http://x/y", true},
+		{"postgres spawns python3", "postgres", "python3", "python3 -c x", true},
+		{"java spawns nc", "java", "nc", "nc 1.2.3.4 80", true},
+		{"node spawns perl", "node", "perl", "perl -e x", true},
+		{"httpd spawns wget", "httpd", "wget", "wget x", true},
+		{"mysqld spawns dash", "mysqld", "dash", "dash", true},
+		{"nginx spawns worker", "nginx", "nginx", "nginx: worker process", false},
+		{"nginx spawns non-tool", "nginx", "cat", "cat /etc/passwd", false},
+		{"sshd spawns bash", "sshd", "bash", "-bash", false},
+		{"systemd spawns sh", "systemd", "sh", "sh -c x", false},
+		{"bash spawns nginx", "bash", "nginx", "nginx", false},
+		{"php (not fpm) spawns sh", "php", "sh", "sh", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := facts(
+				proc(1, 0, "systemd", "/usr/lib/systemd/systemd", "/sbin/init"),
+				proc(100, 1, tc.parent, "/usr/sbin/"+tc.parent, tc.parent+": master"),
+				proc(200, 100, tc.kid, "/usr/bin/"+tc.kid, tc.kidCmd),
+			)
+			got := runCheck(t, "P3", f)
+			if (len(got) == 1) != tc.fire || len(got) > 1 {
+				t.Fatalf("got %d findings, want fire=%v: %+v", len(got), tc.fire, got)
+			}
+			if !tc.fire {
+				return
+			}
+			g := got[0]
+			if g.Severity != High || g.Evidence["pid"] != "200" || g.Evidence["parent_pid"] != "100" ||
+				g.Evidence["parent_comm"] != tc.parent || g.Evidence["comm"] != tc.kid {
+				t.Errorf("finding = %+v", g)
+			}
+			if strings.Contains(g.Key, "200") || strings.Contains(g.Key, "100") {
+				t.Errorf("key must not contain pids: %q", g.Key)
+			}
+		})
+	}
+
+	t.Run("missing parent and self parent", func(t *testing.T) {
+		f := facts(proc(200, 999, "sh", "/bin/sh", "sh"), proc(300, 300, "sh", "/bin/sh", "sh"))
+		if got := runCheck(t, "P3", f); len(got) != 0 {
+			t.Errorf("unexpected: %+v", got)
+		}
+	})
+}
+
+func TestP4FakeKernelThread(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		exe, cmdline string
+		fire         bool
+	}{
+		{"whole cmdline bracketed", "/usr/bin/sleep", "[kworker/0:2-events]", true},
+		{"first token bracketed", "/usr/bin/bash", "[kworker/0:2-events] -c sleep 3600", true},
+		{"deleted exe", "/tmp/.x (deleted)", "[kthreadd]", true},
+		{"real kernel thread", "", "", false},
+		{"kernel thread with bracketed name but no exe", "", "[kworker/0:2]", false},
+		{"normal", "/usr/sbin/sshd", "sshd: /usr/sbin/sshd -D [listener]", false},
+		{"bracket in the middle", "/usr/bin/x", "x [y]", false},
+		{"only open bracket", "/usr/bin/x", "[kworker", false},
+		{"lone bracket", "/usr/bin/x", "[", false},
+		{"empty cmdline", "/usr/bin/x", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runCheck(t, "P4", facts(proc(10, 1, "kworker/0:2", tc.exe, tc.cmdline)))
+			if (len(got) == 1) != tc.fire || len(got) > 1 {
+				t.Fatalf("got %d findings, want fire=%v", len(got), tc.fire)
+			}
+			if tc.fire && (got[0].Severity != High || got[0].Evidence["exe"] != tc.exe) {
+				t.Errorf("finding = %+v", got[0])
+			}
+		})
+	}
+}
+
+func TestP5ReverseShell(t *testing.T) {
+	sock := "socket:[12345]"
+	conn := collect.Socket{Proto: "tcp", State: "ESTAB", LocalAddr: "10.0.0.5", LocalPort: 50512, PeerAddr: "203.0.113.7", PeerPort: 4444,
+		Procs: []collect.SocketProc{{Name: "bash", PID: 10, FD: 255}}}
+	listener := collect.Socket{Proto: "tcp", State: "LISTEN", LocalAddr: "0.0.0.0", LocalPort: 22, PeerAddr: "0.0.0.0",
+		Procs: []collect.SocketProc{{Name: "bash", PID: 10, FD: 3}}}
+	udp := collect.Socket{Proto: "udp", State: "ESTAB", PeerAddr: "1.1.1.1", PeerPort: 53, Procs: []collect.SocketProc{{PID: 10}}}
+
+	for _, tc := range []struct {
+		name     string
+		comm     string
+		fd0, fd1 string
+		socks    []collect.Socket
+		fire     bool
+		wantConn string
+	}{
+		{"bash fd0 and fd1", "bash", sock, sock, []collect.Socket{conn}, true, "10.0.0.5:50512 -> 203.0.113.7:4444 (ESTAB)"},
+		{"sh fd1 only", "sh", "/dev/null", sock, nil, true, ""},
+		{"nc fd0", "nc", sock, "/dev/null", []collect.Socket{conn}, true, "10.0.0.5:50512 -> 203.0.113.7:4444 (ESTAB)"},
+		{"python3", "python3", sock, sock, nil, true, ""},
+		{"perl", "perl", sock, sock, nil, true, ""},
+		{"socat", "socat", sock, sock, nil, true, ""},
+		{"prefers established over listener", "bash", sock, sock, []collect.Socket{listener, conn}, true, "10.0.0.5:50512 -> 203.0.113.7:4444 (ESTAB)"},
+		{"ignores udp", "bash", sock, sock, []collect.Socket{udp}, true, ""},
+		{"socket owned by another pid", "bash", sock, sock, []collect.Socket{{Proto: "tcp", State: "ESTAB", Procs: []collect.SocketProc{{PID: 99}}}}, true, ""},
+		{"interactive shell on a tty", "bash", "/dev/pts/0", "/dev/pts/0", nil, false, ""},
+		{"shell on pipes", "sh", "pipe:[1]", "pipe:[2]", nil, false, ""},
+		{"only stderr is a socket", "bash", "/dev/null", "/dev/null", nil, false, ""},
+		{"nginx on a socket", "nginx", sock, sock, nil, false, ""},
+		{"sshd on a socket", "sshd", sock, sock, nil, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := proc(10, 1, tc.comm, "/usr/bin/"+tc.comm, tc.comm)
+			p.FD0, p.FD1 = tc.fd0, tc.fd1
+			f := facts(p)
+			f.Sockets = tc.socks
+			if tc.name == "only stderr is a socket" {
+				f.Processes[0].FD2 = sock
+			}
+			got := runCheck(t, "P5", f)
+			if (len(got) == 1) != tc.fire || len(got) > 1 {
+				t.Fatalf("got %d findings, want fire=%v", len(got), tc.fire)
+			}
+			if !tc.fire {
+				return
+			}
+			g := got[0]
+			if g.Severity != Critical || g.Evidence["connection"] != tc.wantConn {
+				t.Errorf("severity %s connection %q, want %q", g.Severity, g.Evidence["connection"], tc.wantConn)
+			}
+			if strings.Contains(g.Key, "10:") && strings.Contains(g.Key, ":50512") {
+				t.Errorf("key must not contain the ephemeral port: %q", g.Key)
+			}
+		})
+	}
+}
+
+func TestP5KeyUsesPeer(t *testing.T) {
+	p := proc(10, 1, "bash", "/usr/bin/bash", "bash -i")
+	p.FD0 = "socket:[1]"
+	f := facts(p)
+	f.Sockets = []collect.Socket{{Proto: "tcp", State: "ESTAB", LocalPort: 1234, PeerAddr: "203.0.113.7", PeerPort: 4444, Procs: []collect.SocketProc{{PID: 10}}}}
+	got := runCheck(t, "P5", f)
+	if len(got) != 1 || got[0].Key != "P5:bash:203.0.113.7:4444" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestRunAllCleanHost(t *testing.T) {
+	f := facts(
+		proc(1, 0, "systemd", "/usr/lib/systemd/systemd", "/sbin/init"),
+		proc(2, 0, "kthreadd", "", ""),
+		proc(801, 1, "nginx", "/usr/sbin/nginx", "nginx: master process"),
+		proc(802, 801, "nginx", "/usr/sbin/nginx", "nginx: worker process"),
+		proc(900, 1, "sshd", "/usr/sbin/sshd", "sshd -D"),
+	)
+	if got := RunAll(f); len(got) != 0 {
+		t.Errorf("clean host produced findings: %+v", got)
+	}
+	if got := RunAll(collect.Facts{}); len(got) != 0 {
+		t.Errorf("empty facts produced findings: %+v", got)
+	}
+}
+
+func TestRunAllSortsBySeverityThenCheckID(t *testing.T) {
+	rev := proc(30, 1, "bash", "/usr/bin/bash", "bash -i")
+	rev.FD0 = "socket:[9]"
+	f := facts(
+		proc(10, 1, "sshd", "/usr/sbin/sshd (deleted)", "sshd"), // P1 medium
+		proc(11, 1, "x", "/tmp/.x (deleted)", "[kworker/0:1]"),  // P1 high, P2 high, P4 high
+		rev, // P5 critical
+	)
+	got := RunAll(f)
+	var order []string
+	for _, g := range got {
+		order = append(order, string(g.Severity)+":"+g.CheckID)
+	}
+	want := []string{"critical:P5", "high:P1", "high:P2", "high:P4", "medium:P1"}
+	if !reflect.DeepEqual(order, want) {
+		t.Errorf("order = %v, want %v", order, want)
+	}
+	for _, g := range got {
+		if g.Evidence == nil || g.Key == "" || g.Title == "" || g.Detail == "" || g.Technique == "" {
+			t.Errorf("incomplete finding: %+v", g)
+		}
+		if strings.Contains(g.Key, strconv.Itoa(30)+":") {
+			t.Errorf("pid in key: %q", g.Key)
+		}
+	}
+}
+
+func TestSeverityRank(t *testing.T) {
+	order := []Severity{Info, Low, Medium, High, Critical}
+	for i := 1; i < len(order); i++ {
+		if order[i].Rank() <= order[i-1].Rank() {
+			t.Errorf("%s should outrank %s", order[i], order[i-1])
+		}
+	}
+	if Severity("bogus").Rank() != 0 {
+		t.Error("unknown severity should rank 0")
+	}
+}

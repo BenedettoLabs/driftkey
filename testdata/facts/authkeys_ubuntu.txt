@@ -1,0 +1,12 @@
+DKMARK DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e
+DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE root	/root/.ssh/authorized_keys
+# managed by ansible
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKgMEQTlI4xjh5WJLTYsOHd6AK1K1lI76WSjnFM3RPR deploy@ci-runner
+
+DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE nick	/home/nick/.ssh/authorized_keys
+ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDLndke8R9F6L9EnP4qWtWe1srGChgPwIYoANwEz9ZbQ29CwO+L6Ft1y9D5nqJNHbbuflLWM35OW+1zEkZk9AsdohGfdx9jw9MBAagS1B+taP7s83HpnmNmDpJSEgId+4sumciYriGJ2a5AWDc4Rrnit3hjn0aL+tBBfFEKXWXBEI47WAuuXFduG+YTVN1i6NtXM5lkyJzuSO7OA0zJs/ZbRKJpqg5MZ5Xtq4/ywr6New8KuC8TiPJkZ3G50aaFffabAf4wOJp28XdpSwgzqWHc2xxSkpHbfmixmahej1IcrXi5rVnP4X9OLo675tvr618S/XthB1XvJjsKYIHKMbkP nick@laptop
+command="/usr/local/bin/backup-only",no-pty,no-port-forwarding ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKgMEQTlI4xjh5WJLTYsOHd6AK1K1lI76WSjnFM3RPR backup key
+this line is not a key
+ssh-ed25519 AAAAnotbase64!!
+DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE deploy	/home/deploy/.ssh/authorized_keys2
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKgMEQTlI4xjh5WJLTYsOHd6AK1K1lI76WSjnFM3RPR

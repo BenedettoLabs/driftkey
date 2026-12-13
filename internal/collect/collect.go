@@ -1,0 +1,180 @@
+// Package collect gathers structured facts from a target.
+//
+// Everything a target prints is hostile input: parsers skip what they cannot
+// read, never panic, cap sizes, and strip control characters from values.
+package collect
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/BenedettoLabs/driftkey/internal/transport"
+)
+
+// Size caps for parsed data.
+const (
+	maxRecords   = 200_000 // per collector
+	maxValueLen  = 4096    // characters kept from one value
+	maxLineBytes = 16384   // longer lines are cut before parsing
+)
+
+// Host identifies the target.
+type Host struct {
+	Hostname string `json:"hostname"`
+	Kernel   string `json:"kernel"`
+	Release  string `json:"release"`
+}
+
+// Facts is everything collected from one host.
+type Facts struct {
+	Host        Host        `json:"host"`
+	CollectedAt time.Time   `json:"collected_at"`
+	Processes   []Process   `json:"processes"`
+	Sockets     []Socket    `json:"sockets"`
+	Users       []User      `json:"users"`
+	Cron        []CronEntry `json:"cron"`
+	Units       []Unit      `json:"units"`
+	Keys        []AuthKey   `json:"keys"`
+}
+
+// All runs every collector against t. A collector that fails is recorded in
+// the returned errors and the others still run.
+func All(ctx context.Context, t transport.Transport) (Facts, []error) {
+	f := Facts{CollectedAt: time.Now().UTC()}
+	var errs []error
+	record := func(name string, err error) {
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+		}
+	}
+	// Each step is skipped, with the context's error recorded, once ctx ends.
+	step := func(name string, fn func() error) {
+		if err := ctx.Err(); err != nil {
+			record(name, err)
+			return
+		}
+		record(name, fn())
+	}
+
+	info := t.OS()
+	f.Host = Host{Hostname: info.Hostname, Kernel: info.Kernel}
+	step("host", func() error {
+		out, err := runOK(ctx, t, transport.KernelRelease())
+		f.Host.Release = clean(strings.TrimSpace(string(out)))
+		return err
+	})
+	// Users first: the process list resolves uids with it.
+	step("users", func() (err error) { f.Users, err = Users(ctx, t); return })
+	step("processes", func() (err error) { f.Processes, err = Processes(ctx, t, f.Users); return })
+	step("sockets", func() (err error) { f.Sockets, err = Sockets(ctx, t); return })
+	step("cron", func() (err error) { f.Cron, err = Cron(ctx, t); return })
+	step("systemd", func() (err error) { f.Units, err = Units(ctx, t); return })
+	step("authorized_keys", func() (err error) { f.Keys, err = AuthorizedKeys(ctx, t); return })
+	return f, errs
+}
+
+// errTruncated reports that a command's output hit the size limit. The
+// output returned with it is still valid up to that point.
+var errTruncated = errors.New("output truncated at the size limit")
+
+// runOK runs a command and returns stdout. A non-zero exit is an error. A
+// truncated result returns both its (partial) stdout and errTruncated.
+func runOK(ctx context.Context, t transport.Transport, cmd transport.Command) ([]byte, error) {
+	r, err := t.Run(ctx, cmd)
+	if err != nil {
+		return nil, err
+	}
+	if r.ExitCode != 0 {
+		msg := strings.TrimSpace(string(r.Stderr))
+		if i := strings.IndexByte(msg, '\n'); i >= 0 {
+			msg = msg[:i]
+		}
+		return nil, fmt.Errorf("%s exited %d: %s", cmd.ID(), r.ExitCode, clean(msg))
+	}
+	if r.Truncated {
+		return r.Stdout, errTruncated
+	}
+	return r.Stdout, nil
+}
+
+// clean makes a target-supplied value safe to store and print: valid UTF-8,
+// no control characters, bounded length.
+func clean(s string) string {
+	s = strings.ToValidUTF8(s, "�")
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > maxValueLen {
+		s = string(r[:maxValueLen])
+	}
+	return s
+}
+
+// eachLine calls fn for every line of data (without the newline), cutting
+// overlong lines. fn returns false to stop.
+func eachLine(data []byte, fn func(line string) bool) {
+	for len(data) > 0 {
+		var line []byte
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			line, data = data[:i], data[i+1:]
+		} else {
+			line, data = data, nil
+		}
+		if len(line) > maxLineBytes {
+			line = line[:maxLineBytes]
+		}
+		if !fn(strings.TrimSuffix(string(line), "\r")) {
+			return
+		}
+	}
+}
+
+// section is one file's worth of lines from a framed script output.
+type section struct {
+	Name  string
+	Lines []string
+}
+
+// parseSections splits the output of a framing script (see transport's
+// scripts): a "DKMARK <nonce>" first line, then "<nonce> FILE <name>"
+// headers each followed by that file's lines. Only headers that carry the
+// nonce count, so file content cannot forge one. Names are returned raw
+// (the keys script puts a tab in them); callers clean what they keep.
+func parseSections(out []byte) []section {
+	var (
+		nonce    string
+		sections []section
+		total    int
+	)
+	eachLine(out, func(line string) bool {
+		if nonce == "" {
+			if rest, ok := strings.CutPrefix(line, "DKMARK "); ok && rest != "" {
+				nonce = rest
+			}
+			return true
+		}
+		if name, ok := strings.CutPrefix(line, nonce+" FILE "); ok {
+			if len(sections) >= maxRecords {
+				return false
+			}
+			sections = append(sections, section{Name: name})
+			return true
+		}
+		if len(sections) > 0 {
+			if total++; total > 4*maxRecords {
+				return false
+			}
+			s := &sections[len(sections)-1]
+			s.Lines = append(s.Lines, line)
+		}
+		return true
+	})
+	return sections
+}

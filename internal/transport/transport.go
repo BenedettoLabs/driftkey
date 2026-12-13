@@ -51,9 +51,48 @@ type Transport interface {
 	Close() error
 }
 
-// ProcessList lists every process with its parent, owner and full command line.
-func ProcessList() Command {
-	return Command{id: "ps", argv: []string{"ps", "-eo", "pid=,ppid=,user:32=,args="}, needsRoot: false}
+// Processes lists every process with its parent, owner, executable, working
+// directory, standard file descriptors and command line, read from /proc.
+// Root sees every process; without root some fields come back empty.
+func Processes() Command {
+	return script("processes", processesScript, true)
+}
+
+// Sockets lists TCP and UDP sockets with the processes that own them.
+func Sockets() Command {
+	return Command{id: "sockets", argv: []string{"ss", "-H", "-tunap"}, needsRoot: true}
+}
+
+// Passwd reads the account database.
+func Passwd() Command {
+	return Command{id: "passwd", argv: []string{"cat", "/etc/passwd"}}
+}
+
+// CronTabs prints every system and user crontab, each under a file header.
+func CronTabs() Command {
+	return script("cron", cronScript, true)
+}
+
+// SystemdUnits lists service and timer unit files, plus the ExecStart lines
+// of the admin-managed and per-user ones.
+func SystemdUnits() Command {
+	return script("systemd", systemdScript, true)
+}
+
+// AuthorizedKeys prints every account's authorized_keys files under a file header.
+func AuthorizedKeys() Command {
+	return script("authorized-keys", authorizedKeysScript, true)
+}
+
+// KernelRelease returns the kernel release, e.g. "6.14.0-27-generic".
+func KernelRelease() Command {
+	return Command{id: "uname-r", argv: []string{"uname", "-r"}}
+}
+
+// script builds a Command that runs a fixed shell script. The script text
+// must be a Go constant: no runtime value is ever spliced into it.
+func script(id, body string, needsRoot bool) Command {
+	return Command{id: id, argv: []string{"sh", "-c", body}, needsRoot: needsRoot}
 }
 
 // Uname returns the kernel name and hostname.

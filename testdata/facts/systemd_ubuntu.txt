@@ -1,0 +1,14 @@
+DKMARK DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e
+DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE /etc/systemd/system/backup-sync.service
+ExecStart=/usr/local/bin/backup-sync --to s3://backups
+DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE /etc/systemd/system/backup-sync.timer
+DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE /etc/systemd/system/multi-user.target.wants/nginx.service
+ExecStart=/usr/sbin/nginx -g daemon on; master_process on;
+DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE /etc/systemd/system/oneshot.service
+ExecStart=/bin/true
+ExecStart=
+ExecStart=-/usr/bin/logger started
+DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE /lib/systemd/system/ssh.service
+DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE /lib/systemd/system/cron.service
+DK0e6f3c1a-5b0d-4c8e-9a52-7d1f2b3c4d5e FILE /home/deploy/.config/systemd/user/agent.service
+ExecStart=/home/deploy/.local/bin/.agent --quiet

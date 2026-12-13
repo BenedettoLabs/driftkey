@@ -1,0 +1,15 @@
+udp   UNCONN 0      0      127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=598,fd=13))
+udp   UNCONN 0      0     192.168.5.15%eth0:68         0.0.0.0:*    users:(("systemd-network",pid=571,fd=22))
+udp   UNCONN 0      0            0.0.0.0:5353       0.0.0.0:*
+udp   UNCONN 0      0               [::]:5353          [::]:*
+udp   UNCONN 0      0                  *:5355             *:*
+tcp   LISTEN 0      4096   127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=598,fd=14))
+tcp   LISTEN 0      4096         0.0.0.0:22         0.0.0.0:*    users:(("sshd",pid=689,fd=3),("systemd",pid=1,fd=84))
+tcp   LISTEN 0      511          0.0.0.0:80         0.0.0.0:*    users:(("nginx",pid=802,fd=5),("nginx",pid=801,fd=5))
+tcp   LISTEN 0      4096            [::]:22            [::]:*    users:(("sshd",pid=689,fd=4),("systemd",pid=1,fd=85))
+tcp   LISTEN 0      511             [::]:80            [::]:*    users:(("nginx",pid=802,fd=6),("nginx",pid=801,fd=6))
+tcp   ESTAB  0      0       192.168.5.15:22     192.168.5.2:51234 users:(("sshd",pid=1533,fd=4),("sshd",pid=1420,fd=4))
+tcp   ESTAB  0      0          127.0.0.1:50512     127.0.0.1:4444  users:(("bash",pid=2601,fd=255))
+tcp   ESTAB  0      0          127.0.0.1:4444      127.0.0.1:50512 users:(("nc",pid=2588,fd=4))
+tcp   ESTAB  0      0       192.168.5.15:80     203.0.113.9:40022 users:(("nginx: worker",pid=802,fd=7))
+tcp   TIME-WAIT 0  0       192.168.5.15:80     203.0.113.9:40020

@@ -1,66 +1,104 @@
-// Package collect gathers structured facts from a target.
 package collect
 
 import (
-	"bufio"
-	"bytes"
 	"context"
-	"fmt"
+	"errors"
 	"strconv"
 	"strings"
 
 	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
-// Process is one running process.
+// Process is one running process, read from /proc.
 type Process struct {
 	PID  int    `json:"pid"`
 	PPID int    `json:"ppid"`
+	UID  int    `json:"uid"`
 	User string `json:"user"`
-	Args string `json:"args"`
+	Comm string `json:"comm"`
+	// Exe is the executable path. It ends with " (deleted)" when the file was
+	// removed after the process started, and is empty for kernel threads or
+	// when the collector lacked permission.
+	Exe string `json:"exe"`
+	Cwd string `json:"cwd"`
+	// FD0, FD1 and FD2 are the targets of stdin, stdout and stderr, such as
+	// "/dev/null", "pipe:[1234]" or "socket:[5678]".
+	FD0     string `json:"fd0"`
+	FD1     string `json:"fd1"`
+	FD2     string `json:"fd2"`
+	Cmdline string `json:"cmdline"`
 }
 
-// Processes lists running processes on the target.
-func Processes(ctx context.Context, t transport.Transport) ([]Process, error) {
-	r, err := t.Run(ctx, transport.ProcessList())
-	if err != nil {
+// Processes lists running processes, resolving owners with users.
+func Processes(ctx context.Context, t transport.Transport, users []User) ([]Process, error) {
+	out, err := runOK(ctx, t, transport.Processes())
+	if out == nil {
 		return nil, err
 	}
-	if r.ExitCode != 0 {
-		return nil, fmt.Errorf("ps exited %d: %s", r.ExitCode, strings.TrimSpace(string(r.Stderr)))
-	}
-	return ParseProcesses(r.Stdout)
+	procs, perr := ParseProcesses(out)
+	ResolveUsers(procs, users)
+	return procs, errors.Join(err, perr)
 }
 
-// ParseProcesses parses `ps -eo pid=,ppid=,user:32=,args=` output.
-// Only args may contain spaces, so it comes last. Process names (comm) can
-// contain spaces too, so they are collected from /proc in a later collector.
+// ParseProcesses parses the output of the process script: one line per
+// process with ten tab-separated fields (pid, ppid, uid, comm, exe, cwd,
+// fd0, fd1, fd2, cmdline), then "#END". Lines that do not fit are skipped.
+// The result is returned with an error when the end marker is missing.
 func ParseProcesses(out []byte) ([]Process, error) {
-	var procs []Process
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
-	for n := 1; sc.Scan(); n++ {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
+	var (
+		procs   []Process
+		ended   bool
+		skipped int
+	)
+	eachLine(out, func(line string) bool {
+		switch {
+		case line == "":
+			return true
+		case line == "#END":
+			ended = true
+			return false
+		case len(procs) >= maxRecords:
+			return false
 		}
-		f := strings.Fields(line)
-		if len(f) < 3 {
-			return nil, fmt.Errorf("ps line %d: want at least 3 fields, got %q", n, line)
+		f := strings.Split(line, "\t")
+		if len(f) != 10 {
+			skipped++
+			return true
 		}
-		pid, err := strconv.Atoi(f[0])
-		if err != nil {
-			return nil, fmt.Errorf("ps line %d: bad pid %q", n, f[0])
+		pid, e1 := strconv.Atoi(f[0])
+		ppid, e2 := strconv.Atoi(f[1])
+		uid, e3 := strconv.Atoi(f[2])
+		if e1 != nil || e2 != nil || e3 != nil || pid <= 0 || ppid < 0 || uid < 0 {
+			skipped++
+			return true
 		}
-		ppid, err := strconv.Atoi(f[1])
-		if err != nil {
-			return nil, fmt.Errorf("ps line %d: bad ppid %q", n, f[1])
-		}
-		p := Process{PID: pid, PPID: ppid, User: f[2]}
-		if len(f) > 3 {
-			p.Args = strings.Join(f[3:], " ")
-		}
-		procs = append(procs, p)
+		procs = append(procs, Process{
+			PID: pid, PPID: ppid, UID: uid,
+			Comm: clean(f[3]), Exe: clean(f[4]), Cwd: clean(f[5]),
+			FD0: clean(f[6]), FD1: clean(f[7]), FD2: clean(f[8]),
+			Cmdline: strings.TrimSpace(clean(f[9])),
+		})
+		return true
+	})
+	if !ended {
+		return procs, errors.New("process list incomplete: end marker missing")
 	}
-	return procs, sc.Err()
+	return procs, nil
+}
+
+// ResolveUsers fills in Process.User from the uid. Unknown uids show as the number.
+func ResolveUsers(procs []Process, users []User) {
+	names := make(map[int]string, len(users))
+	for _, u := range users {
+		if _, ok := names[u.UID]; !ok {
+			names[u.UID] = u.Name
+		}
+	}
+	for i := range procs {
+		if n, ok := names[procs[i].UID]; ok {
+			procs[i].User = n
+		} else {
+			procs[i].User = strconv.Itoa(procs[i].UID)
+		}
+	}
 }

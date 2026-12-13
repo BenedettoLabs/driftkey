@@ -3,7 +3,7 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq cron rsyslog net-tools >/dev/null
+apt-get install -y -qq cron rsyslog net-tools netcat-openbsd python3 >/dev/null
 systemctl enable --now cron rsyslog
 
 # A normal service account and a normal scheduled job, so baselines are not empty.

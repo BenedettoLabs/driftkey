@@ -1,0 +1,112 @@
+package transport
+
+// Fixed POSIX sh scripts run on the target as `sh -c <script>`. They are Go
+// constants: nothing from the target or from Driftkey's configuration is ever
+// interpolated into them, and every one is read-only. They avoid single
+// quotes so the quoted command line stays easy to read in logs.
+//
+// Output is untrusted. Free-text values are stripped of control characters
+// (tabs and newlines included) so one value cannot forge a field or a
+// record. Scripts that dump whole files frame them with a header line that
+// starts with a nonce the target generates per run (read from the kernel's
+// uuid source), so file content cannot forge a header either.
+
+// cfunc defines c, which replaces control characters in $v with spaces.
+const cfunc = `
+c() { case $v in *[[:cntrl:]]*) v=$(printf %s "$v" | tr "[:cntrl:]" " ");; esac; }
+`
+
+// prelude defines c, which replaces control characters in $v with spaces,
+// and prints the framing nonce as the first output line.
+const prelude = cfunc + `
+IFS= read -r U 2>/dev/null < /proc/sys/kernel/random/uuid || U=$$.$(date +%s)
+M=DK$U
+printf "DKMARK %s\n" "$M"
+`
+
+// processesScript prints one tab-separated line per process:
+//
+//	pid ppid uid comm exe cwd fd0 fd1 fd2 cmdline
+//
+// followed by a final "#END" line so a cut-off run is detectable. It skips
+// its own shell and any process that vanishes while being read.
+const processesScript = cfunc + `for d in /proc/[0-9]*; do
+  p=${d#/proc/}
+  if [ "$p" = "$$" ]; then continue; fi
+  ppid=; uid=
+  while read -r k v; do
+    case $k in
+      PPid:) ppid=$v;;
+      Uid:) uid=${v%%[[:space:]]*};;
+    esac
+  done 2>/dev/null < "$d/status" || continue
+  comm=; IFS= read -r comm 2>/dev/null < "$d/comm"
+  v=$comm; c; comm=$v
+  v=$(readlink "$d/exe" 2>/dev/null); c; exe=$v
+  v=$(readlink "$d/cwd" 2>/dev/null); c; cwd=$v
+  v=$(readlink "$d/fd/0" 2>/dev/null); c; f0=$v
+  v=$(readlink "$d/fd/1" 2>/dev/null); c; f1=$v
+  v=$(readlink "$d/fd/2" 2>/dev/null); c; f2=$v
+  v=$(tr "[:cntrl:]" " " 2>/dev/null < "$d/cmdline" | head -c 4096)
+  printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" "$p" "$ppid" "$uid" "$comm" "$exe" "$cwd" "$f0" "$f1" "$f2" "$v"
+done
+printf "#END\n"
+`
+
+// cronScript prints each crontab file under a "<nonce> FILE <path>" header.
+const cronScript = prelude + `
+for f in /etc/crontab /etc/cron.d/* /var/spool/cron/crontabs/*; do
+  [ -f "$f" ] || continue
+  v=$f; c
+  printf "%s FILE %s\n" "$M" "$v"
+  head -c 65536 "$f" 2>/dev/null
+  printf "\n"
+done
+exit 0
+`
+
+// systemdScript prints each unit file under a "<nonce> FILE <path>" header,
+// followed by its ExecStart= lines when it lives in an admin or user directory.
+// Directories that resolve to the same place (/lib -> /usr/lib) are read once.
+// Symlinks count only at the top level of a directory, so the enablement
+// links in *.wants/ do not list every unit twice; real files count at any
+// depth up to two, so a unit planted in a wants directory is still seen.
+const systemdScript = prelude + `
+seen=
+for d in /etc/systemd/system /lib/systemd/system /usr/lib/systemd/system /run/systemd/system /root/.config/systemd/user /home/*/.config/systemd/user; do
+  [ -d "$d" ] || continue
+  r=$(readlink -f "$d" 2>/dev/null) || r=$d
+  case "|$seen|" in *"|$r|"*) continue;; esac
+  seen="$seen|$r"
+  case $d in /etc/systemd/system|/root/*|/home/*) ex=1;; *) ex=;; esac
+  { find "$d" -maxdepth 2 -type f \( -name "*.service" -o -name "*.timer" \); find "$d" -maxdepth 1 -type l \( -name "*.service" -o -name "*.timer" \); } 2>/dev/null | head -n 5000 | while IFS= read -r f; do
+    v=$f; c
+    printf "%s FILE %s\n" "$M" "$v"
+    if [ -n "$ex" ] && [ -f "$f" ]; then
+      grep -h "^ExecStart=" "$f" 2>/dev/null | head -n 8 | cut -c1-2048
+    fi
+  done
+done
+exit 0
+`
+
+// authorizedKeysScript prints each account's authorized_keys and
+// authorized_keys2 under a "<nonce> FILE <user><TAB><path>" header.
+const authorizedKeysScript = prelude + `
+seen=
+while IFS=: read -r u x uid gid gecos home shell; do
+  [ -n "$home" ] || continue
+  for n in authorized_keys authorized_keys2; do
+    f=$home/.ssh/$n
+    [ -f "$f" ] || continue
+    case "|$seen|" in *"|$f|"*) continue;; esac
+    seen="$seen|$f"
+    v=$u; c; hu=$v
+    v=$f; c
+    printf "%s FILE %s\t%s\n" "$M" "$hu" "$v"
+    head -c 65536 "$f" 2>/dev/null
+    printf "\n"
+  done
+done < /etc/passwd
+exit 0
+`

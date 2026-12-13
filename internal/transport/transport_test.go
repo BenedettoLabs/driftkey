@@ -7,14 +7,18 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
 )
 
 func TestCommandString(t *testing.T) {
-	if got := ProcessList().String(); got != "ps -eo pid=,ppid=,user:32=,args=" {
-		t.Errorf("ProcessList = %q", got)
+	if got := Sockets().String(); got != "ss -H -tunap" {
+		t.Errorf("Sockets = %q", got)
+	}
+	if got := Passwd().String(); got != "cat /etc/passwd" {
+		t.Errorf("Passwd = %q", got)
 	}
 	c := Command{id: "x", argv: []string{"cat", "it's here", "$(rm -rf /)"}}
 	want := `cat 'it'\''s here' '$(rm -rf /)'`
@@ -96,5 +100,24 @@ func TestLimitedBuffer(t *testing.T) {
 	b.Write([]byte("defg"))
 	if b.buf.String() != "abcde" || !b.truncated {
 		t.Errorf("buf = %q truncated = %v", b.buf.String(), b.truncated)
+	}
+}
+
+// Scripts are fixed constants; they must stay free of single quotes (so the
+// quoted form is readable) and of anything that looks like a write.
+func TestScriptsAreFixedAndReadOnly(t *testing.T) {
+	for _, c := range []Command{Processes(), CronTabs(), SystemdUnits(), AuthorizedKeys()} {
+		body := c.argv[2]
+		if c.argv[0] != "sh" || c.argv[1] != "-c" || !c.needsRoot {
+			t.Errorf("%s: argv = %q needsRoot = %v", c.id, c.argv[:2], c.needsRoot)
+		}
+		if strings.Contains(body, "'") {
+			t.Errorf("%s: script contains a single quote", c.id)
+		}
+		for _, bad := range []string{" rm ", "chmod", "chown", "mv ", " cp ", "curl", "wget", "tee "} {
+			if strings.Contains(body, bad) {
+				t.Errorf("%s: script contains %q", c.id, bad)
+			}
+		}
 	}
 }

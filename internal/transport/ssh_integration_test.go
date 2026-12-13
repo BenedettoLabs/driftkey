@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -110,7 +111,7 @@ func writeClientKey(t *testing.T, dir string) (string, ssh.PublicKey) {
 
 func TestDialSSHRunsAllowlistedCommands(t *testing.T) {
 	// The test server runs commands on this machine, and the allowlisted
-	// commands target Linux (GNU ps syntax).
+	// commands target Linux (/proc).
 	if runtime.GOOS != "linux" {
 		t.Skip("allowlisted commands target Linux; test server runs them locally")
 	}
@@ -133,12 +134,34 @@ func TestDialSSHRunsAllowlistedCommands(t *testing.T) {
 	if tr.OS().Kernel != "Linux" || tr.OS().Hostname == "" {
 		t.Errorf("OS = %+v", tr.OS())
 	}
-	r, err := tr.Run(ctx, ProcessList())
+	r, err := tr.Run(ctx, Processes())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.ExitCode != 0 || !strings.Contains(string(r.Stdout), "ps -eo") {
-		t.Errorf("ps exit %d, output did not include the ps process itself:\n%s", r.ExitCode, r.Stdout)
+	out := string(r.Stdout)
+	if r.ExitCode != 0 || !strings.HasSuffix(out, "#END\n") {
+		t.Fatalf("processes exit %d, output not terminated:\n%s", r.ExitCode, out)
+	}
+	// This test process must be listed, with ten tab-separated fields.
+	self := strconv.Itoa(os.Getpid())
+	found := false
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Split(line, "\t")
+		if line == "#END" || line == "" {
+			continue
+		}
+		if len(f) != 10 {
+			t.Fatalf("record has %d fields: %q", len(f), line)
+		}
+		if f[0] == self {
+			found = true
+			if f[1] == "" || f[3] == "" || f[4] == "" {
+				t.Errorf("own record is missing fields: %q", line)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("own pid %s not in process list:\n%s", self, out)
 	}
 	known, _ := os.ReadFile(filepath.Join(dir, "known_hosts"))
 	if !strings.Contains(string(known), "ssh-ed25519") {
