@@ -3,7 +3,7 @@
 
   var TOKEN_KEY = 'driftkey-token';
   var PROP_ATTRS = ['value', 'checked', 'disabled', 'type', 'placeholder', 'hidden', 'open'];
-  var SAFE_ATTRS = ['title', 'role', 'id', 'for', 'name', 'autocomplete', 'spellcheck', 'scope', 'colspan'];
+  var SAFE_ATTRS = ['title', 'role', 'id', 'for', 'name', 'autocomplete', 'spellcheck', 'scope', 'colspan', 'tabindex'];
 
   // ---------- helpers ----------
 
@@ -17,6 +17,7 @@
       else if (k === 'text') n.textContent = v;
       else if (k.indexOf('on') === 0 && typeof v === 'function') n.addEventListener(k.slice(2), v);
       else if (PROP_ATTRS.indexOf(k) >= 0) n[k] = v;
+      else if (k === 'href') { if (typeof v === 'string' && v.indexOf('#/') === 0) n.setAttribute('href', v); }
       else if (SAFE_ATTRS.indexOf(k) >= 0 || k.indexOf('aria-') === 0) n.setAttribute(k, String(v));
     });
     for (var i = 2; i < arguments.length; i++) appendChild(n, arguments[i]);
@@ -30,7 +31,7 @@
     else parent.appendChild(document.createTextNode(String(c)));
   }
 
-  function clear(n) { n.innerHTML = ''; }
+  function clear(n) { n.textContent = ''; }
   function $(id) { return document.getElementById(id); }
 
   var token = null;
@@ -108,175 +109,375 @@
 
   var state = {
     info: null,
-    hosts: [],
-    scans: [],
-    selectedId: null,
-    main: { kind: 'empty' },   // empty | loading | pending | error | scan
-    running: {},               // target -> count of in-flight scans
-    seq: 0                     // latest "what should the main panel show" request
+    ssh: [],                   // hosts from the ssh config
+    known: {},                 // target -> store host summary
+    loaded: false,
+    running: {},               // target -> true while a scan is in flight
+    route: { page: 'hosts' },
+    seq: 0,                    // bumped on every navigation; stale responses are dropped
+    scanError: null            // {target, error} for a scan that failed before it was stored
   };
 
   // table preferences survive between scans
   var prefs = { sortKey: 'pid', sortDir: 1, query: '', hideKernel: true, mode: 'table', collapsed: {} };
 
-  var timeEls = [];
+  var KIND_LABELS = {
+    listener: 'Listening ports', user: 'Accounts', cron: 'Scheduled jobs', unit: 'Services',
+    sshkey: 'SSH keys', process_exe: 'Programs running', finding: 'Findings'
+  };
+  var KIND_ORDER = ['listener', 'user', 'cron', 'unit', 'sshkey', 'process_exe', 'finding'];
+  var KIND_SINGULAR = {
+    listener: 'listening port', user: 'account', cron: 'scheduled job', unit: 'service',
+    sshkey: 'SSH key', process_exe: 'program', finding: 'finding'
+  };
 
-  // ---------- sidebar ----------
+  function isRunning(target) { return state.running[target] === true; }
 
-  function isRunning(target) { return (state.running[target] || 0) > 0; }
+  function anyRunning() { return Object.keys(state.running).filter(isRunning); }
 
-  function renderInfo() {
-    $('version').textContent = state.info && state.info.version ? 'version ' + state.info.version : '';
-    var box = $('config-files');
+  function sevBadge(sev) {
+    return el('span', { class: 'badge badge-' + sevClass(sev), text: String(sev || 'unknown') });
+  }
+
+  function notify(text, href, linkText) {
+    var box = $('toast');
     clear(box);
+    if (!text) { box.hidden = true; return; }
+    box.hidden = false;
+    box.appendChild(el('span', { text: text + ' ' }));
+    if (href) box.appendChild(el('a', { href: href, text: linkText || 'View' }));
+    box.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: 'Dismiss', onclick: function () { notify(''); } }));
+  }
+
+  function updateStatus() {
+    var r = anyRunning();
+    var box = $('scan-status');
+    box.hidden = r.length === 0;
+    box.textContent = r.length ? 'Scanning ' + r.join(', ') + '… This usually takes a few seconds, but can take up to 30.' : '';
+  }
+
+  // ---------- routing ----------
+
+  function dec(s) {
+    try { return decodeURIComponent(s); } catch (e) { return ''; }
+  }
+
+  function parseRoute() {
+    var parts = String(location.hash || '').replace(/^#\/?/, '').split('/').map(dec);
+    var page = parts[0], arg = parts.slice(1).join('/');
+    if (page === 'scans') {
+      var id = /^\d+$/.test(arg) ? parseInt(arg, 10) : null;
+      return { page: 'scans', id: id };
+    }
+    if (page === 'triage') return { page: 'triage', target: arg };
+    if (page === 'host' && arg) return { page: 'host', target: arg };
+    return { page: 'hosts' };
+  }
+
+  function go(hash) {
+    if (location.hash === hash) route(); else location.hash = hash;
+  }
+
+  function hostHref(t) { return '#/host/' + encodeURIComponent(t); }
+  function triageHref(t) { return '#/triage/' + encodeURIComponent(t); }
+  function scanHref(id) { return '#/scans/' + encodeURIComponent(id); }
+
+  function renderNav() {
+    var page = state.route.page === 'host' ? 'hosts' : state.route.page;
+    ['hosts', 'scans', 'triage'].forEach(function (p) {
+      var a = $('nav-' + p);
+      if (p === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    var n = 0;
+    Object.keys(state.known).forEach(function (t) { n += state.known[t].needs_review || 0; });
+    var badge = $('nav-triage-count');
+    badge.textContent = n > 0 ? String(n) : '';
+    badge.hidden = n === 0;
+  }
+
+  function route() {
+    var r = parseRoute();
+    state.route = r;
+    var mySeq = ++state.seq;
+    var cur = function () { return mySeq === state.seq; };
+    renderNav();
+    var m = $('main');
+    clear(m);
+    var titles = { hosts: 'Hosts', host: 'Host', scans: 'Scan results', triage: 'Triage' };
+    document.title = (titles[r.page] || 'Hosts') + ' · Driftkey';
+    if (r.page === 'host') pageHost(m, r.target, cur);
+    else if (r.page === 'scans') pageScans(m, r.id, cur);
+    else if (r.page === 'triage') pageTriage(m, r.target, cur);
+    else pageHosts(m, cur);
+  }
+
+  // Fetch the ssh config hosts and the store's hosts.
+  function loadHosts() {
+    return api('/api/hosts').then(function (d) {
+      state.ssh = (d && d.hosts) || [];
+      state.known = {};
+      ((d && d.known) || []).forEach(function (k) { state.known[k.target] = k; });
+      state.loaded = true;
+      renderNav();
+    });
+  }
+
+  function fail(err) {
+    if (err && err.status === 401) { showAuthScreen(); return; }
+    showBanner(err && err.message ? err.message : 'Something went wrong.');
+  }
+
+  function errorCard(title, text) {
+    return el('div', { class: 'card error-card', role: 'alert' },
+      el('h1', { text: title }),
+      el('p', { text: text }));
+  }
+
+  // ---------- hosts page ----------
+
+  function hostRows() {
+    var rows = [], seen = {};
+    state.ssh.forEach(function (h) {
+      if (seen[h.alias]) return;
+      seen[h.alias] = true;
+      rows.push({ target: h.alias, source: h.source || '', sum: state.known[h.alias] || null });
+    });
+    Object.keys(state.known).sort().forEach(function (t) {
+      if (!seen[t]) rows.push({ target: t, source: 'scanned before', sum: state.known[t] });
+    });
+    return rows;
+  }
+
+  function scanForm() {
+    var input = el('input', {
+      id: 'target-input', class: 'input', type: 'text', placeholder: 'alias or user@host:port',
+      'aria-label': 'Host to scan', spellcheck: 'false', autocomplete: 'off'
+    });
+    var form = el('form', { class: 'scan-form', autocomplete: 'off' }, input,
+      el('button', { class: 'btn btn-primary', type: 'submit', text: 'Scan' }));
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var v = input.value.trim();
+      if (!v) { input.focus(); return; }
+      startScan(v);
+    });
+    return el('section', { class: 'card' },
+      el('h2', { text: 'Scan a host' }), form,
+      el('p', { class: 'hint', text: 'Use a Host alias from your SSH config, or user@host[:port]. Driftkey only runs read-only commands.' }));
+  }
+
+  function lastScanText(sum) {
+    if (!sum || !sum.last_scan_id) return 'Not scanned yet';
+    return 'Last scan ' + relTime(sum.last_scan_at);
+  }
+
+  function findingsPill(sum) {
+    if (!sum || !sum.last_scan_id) return null;
+    var n = sum.active_findings || 0;
+    if (!n) return el('span', { class: 'pill pill-ok', text: 'No active findings' });
+    var sev = sevClass(sum.max_severity);
+    return el('span', { class: 'badge badge-' + sev, title: 'Worst severity: ' + (sum.max_severity || 'unknown'),
+      text: plural(n, 'active finding') + (sum.max_severity ? ' · ' + sum.max_severity : '') });
+  }
+
+  function reviewPill(sum) {
+    if (!sum || !sum.needs_review) return null;
+    return el('a', { class: 'pill pill-review', href: triageHref(sum.target),
+      title: 'Open the triage view for this host', text: 'Needs review: ' + sum.needs_review });
+  }
+
+  function hostRow(row) {
+    var busy = isRunning(row.target);
+    var sum = row.sum;
+    return el('li', { class: 'host-row' },
+      el('div', { class: 'host-info' },
+        el('div', { class: 'host-alias', title: row.target, text: row.target }),
+        row.source ? el('div', { class: 'host-source', title: row.source, text: row.source }) : null,
+        el('div', { class: 'host-meta' },
+          el('span', { class: sum && sum.last_scan_id ? '' : 'muted', text: lastScanText(sum) }),
+          findingsPill(sum), reviewPill(sum))),
+      el('div', { class: 'host-actions' },
+        el('button', {
+          class: 'btn btn-small btn-primary', type: 'button', disabled: busy,
+          'aria-label': 'Scan ' + row.target, text: busy ? 'Scanning…' : 'Scan',
+          onclick: function () { startScan(row.target); }
+        }),
+        el('button', {
+          class: 'btn btn-small', type: 'button', 'aria-label': 'Open ' + row.target, text: 'Open',
+          onclick: function () { go(hostHref(row.target)); }
+        })));
+  }
+
+  function renderHostList(box) {
+    clear(box);
+    var rows = hostRows();
+    if (!rows.length) {
+      box.appendChild(el('p', { class: 'empty-note',
+        text: 'No hosts found yet. Add a Host entry to ~/.ssh/config, start the UI with --ssh-config, or type user@host above to scan a machine directly.' }));
+      return;
+    }
+    box.appendChild(el('ul', { class: 'host-list' }, rows.map(hostRow)));
+  }
+
+  function pageHosts(m, cur) {
+    m.appendChild(el('h1', { class: 'page-title', text: 'Hosts' }));
+    if (state.scanError) {
+      m.appendChild(renderError({ target: state.scanError.target, error: state.scanError.error }));
+    }
+    m.appendChild(scanForm());
+    var box = el('div');
+    var card = el('section', { class: 'card' }, el('h2', { text: 'Your hosts' }), box);
+    m.appendChild(card);
+    if (state.loaded) renderHostList(box);
+    else box.appendChild(el('p', { class: 'empty-note', text: 'Loading hosts…' }));
     var files = (state.info && state.info.ssh_configs) || [];
     if (files.length) {
-      box.appendChild(el('details', { class: 'details' },
-        el('summary', { text: 'Config files searched' }),
+      card.appendChild(el('details', { class: 'details' },
+        el('summary', { text: 'SSH config files searched' }),
         el('ul', null, files.map(function (f) { return el('li', null, el('code', { text: f })); }))));
     }
+    loadHosts().then(function () { if (cur()) renderHostList(box); }).catch(fail);
   }
 
-  function renderHosts() {
-    var box = $('hosts');
-    clear(box);
-    if (!state.hosts.length) {
-      box.appendChild(el('p', { class: 'empty-note', text: 'No hosts found. Add a Host entry to ~/.ssh/config, or start the UI with --ssh-config.' }));
-      return;
-    }
-    box.appendChild(el('ul', { class: 'host-list' }, state.hosts.map(function (h) {
-      var busy = isRunning(h.alias);
-      return el('li', { class: 'host-row' },
-        el('div', { class: 'host-info' },
-          el('div', { class: 'host-alias', title: h.alias, text: h.alias }),
-          el('div', { class: 'host-source', title: h.source || '', text: h.source || '' })),
-        el('button', {
-          class: 'btn btn-small', type: 'button', disabled: busy,
-          'aria-label': 'Scan ' + h.alias, text: busy ? 'Scanning…' : 'Scan',
-          onclick: function () { startScan(h.alias); }
-        }));
-    })));
+  // ---------- host page and history ----------
+
+  function modeLabel(mode) {
+    return mode === 'deep' ? 'Deep scan' : mode === 'normal' ? 'Normal scan' : '';
   }
 
-  function renderScans() {
-    var box = $('scans');
-    clear(box);
-    timeEls = [];
-    if (!state.scans.length) {
-      box.appendChild(el('p', { class: 'empty-note', text: 'No scans yet. Scan a host and it will show up here.' }));
-      return;
-    }
-    box.appendChild(el('ul', { class: 'scan-list' }, state.scans.map(function (s) {
+  function sevCounts(counts) {
+    var c = counts || {};
+    var keys = SEVERITIES.concat(Object.keys(c).filter(function (k) { return SEVERITIES.indexOf(k) < 0; }));
+    var parts = keys.filter(function (k) { return c[k] > 0; }).map(function (k) {
+      return el('span', { class: 'badge badge-' + sevClass(k), text: c[k] + ' ' + k });
+    });
+    return parts.length ? parts : el('span', { class: 'muted small', text: 'no active findings' });
+  }
+
+  function historyList(scans, selectedId) {
+    if (!scans.length) return el('p', { class: 'empty-note', text: 'No scans yet.' });
+    return el('ul', { class: 'scan-list' }, scans.map(function (s) {
       var ok = s.status === 'ok';
-      var timeEl = el('span', { text: relTime(s.started_at) });
-      timeEls.push({ node: timeEl, iso: s.started_at });
-      var sel = state.selectedId === s.id;
+      var sel = selectedId === s.id;
       return el('li', { class: 'scan-item' },
         el('button', {
-          class: 'row-btn' + (sel ? ' selected' : ''), type: 'button',
-          title: ok ? '' : (s.error || ''),
+          class: 'row-btn' + (sel ? ' selected' : ''), type: 'button', title: ok ? '' : (s.error || ''),
           'aria-current': sel ? 'true' : null,
-          onclick: function () { loadScan(s.id); }
+          onclick: function () { go(scanHref(s.id)); }
         },
           el('div', { class: 'scan-top' },
             el('span', { class: 'dot ' + (ok ? 'dot-ok' : 'dot-error'), role: 'img', 'aria-label': ok ? 'Succeeded' : 'Failed' }),
-            el('span', { class: 'scan-target', text: s.target })),
-          el('div', { class: 'scan-bottom' }, timeEl,
-            ok ? el('span', { text: s.process_count + ' processes' }) : el('span', { class: 'failed-label', text: 'failed' }))));
-    })));
+            el('span', { class: 'scan-target', text: s.target }),
+            ok && s.mode ? el('span', { class: 'pill pill-mode', text: modeLabel(s.mode) }) : null),
+          el('div', { class: 'scan-bottom' },
+            el('span', { title: fmtTime(s.started_at), text: fmtTime(s.started_at) }),
+            ok ? el('span', { class: 'sev-counts' }, sevCounts(s.findings)) : el('span', { class: 'failed-label', text: 'failed' }))));
+    }));
   }
 
-  function refreshTimes() {
-    timeEls.forEach(function (t) { t.node.textContent = relTime(t.iso); });
+  function deepBanner(target, total) {
+    return el('div', { class: 'card deep-banner', role: 'status' },
+      el('div', null,
+        el('strong', { text: 'First scan of this host' }),
+        el('p', { text: 'Driftkey found ' + total + (total === 1 ? ' thing' : ' things') +
+          ' that are on the machine right now. Tell Driftkey which are normal so future scans only flag changes.' })),
+      el('button', { class: 'btn btn-primary', type: 'button', text: 'Review now', onclick: function () { go(triageHref(target)); } }));
   }
 
-  function refreshScans() {
-    return api('/api/scans').then(function (d) {
-      state.scans = (d && d.scans) || [];
-      renderScans();
-    }).catch(handleError);
+  function baselineTotal(c) {
+    c = c || {};
+    return (c.pending || 0) + (c.accepted || 0) + (c.suspicious || 0);
+  }
+
+  function pageHost(m, target, cur) {
+    var busy = isRunning(target);
+    m.appendChild(el('p', { class: 'crumbs' }, el('a', { href: '#/hosts', text: '← All hosts' })));
+    m.appendChild(el('div', { class: 'scan-head' },
+      el('h1', { class: 'page-title', text: target }),
+      el('div', { class: 'actions' },
+        el('button', { class: 'btn btn-primary', type: 'button', disabled: busy, text: busy ? 'Scanning…' : 'Scan now',
+          onclick: function () { startScan(target); } }),
+        el('button', { class: 'btn', type: 'button', text: 'Triage', onclick: function () { go(triageHref(target)); } }))));
+    if (state.scanError && state.scanError.target === target) m.appendChild(renderError(state.scanError));
+    var top = el('div');
+    var hist = el('div');
+    m.appendChild(top);
+    m.appendChild(el('section', { class: 'card' }, el('h2', { text: 'Scan history' }), hist));
+    hist.appendChild(el('p', { class: 'empty-note', text: 'Loading…' }));
+    Promise.all([
+      loadHosts().catch(function (e) { return { __err: e }; }),
+      api('/api/hosts/' + encodeURIComponent(target) + '/scans').catch(function (e) { return { __err: e }; })
+    ]).then(function (res) {
+      if (!cur()) return;
+      var sc = res[1];
+      clear(hist);
+      if (sc && sc.__err) {
+        if (sc.__err.status === 401) { showAuthScreen(); return; }
+        if (sc.__err.status === 404) {
+          hist.appendChild(el('p', { class: 'empty-note', text: 'Not scanned yet. Press “Scan now” to take a first look at this host.' }));
+        } else hist.appendChild(el('p', { class: 'empty-note', text: 'Could not load the history: ' + sc.__err.message }));
+        return;
+      }
+      var scans = (sc && sc.scans) || [];
+      var sum = state.known[target];
+      if (sum) {
+        var latestOk = scans.filter(function (s) { return s.status === 'ok'; })[0];
+        top.appendChild(el('div', { class: 'card host-summary' },
+          el('div', null, el('strong', { text: lastScanText(sum) }), ' ', findingsPill(sum), ' ', reviewPill(sum)),
+          el('div', { class: 'muted small', text: 'Baseline: ' + (sum.accepted || 0) + ' normal, ' + (sum.pending || 0) +
+            ' waiting for review, ' + (sum.suspicious || 0) + ' suspicious' }),
+          latestOk ? el('div', null, el('a', { href: scanHref(latestOk.id), text: 'Open the latest scan result' })) : null));
+        if (latestOk && latestOk.mode === 'deep' && sum.needs_review > 0) top.insertBefore(deepBanner(target, baselineTotal(sum)), top.firstChild);
+      }
+      hist.appendChild(historyList(scans, null));
+    });
   }
 
   // ---------- scanning ----------
 
   function startScan(target) {
     target = String(target || '').trim();
-    if (!target) { $('target-input').focus(); return; }
-    if (isRunning(target)) return;
-    state.running[target] = 1;
-    var mySeq = ++state.seq;
-    state.selectedId = null;
-    state.main = { kind: 'pending', target: target };
-    renderHosts();
-    renderScans();
-    renderMain();
+    if (!target) return;
+    if (isRunning(target)) { notify('A scan of ' + target + ' is already running.'); return; }
+    state.running[target] = true;
+    state.scanError = null;
+    var startHash = location.hash;
+    updateStatus();
+    if (state.route.page === 'hosts' || state.route.page === 'host') route();
+
+    function finish() {
+      delete state.running[target];
+      updateStatus();
+    }
 
     api('/api/scans', { method: 'POST', body: { target: target } }).then(function (scan) {
-      done();
-      if (mySeq === state.seq) showScan(scan);
-    }, function (err) {
-      if (err.status === 401) { showAuthScreen(); return; }
-      done();
-      if (mySeq === state.seq) {
-        state.selectedId = null;
-        state.main = { kind: 'error', target: target, error: err.message };
-        renderMain();
+      finish();
+      loadHosts().catch(function () { /* the list refreshes on the next visit */ });
+      if (location.hash === startHash && scan && scan.id) go(scanHref(scan.id));
+      else if (scan && scan.id) {
+        notify(scan.status === 'ok' ? 'Scan of ' + target + ' finished.' : 'Scan of ' + target + ' failed.', scanHref(scan.id), 'View result');
+        if (state.route.page === 'hosts' || state.route.page === 'host') route();
       }
-    });
-
-    function done() {
-      state.running[target] = 0;
-      renderHosts();
-      refreshScans();
-    }
-  }
-
-  function showScan(scan) {
-    state.selectedId = scan.id;
-    if (scan.status === 'ok' && scan.result) state.main = { kind: 'scan', scan: scan };
-    else state.main = { kind: 'error', target: scan.target, error: scan.error || 'The scan failed.', id: scan.id };
-    renderScans();
-    renderMain();
-  }
-
-  function loadScan(id) {
-    var mySeq = ++state.seq;
-    state.selectedId = id;
-    state.main = { kind: 'loading' };
-    renderScans();
-    renderMain();
-    api('/api/scans/' + encodeURIComponent(id)).then(function (scan) {
-      if (mySeq === state.seq) showScan(scan);
-    }).catch(function (err) {
-      if (mySeq !== state.seq) return;
+    }, function (err) {
+      finish();
       if (err.status === 401) { showAuthScreen(); return; }
-      state.main = { kind: 'error', target: 'scan #' + id, error: err.message };
-      renderMain();
+      state.scanError = { target: target, error: err.message };
+      if (location.hash === startHash && state.route.page !== 'hosts' && state.route.page !== 'host') go('#/hosts');
+      else route();
     });
   }
 
-  // ---------- main panel ----------
-
-  function renderMain() {
-    var m = $('main');
-    clear(m);
-    var s = state.main;
-    if (s.kind === 'empty') m.appendChild(renderWelcome());
-    else if (s.kind === 'loading') m.appendChild(renderBusy('Loading scan…'));
-    else if (s.kind === 'pending') m.appendChild(renderBusy('Connecting to ' + s.target + ' over SSH…', 'This usually takes a few seconds, but can take up to 30. You can start other scans meanwhile.'));
-    else if (s.kind === 'error') m.appendChild(renderError(s));
-    else if (s.kind === 'scan') m.appendChild(renderScan(s.scan));
-  }
+  // ---------- generic views ----------
 
   function renderWelcome() {
     return el('div', { class: 'card welcome' },
-      el('h1', { text: 'Welcome to Driftkey' }),
+      el('h1', { text: 'No scan results yet' }),
       el('p', { text: 'Check a Linux host for anything unexpected, without installing anything on it.' }),
       el('ol', { class: 'steps' },
-        el('li', null, el('div', null, el('strong', { text: 'Pick a host' }), ' on the left (or type one).')),
+        el('li', null, el('div', null, el('strong', { text: 'Pick a host' }), ' on the Hosts page (or type one).')),
         el('li', null, el('div', null, el('strong', { text: 'Driftkey connects' }), ' over SSH with your existing keys and runs read-only commands, with nothing installed on the host.')),
-        el('li', null, el('div', null, el('strong', { text: 'Review the findings' }), ' and what’s running.'))),
-      el('p', { class: 'muted small', text: 'Coming soon: baselines and plain-English explanations.' }));
+        el('li', null, el('div', null, el('strong', { text: 'Tell it what is normal' }), ' so future scans only flag changes.'))),
+      el('button', { class: 'btn btn-primary', type: 'button', text: 'Go to Hosts', onclick: function () { go('#/hosts'); } }));
   }
 
   function renderBusy(title, sub) {
@@ -311,6 +512,315 @@
         onclick: function () { startScan(s.target); }
       }) : null);
   }
+
+  // ---------- scan results page ----------
+
+  function pageScans(m, id, cur) {
+    m.appendChild(el('h1', { class: 'page-title', text: 'Scan results' }));
+    var listBox = el('div');
+    var detail = el('div', { class: 'scan-detail' });
+    m.appendChild(el('div', { class: 'scans-layout' },
+      el('aside', { class: 'card scans-side', 'aria-label': 'Recent scans' }, el('h2', { text: 'Recent scans' }), listBox),
+      detail));
+    listBox.appendChild(el('p', { class: 'empty-note', text: 'Loading…' }));
+    detail.appendChild(renderBusy('Loading scan…'));
+
+    api('/api/scans').then(function (d) {
+      if (!cur()) return;
+      var scans = (d && d.scans) || [];
+      var want = id !== null ? id : (scans.length ? scans[0].id : null);
+      clear(listBox);
+      listBox.appendChild(scans.length ? historyList(scans, want) : el('p', { class: 'empty-note', text: 'No scans yet. Scan a host and it will show up here.' }));
+      clear(detail);
+      if (want === null) { detail.appendChild(renderWelcome()); return; }
+      return api('/api/scans/' + encodeURIComponent(want)).then(function (scan) {
+        if (!cur()) return;
+        clear(detail);
+        if (scan.status === 'ok' && scan.result) detail.appendChild(renderScan(scan));
+        else detail.appendChild(renderError({ target: scan.target, error: scan.error || 'The scan failed.' }));
+      }, function (err) {
+        if (!cur()) return;
+        if (err.status === 401) { showAuthScreen(); return; }
+        clear(detail);
+        detail.appendChild(err.status === 404
+          ? errorCard('That scan is not in the history', 'It may have been removed. Pick another scan from the list.')
+          : errorCard('Could not load the scan', err.message));
+      });
+    }).catch(function (err) {
+      if (!cur()) return;
+      if (err.status === 401) { showAuthScreen(); return; }
+      clear(detail);
+      detail.appendChild(errorCard('Could not load scans', err.message));
+    });
+  }
+
+  // ---------- triage ----------
+
+  var uidCounter = 0;
+  var CHUNK = 2000;  // decisions per request, well below the server's limits
+
+  function isSevere(it) {
+    if (it.kind !== 'finding') return false;
+    var s = it.data && it.data.severity;
+    return s === 'high' || s === 'critical';
+  }
+
+  // Items a bulk action may change: undecided, and not a high/critical finding.
+  function bulkEligible(it) {
+    return !it.optimistic && it.status === 'pending' && !isSevere(it);
+  }
+
+  function pageTriage(m, target, cur) {
+    if (!target) { pageTriageChooser(m, cur); return; }
+    m.appendChild(el('p', { class: 'crumbs' }, el('a', { href: '#/triage', text: '← All hosts' }), ' · ', el('a', { href: hostHref(target), text: 'Host page' })));
+    m.appendChild(el('h1', { class: 'page-title', text: 'Triage: ' + target }));
+    var box = el('div');
+    m.appendChild(box);
+    box.appendChild(renderBusy('Loading items to review…'));
+    var T = {
+      target: target, items: [], counts: null, error: '', confirm: false, open: {}, loaded: false,
+      done: { accepted: 0, suspicious: 0 }, busy: 0, focusUid: null
+    };
+
+    function load() {
+      return api('/api/hosts/' + encodeURIComponent(target) + '/baseline?status=review').then(function (d) {
+        if (!cur()) return;
+        T.counts = d.counts;
+        T.items = (d.items || []).map(function (it) {
+          var data = it.data && typeof it.data === 'object' ? it.data : {};
+          return { uid: ++uidCounter, kind: String(it.kind), key: String(it.key), label: String(it.label || ''),
+            question: String(it.question || it.label || ''), data: data, status: String(it.status), optimistic: null };
+        });
+        T.loaded = true;
+        draw();
+      }, function (err) {
+        if (!cur()) return;
+        if (err.status === 401) { showAuthScreen(); return; }
+        clear(box);
+        if (err.status === 404) {
+          box.appendChild(el('div', { class: 'card empty-card' },
+            el('h2', { text: 'Not scanned yet' }),
+            el('p', { text: 'Driftkey has not looked at ' + target + ' yet, so there is nothing to review. Scan it first.' }),
+            el('button', { class: 'btn btn-primary', type: 'button', disabled: isRunning(target), text: 'Scan ' + target,
+              onclick: function () { startScan(target); } })));
+        } else if (err.status === 503) {
+          box.appendChild(errorCard('Triage is not available', 'The local database is turned off, so there is no baseline to review.'));
+        } else box.appendChild(errorCard('Could not load the items', err.message));
+      });
+    }
+
+    function visible() { return T.items.filter(function (it) { return !it.optimistic; }); }
+
+    function submit(list, status, nextUid) {
+      if (!list.length) return;
+      T.error = '';
+      T.confirm = false;
+      list.forEach(function (it) { it.optimistic = status; });
+      T.focusUid = nextUid || null;
+      T.busy++;
+      draw();
+      var chunks = [];
+      for (var i = 0; i < list.length; i += CHUNK) chunks.push(list.slice(i, i + CHUNK));
+      var saved = 0;
+
+      function next(ci) {
+        if (ci >= chunks.length) { finishOk(); return; }
+        var chunk = chunks[ci];
+        api('/api/hosts/' + encodeURIComponent(target) + '/baseline/decisions', {
+          method: 'POST',
+          body: chunk.map(function (it) { return { kind: it.kind, key: it.key, status: status }; })
+        }).then(function (res) {
+          if (!cur()) return;
+          saved += chunk.length;
+          if (res && res.counts) T.counts = res.counts;
+          chunk.forEach(function (it) { it.optimistic = null; it.status = 'done'; });
+          T.done[status === 'accepted' ? 'accepted' : 'suspicious'] += chunk.length;
+          T.items = T.items.filter(function (it) { return it.status !== 'done'; });
+          next(ci + 1);
+        }, function (err) {
+          if (!cur()) return;
+          if (err.status === 401) { showAuthScreen(); return; }
+          // The server applies each request all or none, so everything from
+          // this chunk on was not saved: put it back.
+          var failed = list.slice(ci * CHUNK);
+          failed.forEach(function (it) { it.optimistic = null; });
+          T.error = (saved ? saved + ' of ' + list.length + ' decisions were saved. ' : 'Nothing was saved. ') + err.message +
+            (err.status === 400 ? ' The list may be out of date; use “Reload” to refresh it.' : ' Try again.');
+          T.busy--;
+          draw();
+        });
+      }
+
+      function finishOk() {
+        T.busy--;
+        notify(plural(list.length, 'item') + (status === 'accepted' ? ' marked normal.' : ' marked suspicious.'));
+        draw();
+      }
+      next(0);
+    }
+
+    function groupOf(kind) {
+      return visible().filter(function (it) { return it.kind === kind; });
+    }
+
+    function sortItems(list) {
+      return list.slice().sort(function (a, b) {
+        var sa = isSevere(a) ? 0 : 1, sb = isSevere(b) ? 0 : 1;
+        if (sa !== sb) return sa - sb;
+        if (sa === 0) {
+          var d = sevRank(a.data.severity) - sevRank(b.data.severity);
+          if (d) return d;
+        }
+        var fa = a.status === 'suspicious' ? 0 : 1, fb = b.status === 'suspicious' ? 0 : 1;
+        if (fa !== fb) return fa - fb;
+        return a.label.localeCompare(b.label);
+      });
+    }
+
+    function itemCard(it, list, idx) {
+      var severe = isSevere(it);
+      var flagged = it.status === 'suspicious';
+      var nextUid = (list[idx + 1] || list[idx - 1] || {}).uid || null;
+      var keys = Object.keys(it.data).filter(function (k) { return String(it.data[k]) !== ''; }).sort().slice(0, 16);
+      return el('article', { id: 'item-' + it.uid, class: 'triage-item' + (severe ? ' item-severe' : '') + (flagged ? ' item-flagged' : '') },
+        el('div', { class: 'item-head' },
+          severe ? sevBadge(it.data.severity) : null,
+          severe ? el('span', { class: 'pill pill-warn', text: 'Needs your individual decision' }) : null,
+          flagged ? el('span', { class: 'pill pill-bad', text: 'Flagged as suspicious by the first scan' }) : null),
+        el('p', { class: 'item-question', text: it.question }),
+        el('div', { class: 'item-label mono', title: it.label, text: it.label }),
+        keys.length ? el('dl', { class: 'evidence' }, keys.map(function (k) {
+          var v = String(it.data[k]);
+          return [el('dt', { text: k }), el('dd', { class: 'mono', title: v.length > 200 ? v : null, text: v.length > 200 ? v.slice(0, 200) + '…' : v })];
+        })) : null,
+        el('div', { class: 'item-actions' },
+          el('button', { class: 'btn btn-small btn-ok', type: 'button', text: 'This is normal',
+            'aria-label': 'This is normal: ' + it.label, onclick: function () { submit([it], 'accepted', nextUid); } }),
+          el('button', { class: 'btn btn-small btn-bad', type: 'button', text: 'Suspicious',
+            'aria-label': 'Suspicious: ' + it.label, onclick: function () { submit([it], 'suspicious', nextUid); } })));
+    }
+
+    function section(kind) {
+      var list = sortItems(groupOf(kind));
+      if (!list.length) return null;
+      var eligible = list.filter(bulkEligible);
+      var severeN = list.filter(isSevere).length;
+      var det = el('details', { class: 'triage-section', open: T.open[kind] !== false,
+        ontoggle: function (e) { T.open[kind] = e.target.open; } },
+        el('summary', null,
+          el('span', { class: 'section-title', text: KIND_LABELS[kind] || kind }),
+          el('span', { class: 'pill', text: String(list.length) }),
+          severeN ? el('span', { class: 'pill pill-warn', text: severeN + ' high/critical' }) : null));
+      det.appendChild(el('div', { class: 'section-bar' },
+        el('button', { class: 'btn btn-small', type: 'button', disabled: !eligible.length || T.busy > 0,
+          text: 'Mark all normal (' + eligible.length + ')',
+          'aria-label': 'Mark all ' + (KIND_LABELS[kind] || kind) + ' normal (' + eligible.length + ')',
+          onclick: function () { submit(eligible, 'accepted', null); } }),
+        eligible.length < list.length ? el('span', { class: 'muted small', text: (list.length - eligible.length) +
+          ' need an individual click (high/critical findings or items flagged suspicious).' }) : null));
+      list.forEach(function (it, i) { det.appendChild(itemCard(it, list, i)); });
+      return det;
+    }
+
+    function summaryCard(vis) {
+      var eligible = vis.filter(bulkEligible);
+      var c = T.counts || {};
+      var card = el('div', { class: 'card triage-summary' });
+      card.appendChild(el('div', { class: 'triage-count', role: 'status' },
+        el('strong', { text: vis.length ? plural(vis.length, 'item') + ' waiting for your review' : 'Nothing is waiting for review' }),
+        el('span', { class: 'muted small', text: 'Baseline: ' + (c.accepted || 0) + ' normal · ' + (c.suspicious || 0) +
+          ' suspicious · ' + (c.pending || 0) + ' pending. This session: ' + T.done.accepted + ' marked normal, ' + T.done.suspicious + ' marked suspicious.' })));
+      if (T.error) {
+        card.appendChild(el('div', { class: 'warn-banner', role: 'alert' },
+          el('div', { class: 'warn-body' }, el('strong', { text: 'Could not save: ' }), T.error),
+          el('div', { class: 'item-actions' },
+            el('button', { class: 'btn btn-small', type: 'button', text: 'Reload', onclick: function () { T.error = ''; load(); } }),
+            el('button', { class: 'btn btn-small', type: 'button', text: 'Dismiss', onclick: function () { T.error = ''; draw(); } }))));
+      }
+      if (vis.length) {
+        if (!T.confirm) {
+          card.appendChild(el('div', { class: 'item-actions' },
+            el('button', { class: 'btn btn-primary', type: 'button', disabled: !eligible.length || T.busy > 0,
+              text: 'Accept everything that is not a high/critical finding (' + eligible.length + ')',
+              onclick: function () { T.confirm = true; draw(); } })));
+        } else {
+          card.appendChild(el('div', { class: 'confirm-panel', role: 'alertdialog', 'aria-label': 'Confirm accepting everything' },
+            el('p', null, el('strong', { text: 'Mark ' + plural(eligible.length, 'item') + ' as normal? ' }),
+              'Future scans will stay quiet about them. ' + (vis.length - eligible.length) +
+              ' will stay here for you to look at one by one (high/critical findings and items flagged suspicious).'),
+            el('div', { class: 'item-actions' },
+              el('button', { id: 'confirm-yes', class: 'btn btn-primary', type: 'button', text: 'Yes, mark them normal',
+                onclick: function () { submit(eligible, 'accepted', null); } }),
+              el('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: function () { T.confirm = false; draw(); } }))));
+        }
+      }
+      return card;
+    }
+
+    function draw() {
+      if (!cur()) return;
+      var keepY = window.scrollY;
+      clear(box);
+      var vis = visible();
+      box.appendChild(summaryCard(vis));
+      if (!vis.length && !T.error) {
+        box.appendChild(el('div', { class: 'card empty-card' },
+          el('h2', { text: 'All caught up' }),
+          el('p', { text: 'Nothing is waiting for review on ' + target + '. Future scans will only flag what changes from the baseline.' }),
+          el('div', { class: 'item-actions' },
+            el('button', { class: 'btn', type: 'button', text: 'Scan results', onclick: function () { go('#/scans'); } }),
+            el('button', { class: 'btn', type: 'button', text: 'Back to hosts', onclick: function () { go('#/hosts'); } }))));
+      }
+      var unknown = {};
+      vis.forEach(function (it) { if (KIND_ORDER.indexOf(it.kind) < 0) unknown[it.kind] = true; });
+      var kinds = KIND_ORDER.concat(Object.keys(unknown));
+      // Findings that need an individual decision come first.
+      var sevFirst = kinds.slice().sort(function (a, b) {
+        var sa = groupOf(a).some(isSevere) ? 0 : 1, sb = groupOf(b).some(isSevere) ? 0 : 1;
+        return sa - sb;
+      });
+      sevFirst.forEach(function (k) { var s = section(k); if (s) box.appendChild(s); });
+      window.scrollTo(0, keepY);
+      if (T.confirm) { var y = $('confirm-yes'); if (y) y.focus(); }
+      else if (T.focusUid) {
+        var n = $('item-' + T.focusUid), b = n && n.querySelector('button');
+        if (b) b.focus();
+        T.focusUid = null;
+      }
+    }
+
+    load();
+  }
+
+  function pageTriageChooser(m, cur) {
+    m.appendChild(el('h1', { class: 'page-title', text: 'Triage' }));
+    m.appendChild(el('p', { class: 'muted', text: 'Tell Driftkey which things on a host are normal. Future scans then only flag changes.' }));
+    var box = el('div');
+    m.appendChild(el('section', { class: 'card' }, el('h2', { text: 'Hosts' }), box));
+    function draw() {
+      clear(box);
+      var list = Object.keys(state.known).sort().map(function (t) { return state.known[t]; });
+      if (!list.length) {
+        box.appendChild(el('p', { class: 'empty-note', text: 'No scanned hosts yet. Scan a host first, then come back here to review what Driftkey found.' }));
+        box.appendChild(el('button', { class: 'btn btn-primary', type: 'button', text: 'Go to Hosts', onclick: function () { go('#/hosts'); } }));
+        return;
+      }
+      box.appendChild(el('ul', { class: 'host-list' }, list.map(function (h) {
+        return el('li', { class: 'host-row' },
+          el('div', { class: 'host-info' },
+            el('div', { class: 'host-alias', title: h.target, text: h.target }),
+            el('div', { class: 'host-meta' }, el('span', { class: 'muted', text: lastScanText(h) }),
+              h.needs_review ? el('span', { class: 'pill pill-review', text: 'Needs review: ' + h.needs_review }) : el('span', { class: 'pill pill-ok', text: 'Nothing to review' }))),
+          el('button', { class: 'btn btn-small' + (h.needs_review ? ' btn-primary' : ''), type: 'button', text: 'Review',
+            'aria-label': 'Review ' + h.target, onclick: function () { go(triageHref(h.target)); } }));
+      })));
+    }
+    if (state.loaded) draw(); else box.appendChild(el('p', { class: 'empty-note', text: 'Loading…' }));
+    loadHosts().then(function () { if (cur()) draw(); }).catch(fail);
+  }
+
+
+  // ---------- scan result view ----------
 
   // ---------- scan result view ----------
 
@@ -363,22 +873,33 @@
     return pids;
   }
 
-  function findingsSummary(findings, checkCount) {
-    if (!findings.length) return 'No findings: none of the ' + checkCount + ' checks fired.';
+  function findingsSummary(active, known, checkCount) {
+    var tail = known ? ' (' + known + ' known and already accepted)' : '';
+    if (!active.length) return 'No active findings: none of the ' + checkCount + ' checks fired anything new.' + tail;
     var by = {};
-    findings.forEach(function (f) { var k = sevClass(f.severity); by[k] = (by[k] || 0) + 1; });
+    active.forEach(function (f) { var k = sevClass(f.severity); by[k] = (by[k] || 0) + 1; });
     var parts = SEVERITIES.concat(['unknown']).filter(function (k) { return by[k]; })
       .map(function (k) { return by[k] + ' ' + k; });
-    return plural(findings.length, 'finding') + ': ' + parts.join(', ');
+    return plural(active.length, 'finding') + ': ' + parts.join(', ') + tail;
+  }
+
+  var STATUS_LABEL = { 'new': 'New', suspicious: 'Suspicious', baselined: 'Known' };
+
+  function statusBadge(f) {
+    var st = String(f.baseline_status || '');
+    if (!STATUS_LABEL[st]) return null;
+    return el('span', { class: 'pill pill-status-' + st, title: st === 'baselined' ? 'Accepted in the baseline' :
+      st === 'suspicious' ? 'You marked this as suspicious' : 'Not reviewed yet', text: STATUS_LABEL[st] });
   }
 
   function renderFinding(f) {
     var ev = f.evidence || {};
     var keys = Object.keys(ev).filter(function (k) { return String(ev[k]) !== ''; }).sort();
     var sev = sevClass(f.severity);
-    return el('article', { class: 'finding sev-' + sev },
+    return el('article', { class: 'finding sev-' + sev + (f.baseline_status === 'baselined' ? ' finding-known' : '') },
       el('div', { class: 'finding-head' },
         el('span', { class: 'badge badge-' + sev, text: String(f.severity || 'unknown') }),
+        statusBadge(f),
         el('h3', { class: 'finding-title', text: String(f.title || '') })),
       el('div', { class: 'finding-meta' },
         el('span', { class: 'mono', text: String(f.check_id || '') }),
@@ -392,9 +913,11 @@
   var dismissedWarnings = {};  // scan id -> true
 
   function renderFindings(scan, r, findings) {
+    var active = findings.filter(function (f) { return f.baseline_status !== 'baselined'; });
+    var known = findings.filter(function (f) { return f.baseline_status === 'baselined'; });
     var box = el('section', { class: 'findings', 'aria-label': 'Findings' });
-    var cls = findings.length ? 'findings-summary has-findings' : 'findings-summary all-clear';
-    box.appendChild(el('div', { class: cls, role: 'status', text: findingsSummary(findings, CHECK_COUNT) }));
+    var cls = active.length ? 'findings-summary has-findings' : 'findings-summary all-clear';
+    box.appendChild(el('div', { class: cls, role: 'status', text: findingsSummary(active, known.length, CHECK_COUNT) }));
     var errs = r.errors || [];
     if (errs.length && !dismissedWarnings[scan.id]) {
       var warn = el('div', { class: 'warn-banner', role: 'alert' },
@@ -407,7 +930,46 @@
         }));
       box.appendChild(warn);
     }
-    findings.forEach(function (f) { box.appendChild(renderFinding(f)); });
+    active.forEach(function (f) { box.appendChild(renderFinding(f)); });
+    if (known.length) {
+      box.appendChild(el('details', { class: 'details known-findings' },
+        el('summary', { text: 'Known findings (' + known.length + '): accepted in the baseline' }),
+        known.map(renderFinding)));
+    }
+    return box;
+  }
+
+  function kindName(k) { return KIND_SINGULAR[k] || String(k); }
+
+  // "Changes since baseline": mode, baseline numbers, and removed items.
+  function renderChanges(scan, r) {
+    if (!r.mode) return null;
+    var b = r.baseline || {};
+    var removed = r.removed || [];
+    var box = el('section', { class: 'card changes', 'aria-label': 'Changes since baseline' },
+      el('h2', { text: 'Changes since baseline' }),
+      el('p', { class: 'changes-mode' },
+        el('span', { class: 'pill pill-mode', text: modeLabel(r.mode) }), ' ',
+        r.mode === 'deep'
+          ? 'This is the first look at this host (or it has no reviewed baseline yet), so everything found is listed for you to review instead of being flagged.'
+          : 'Only changes from the baseline are flagged. New items appear above as findings.'),
+      el('p', { class: 'muted', text: 'Baseline: ' + (b.accepted || 0) + ' normal · ' + (b.pending || 0) + ' waiting for review · ' +
+        (b.suspicious || 0) + ' suspicious' + (r.items_added ? ' · ' + plural(r.items_added, 'new item') + ' added by this scan' : '') }));
+    if (r.facts_pruned) box.appendChild(el('p', { class: 'muted small', text: 'The detailed process data of this scan was removed by the retention setting.' }));
+    if (b.pending || b.suspicious) {
+      box.appendChild(el('button', { class: 'btn btn-small btn-primary', type: 'button', text: 'Review the baseline',
+        onclick: function () { go(triageHref(scan.target)); } }));
+    }
+    box.appendChild(el('h3', { class: 'changes-sub', text: 'No longer present' }));
+    if (!removed.length) {
+      box.appendChild(el('p', { class: 'muted small', text: r.mode === 'deep' ? 'Nothing to compare with yet.' : 'Nothing that was accepted has disappeared.' }));
+    } else {
+      box.appendChild(el('p', { class: 'muted small', text: 'Informational: things you accepted earlier that this scan did not see.' }));
+      box.appendChild(el('ul', { class: 'removed-list' }, removed.slice(0, 200).map(function (it) {
+        return el('li', null, el('span', { class: 'pill', text: kindName(it.kind) }), ' ', el('span', { class: 'mono', text: String(it.label || it.key || '') }));
+      })));
+      if (removed.length > 200) box.appendChild(el('p', { class: 'muted small', text: '…and ' + (removed.length - 200) + ' more.' }));
+    }
     return box;
   }
 
@@ -591,9 +1153,10 @@
     var view = el('div', { class: 'scan' },
       el('div', { class: 'scan-head' },
         el('div', null,
-          el('h1', { text: r.hostname || scan.target }),
+          el('h1', null, r.hostname || scan.target, r.mode ? ' ' : null, r.mode ? el('span', { class: 'pill pill-mode', text: modeLabel(r.mode) }) : null),
           el('div', { class: 'subtitle', text: subtitle })),
         el('div', { class: 'actions' },
+          el('button', { class: 'btn', type: 'button', text: 'Host history', onclick: function () { go(hostHref(scan.target)); } }),
           el('button', {
             class: 'btn', type: 'button', disabled: isRunning(scan.target), text: 'Rescan',
             onclick: function () { startScan(scan.target); }
@@ -601,7 +1164,9 @@
           el('button', { class: 'btn', type: 'button', text: 'Export JSON', onclick: function () { exportJSON(scan); } }))),
       r.new_host_key ? el('div', { class: 'info-banner', role: 'status',
         text: 'First connection to this host: Driftkey pinned its SSH key (' + r.new_host_key + '). Future scans will refuse to connect if this key changes.' }) : null,
+      (r.mode === 'deep' && ((r.baseline || {}).pending || (r.baseline || {}).suspicious)) ? deepBanner(scan.target, baselineTotal(r.baseline)) : null,
       renderFindings(scan, r, findings),
+      renderChanges(scan, r),
       el('div', { class: 'tiles' },
         tile(countOr(counts.processes, items.length), 'Processes'),
         tile(countOr(counts.sockets, (r.sockets || []).length), 'Sockets'),
@@ -633,46 +1198,19 @@
       el('div', { class: 'tile-label', text: label }));
   }
 
-  // ---------- startup ----------
 
-  function handleError(err) {
-    if (err && err.status === 401) { showAuthScreen(); return; }
-    showBanner(err && err.message ? err.message : 'Something went wrong.');
-  }
+  // ---------- startup ----------
 
   function init() {
     initToken();
     if (!token) { showAuthScreen(); return; }
-
-    $('scan-form').addEventListener('submit', function (e) {
-      e.preventDefault();
-      var input = $('target-input');
-      var v = input.value.trim();
-      if (!v) { input.focus(); return; }
-      startScan(v);
-    });
-
-    renderHosts();
-    renderScans();
-    renderMain();
-    setInterval(refreshTimes, 30000);
-
-    Promise.all([
-      api('/api/info').catch(function (e) { return { __err: e }; }),
-      api('/api/hosts').catch(function (e) { return { __err: e }; }),
-      api('/api/scans').catch(function (e) { return { __err: e }; })
-    ]).then(function (res) {
-      var errs = res.filter(function (r) { return r && r.__err; }).map(function (r) { return r.__err; });
-      if (errs.some(function (e) { return e.status === 401; })) { showAuthScreen(); return; }
-      if (errs.length) showBanner(errs[0].message);
-      if (!res[0].__err) state.info = res[0];
-      if (!res[1].__err) state.hosts = res[1].hosts || [];
-      if (!res[2].__err) state.scans = res[2].scans || [];
-      renderInfo();
-      renderHosts();
-      renderScans();
-      if (state.scans.length && state.main.kind === 'empty') loadScan(state.scans[0].id);
-    });
+    window.addEventListener('hashchange', route);
+    api('/api/info').then(function (d) {
+      state.info = d;
+      $('version').textContent = d && d.version ? 'version ' + d.version : '';
+    }).catch(fail);
+    loadHosts().catch(fail);
+    route();
   }
 
   init();

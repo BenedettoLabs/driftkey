@@ -254,3 +254,41 @@ func TestConcurrentScansAndDecisions(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestHostScansHistory(t *testing.T) {
+	s, h, _ := storeServer(t)
+	path := "/api/hosts/web/scans"
+	if rec := do(t, h, "GET", path, "", testAddr, ""); rec.Code != 401 {
+		t.Errorf("no token: %d", rec.Code)
+	}
+	if rec := do(t, h, "GET", path, s.Token(), "evil.example:8765", ""); rec.Code != 403 {
+		t.Errorf("bad host: %d", rec.Code)
+	}
+	if rec := do(t, h, "GET", path, s.Token(), testAddr, ""); rec.Code != 404 {
+		t.Errorf("unknown host: %d", rec.Code)
+	}
+	if rec := do(t, h, "GET", "/api/hosts/-x/scans", s.Token(), testAddr, ""); rec.Code != 400 {
+		t.Errorf("bad target: %d", rec.Code)
+	}
+	if rec := do(t, h, "POST", path, s.Token(), testAddr, ""); rec.Code == 200 {
+		t.Errorf("POST allowed: %d", rec.Code)
+	}
+	do(t, h, "POST", "/api/scans", s.Token(), testAddr, `{"target":"web"}`)
+	do(t, h, "POST", "/api/scans", s.Token(), testAddr, `{"target":"web"}`)
+	do(t, h, "POST", "/api/scans", s.Token(), testAddr, `{"target":"other"}`)
+	rec := do(t, h, "GET", path, s.Token(), testAddr, "")
+	var body struct {
+		Target string
+		Scans  []Summary
+	}
+	decode(t, rec, &body)
+	if rec.Code != 200 || body.Target != "web" || len(body.Scans) != 2 || body.Scans[0].ID < body.Scans[1].ID ||
+		body.Scans[1].Mode == "" || body.Scans[0].Findings == nil {
+		t.Fatalf("history = %d %s", rec.Code, rec.Body.String())
+	}
+	for _, sc := range body.Scans {
+		if sc.Target != "web" {
+			t.Errorf("foreign scan in history: %+v", sc)
+		}
+	}
+}

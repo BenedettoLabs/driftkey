@@ -34,33 +34,17 @@
       <div id="version" class="version"></div>
     </header>
 
+    <nav class="nav" aria-label="Main">
+      <a id="nav-hosts" href="#/hosts">Hosts</a>
+      <a id="nav-scans" href="#/scans">Scan results</a>
+      <a id="nav-triage" href="#/triage">Triage <span id="nav-triage-count" class="nav-count" hidden></span></a>
+    </nav>
+
     <div id="banner" class="banner banner-error" role="alert" hidden></div>
+    <div id="scan-status" class="banner banner-info" role="status" hidden></div>
+    <div id="toast" class="banner banner-info toast" role="status" hidden></div>
 
-    <div class="layout">
-      <aside class="sidebar" aria-label="Hosts and scan history">
-        <section class="card">
-          <h2>Scan a host</h2>
-          <form id="scan-form" class="scan-form" autocomplete="off">
-            <input id="target-input" class="input" type="text" placeholder="alias or user@host:port" aria-label="Host to scan" spellcheck="false" autocomplete="off">
-            <button id="scan-btn" class="btn btn-primary" type="submit">Scan</button>
-          </form>
-          <p class="hint">Use a Host alias from your SSH config, or user@host[:port]. Driftkey only runs read-only commands.</p>
-        </section>
-
-        <section class="card">
-          <h2>Hosts from your SSH config</h2>
-          <div id="hosts"></div>
-          <div id="config-files"></div>
-        </section>
-
-        <section class="card">
-          <h2>Recent scans</h2>
-          <div id="scans"></div>
-        </section>
-      </aside>
-
-      <main id="main" class="main" aria-live="polite"></main>
-    </div>
+    <main id="main" class="main"></main>
   </div>
 </body>
 </html>

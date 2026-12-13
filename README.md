@@ -87,16 +87,25 @@ adds `mode`, `scan_id`, `baseline`, `items_added`, `removed` and `known_findings
 ./bin/driftkey ui                     # opens http://127.0.0.1:8765 in your browser
 ```
 
-The UI lists the hosts in your SSH config, runs scans with one click, shows the findings
-at the top of each result, and lets you search, sort and browse each host's
-processes as a table or a tree (processes named in a finding are highlighted). It
-listens on 127.0.0.1 only, and the link it prints carries a one-time token:
-other websites and other users on the network can't reach it.
+The UI has three screens, reachable from the top bar (the address keeps your place, so a reload
+stays where you were):
 
-The UI uses the same database, so its scan history survives restarts. Its local API also
-serves `GET /api/hosts` (SSH config hosts under `hosts`, scanned hosts under `known`),
-`GET /api/hosts/{target}/baseline?status=pending` and
-`POST /api/hosts/{target}/baseline/decisions`; triage screens will use them.
+- **Hosts**: your SSH config hosts and every host you have scanned, with the last scan time, the
+  active findings (colored by worst severity) and a "Needs review" badge. Scan or open a host to see
+  its scan history; past scans are stored in the database and open as they were.
+- **Scan results**: findings with a New / Suspicious / Known badge, the scan mode (deep or normal),
+  the baseline counts, what disappeared since the baseline, and the processes as a table or a tree.
+- **Triage**: after a host's first (deep) scan, go through what is on the machine in plain English
+  and mark each item "This is normal" or "Suspicious". "Mark all normal" never touches high or
+  critical findings or items the scan already flagged; those need an individual click.
+
+It listens on 127.0.0.1 only, and the link it prints carries a one-time token: other websites and
+other users on the network can't reach it. The page uses no external resources and no build step.
+
+The UI uses the same database, so its scan history survives restarts. Its local API serves
+`GET /api/hosts` (SSH config hosts under `hosts`, scanned hosts under `known`),
+`GET /api/hosts/{target}/scans` (history), `GET /api/hosts/{target}/baseline?status=review`
+and `POST /api/hosts/{target}/baseline/decisions` (all or none are applied).
 
 Driftkey pins each host's SSH key on first contact in
 `~/.local/share/driftkey/known_hosts` and refuses to connect if it changes.

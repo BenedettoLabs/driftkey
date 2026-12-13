@@ -78,6 +78,8 @@ type Summary struct {
 	DurationMS   int64     `json:"duration_ms"`
 	ProcessCount int       `json:"process_count"`
 	Mode         string    `json:"mode,omitempty"`
+	// Findings counts the active findings by severity.
+	Findings map[string]int `json:"findings"`
 }
 
 // Server is the local web UI.
@@ -120,6 +122,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("GET /api/scans", s.api(s.handleListScans))
 	mux.HandleFunc("POST /api/scans", s.api(s.handleScan))
 	mux.HandleFunc("GET /api/scans/{id}", s.api(s.handleGetScan))
+	mux.HandleFunc("GET /api/hosts/{target}/scans", s.api(s.handleHostScans))
 	mux.HandleFunc("GET /api/hosts/{target}/baseline", s.api(s.handleBaseline))
 	mux.HandleFunc("POST /api/hosts/{target}/baseline/decisions", s.api(s.handleDecisions))
 	return s.guard(addr, mux)
@@ -195,9 +198,9 @@ func (s *Server) handleListScans(r *http.Request) (int, any) {
 		if err != nil {
 			return http.StatusInternalServerError, apiError("read scans: " + err.Error())
 		}
-		out := make([]Summary, 0, len(recs))
-		for _, rec := range recs {
-			out = append(out, summarizeRecord(rec))
+		out, err := s.summaries(r.Context(), recs)
+		if err != nil {
+			return http.StatusInternalServerError, apiError("read scans: " + err.Error())
 		}
 		return http.StatusOK, map[string]any{"scans": out}
 	}
@@ -293,8 +296,48 @@ func (s *Server) storedScan(ctx context.Context, id int64) (*Scan, error) {
 	return sc, nil
 }
 
+// summaries turns stored scans into list entries with finding counts.
+func (s *Server) summaries(ctx context.Context, recs []store.ScanRecord) ([]Summary, error) {
+	ids := make([]int64, 0, len(recs))
+	for _, rec := range recs {
+		if rec.Status == store.ScanOK {
+			ids = append(ids, rec.ID)
+		}
+	}
+	fc, err := s.opts.Store.FindingCounts(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Summary, 0, len(recs))
+	for _, rec := range recs {
+		sm := summarizeRecord(rec)
+		if c := fc[rec.ID]; c != nil {
+			sm.Findings = c
+		}
+		out = append(out, sm)
+	}
+	return out, nil
+}
+
+// handleHostScans lists one host's scan history, newest first.
+func (s *Server) handleHostScans(r *http.Request) (int, any) {
+	h, code, body := s.hostFor(r)
+	if body != nil {
+		return code, body
+	}
+	recs, err := s.opts.Store.HostScans(r.Context(), h.ID, maxHistory)
+	if err != nil {
+		return http.StatusInternalServerError, apiError("read scans: " + err.Error())
+	}
+	out, err := s.summaries(r.Context(), recs)
+	if err != nil {
+		return http.StatusInternalServerError, apiError("read scans: " + err.Error())
+	}
+	return http.StatusOK, map[string]any{"target": h.Target, "scans": out}
+}
+
 func summarizeRecord(rec store.ScanRecord) Summary {
-	out := Summary{ID: int(rec.ID), Target: rec.Target, Status: rec.Status, Error: rec.Error, Started: rec.StartedAt,
+	out := Summary{Findings: map[string]int{}, ID: int(rec.ID), Target: rec.Target, Status: rec.Status, Error: rec.Error, Started: rec.StartedAt,
 		Hostname: rec.Hostname, DurationMS: rec.DurationMS, Mode: rec.Mode}
 	var c scan.Counts
 	if json.Unmarshal(rec.Counts, &c) == nil {
@@ -304,8 +347,11 @@ func summarizeRecord(rec store.ScanRecord) Summary {
 }
 
 func summarize(sc *Scan) Summary {
-	out := Summary{ID: sc.ID, Target: sc.Target, Status: sc.Status, Error: sc.Error, Started: sc.Started}
+	out := Summary{ID: sc.ID, Target: sc.Target, Status: sc.Status, Error: sc.Error, Started: sc.Started, Findings: map[string]int{}}
 	if sc.Result != nil {
+		for _, f := range sc.Result.Findings {
+			out.Findings[string(f.Severity)]++
+		}
 		out.Hostname = sc.Result.Hostname
 		out.DurationMS = sc.Result.DurationMS
 		out.ProcessCount = len(sc.Result.Processes)

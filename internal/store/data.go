@@ -28,9 +28,11 @@ type HostSummary struct {
 	Host
 	LastScanID     int64 `json:"last_scan_id"`
 	ActiveFindings int   `json:"active_findings"`
-	Pending        int   `json:"pending"`
-	Accepted       int   `json:"accepted"`
-	Suspicious     int   `json:"suspicious"`
+	// MaxSeverity is the worst severity among the active findings, or empty.
+	MaxSeverity string `json:"max_severity"`
+	Pending     int    `json:"pending"`
+	Accepted    int    `json:"accepted"`
+	Suspicious  int    `json:"suspicious"`
 	// NeedsReview counts items waiting for a human: pending ones, and ones
 	// a deep scan flagged suspicious that nobody has looked at yet.
 	NeedsReview int `json:"needs_review"`
@@ -570,6 +572,11 @@ func (s *Store) Hosts(ctx context.Context) ([]HostSummary, error) {
 			if err != nil {
 				return nil, err
 			}
+			fc, err := s.FindingCounts(ctx, []int64{id})
+			if err != nil {
+				return nil, err
+			}
+			sum.MaxSeverity = worstSeverity(fc[id])
 		} else if !errors.Is(err, ErrNotFound) {
 			return nil, err
 		}
@@ -704,4 +711,64 @@ func nonNilMap(m map[string]string) map[string]string {
 		return map[string]string{}
 	}
 	return m
+}
+
+var severityOrder = []string{"critical", "high", "medium", "low", "info"}
+
+func worstSeverity(m map[string]int) string {
+	for _, s := range severityOrder {
+		if m[s] > 0 {
+			return s
+		}
+	}
+	for s, n := range m {
+		if n > 0 {
+			return s
+		}
+	}
+	return ""
+}
+
+// HostScans returns a host's most recent scans, newest first.
+func (s *Store) HostScans(ctx context.Context, hostID int64, limit int) ([]ScanRecord, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	return s.queryScans(ctx, `WHERE s.host_id = ? ORDER BY s.started_at DESC, s.id DESC LIMIT ?`, hostID, limit)
+}
+
+// FindingCounts returns, per scan id, the number of active findings (those
+// not already in the baseline) by severity.
+func (s *Store) FindingCounts(ctx context.Context, ids []int64) (map[int64]map[string]int, error) {
+	out := map[int64]map[string]int{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	if len(ids) > 1000 {
+		ids = ids[:1000]
+	}
+	ph := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT scan_id, severity, COUNT(*) FROM findings WHERE baseline_status <> 'baselined' AND scan_id IN (`+ph+`) GROUP BY scan_id, severity`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var sev string
+		var n int
+		if err := rows.Scan(&id, &sev, &n); err != nil {
+			return nil, err
+		}
+		if out[id] == nil {
+			out[id] = map[string]int{}
+		}
+		out[id][sev] = n
+	}
+	return out, rows.Err()
 }
