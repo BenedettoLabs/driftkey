@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
@@ -40,7 +41,7 @@ func newScanCmd(g *globalOpts) *cobra.Command {
 			return runScan(cmd.Context(), cmd.OutOrStdout(), g, o, args[0])
 		},
 	}
-	cmd.Flags().BoolVar(&o.noAI, "no-ai", false, "run checks only, without AI analysis (no AI yet, so this changes nothing)")
+	cmd.Flags().BoolVar(&o.noAI, "no-ai", false, "run checks only, without asking the AI model")
 	cmd.Flags().StringVar(&o.format, "format", "text", "output format: text or json")
 	cmd.Flags().StringArrayVar(&o.sshConfigs, "ssh-config", nil, "extra OpenSSH client config file (repeatable, globs allowed)")
 	cmd.Flags().BoolVar(&o.reviewAll, "review-all", false, "on a first scan, leave every item for review instead of accepting low-risk ones automatically")
@@ -78,6 +79,9 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 	}
 
 	r := newReport(res)
+	if st != nil && !o.noAI && res.ScanID != 0 {
+		r.AI = explainAfterScan(ctx, cfg, st, res)
+	}
 	if o.format == "json" {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
@@ -121,6 +125,7 @@ type report struct {
 	ItemsAdded    int                 `json:"items_added"`
 	AutoAccepted  int                 `json:"auto_accepted"`
 	Removed       []baseline.Item     `json:"removed"`
+	AI            *agent.Report       `json:"ai,omitempty"`
 	target        string
 	took          time.Duration
 }
@@ -225,5 +230,8 @@ func (r report) writeTail(b *strings.Builder) {
 		for _, it := range r.Removed {
 			fmt.Fprintf(b, "  - %s: %s\n", it.Kind, it.Label)
 		}
+	}
+	if r.AI != nil {
+		writeAI(b, r.AI, r.target)
 	}
 }

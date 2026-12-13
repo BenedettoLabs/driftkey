@@ -62,4 +62,11 @@ var migrations = []string{
 		PRIMARY KEY (host_id, kind, key)
 	);
 	CREATE INDEX baseline_status ON baseline_items(host_id, status);`,
+	// 2: AI triage reports, one per scan (the latest replaces older ones)
+	`CREATE TABLE ai_reports (
+		scan_id     INTEGER PRIMARY KEY REFERENCES scans(id) ON DELETE CASCADE,
+		model       TEXT NOT NULL DEFAULT '',
+		created_at  INTEGER NOT NULL,
+		report_json TEXT NOT NULL
+	);`,
 }

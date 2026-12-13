@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
@@ -65,10 +66,12 @@ func toItem(it store.Item) baseline.Item {
 	return b
 }
 
+// persistKinds are the item kinds attackers use to keep access, plus
+// ports open to the network; a bulk accept names the ones it takes.
+var persistKinds = map[string]bool{baseline.KindCron: true, baseline.KindUnit: true, baseline.KindSSHKey: true, baseline.KindUser: true, baseline.KindListener: true}
+
 // protected reports whether an item must be reviewed one by one: a high or
 // critical detection is never accepted in bulk.
-// persistKinds are the item kinds attackers use to keep access.
-var persistKinds = map[string]bool{baseline.KindCron: true, baseline.KindUnit: true, baseline.KindSSHKey: true, baseline.KindUser: true}
 
 func protected(it baseline.Item) bool {
 	if it.Kind != baseline.KindFinding {
@@ -84,6 +87,7 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 	if err != nil {
 		return fmt.Errorf("no scans of %q yet: run `driftkey scan %s` first", target, target)
 	}
+	hints := aiHints(ctx, st, host.ID)
 	items, err := st.ReviewItems(ctx, host.ID)
 	if err != nil {
 		return err
@@ -116,6 +120,9 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 				note = "  [flagged suspicious by the scan]"
 			}
 			fmt.Fprintf(out, "  %s%s\n", it.Label, note)
+			if h, ok := hints[it.Kind+"\x00"+it.Key]; ok {
+				fmt.Fprintf(out, "      AI suggests %s: %s\n", h.Recommendation, h.Reason)
+			}
 		}
 		fmt.Fprintf(out, "\n%d item(s) wait for review on %s.\n", len(items), target)
 		return nil
@@ -191,6 +198,9 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 	prompt:
 		for {
 			fmt.Fprintf(out, "\n%s\n", baseline.Question(bi))
+			if h, ok := hints[id]; ok {
+				fmt.Fprintf(out, "(AI suggests %s: %s)\n", h.Recommendation, h.Reason)
+			}
 			if it.Status == store.StatusSuspicious {
 				fmt.Fprintln(out, "(Driftkey flagged this as suspicious on its own.)")
 			}
@@ -359,4 +369,22 @@ func listHosts(ctx context.Context, st *store.Store, out io.Writer) error {
 		fmt.Fprintf(out, "%-24s %-20s %-17s  %13d  %15d\n", h.Target, h.Hostname, last, h.ActiveFindings, h.NeedsReview)
 	}
 	return nil
+}
+
+// aiHints returns the AI's suggestions from the host's latest scan, by
+// "kind\x00key". Missing or unreadable reports give none.
+func aiHints(ctx context.Context, st *store.Store, hostID int64) map[string]agent.ReviewNote {
+	out := map[string]agent.ReviewNote{}
+	id, err := st.LatestScanID(ctx, hostID)
+	if err != nil {
+		return out
+	}
+	rep, err := scan.LoadExplanation(ctx, st, id)
+	if err != nil || rep == nil {
+		return out
+	}
+	for _, r := range rep.Review {
+		out[r.Kind+"\x00"+r.Key] = r
+	}
+	return out
 }

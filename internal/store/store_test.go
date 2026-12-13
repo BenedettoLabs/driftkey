@@ -393,3 +393,24 @@ func TestConcurrentUse(t *testing.T) {
 		t.Errorf("counts = %+v", c)
 	}
 }
+
+func TestAIReport(t *testing.T) {
+	ctx := context.Background()
+	st := open(t)
+	saved, err := st.ApplyScan(ctx, ScanInput{Target: "web"}, func([]Item) (Plan, error) { return Plan{Mode: ModeDeep}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AIReport(ctx, saved.ScanID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing report: %v", err)
+	}
+	for _, r := range []string{`{"summary":"a"}`, `{"summary":"b"}`} {
+		if err := st.SaveAIReport(ctx, saved.ScanID, "m", json.RawMessage(r)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := st.AIReport(ctx, saved.ScanID)
+	if err != nil || string(got) != `{"summary":"b"}` {
+		t.Errorf("report = %s, %v", got, err)
+	}
+}
