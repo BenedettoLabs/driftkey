@@ -38,31 +38,37 @@ type Counts struct {
 	Cron      int `json:"cron"`
 	Units     int `json:"units"`
 	Keys      int `json:"keys"`
+	Files     int `json:"files"`
+	Modules   int `json:"modules"`
+	SUID      int `json:"suid"`
 }
 
 // Result is the outcome of a successful scan. The list fields are never
 // null in JSON. A collector that failed is reported in Errors; it does not
 // fail the scan.
 type Result struct {
-	Target      string              `json:"target"`
-	Hostname    string              `json:"hostname"`
-	Kernel      string              `json:"kernel"`
-	Release     string              `json:"release"`
-	User        string              `json:"user"`
-	Addr        string              `json:"addr"`
-	StartedAt   time.Time           `json:"started_at"`
-	CollectedAt time.Time           `json:"collected_at"`
-	DurationMS  int64               `json:"duration_ms"`
-	NewHostKey  string              `json:"new_host_key,omitempty"`
-	Counts      Counts              `json:"counts"`
-	Errors      []string            `json:"errors"`
-	Findings    []checks.Finding    `json:"findings"`
-	Processes   []collect.Process   `json:"processes"`
-	Sockets     []collect.Socket    `json:"sockets"`
-	Users       []collect.User      `json:"users"`
-	Cron        []collect.CronEntry `json:"cron"`
-	Units       []collect.Unit      `json:"units"`
-	Keys        []collect.AuthKey   `json:"keys"`
+	Target      string                `json:"target"`
+	Hostname    string                `json:"hostname"`
+	Kernel      string                `json:"kernel"`
+	Release     string                `json:"release"`
+	User        string                `json:"user"`
+	Addr        string                `json:"addr"`
+	StartedAt   time.Time             `json:"started_at"`
+	CollectedAt time.Time             `json:"collected_at"`
+	DurationMS  int64                 `json:"duration_ms"`
+	NewHostKey  string                `json:"new_host_key,omitempty"`
+	Counts      Counts                `json:"counts"`
+	Errors      []string              `json:"errors"`
+	Findings    []checks.Finding      `json:"findings"`
+	Processes   []collect.Process     `json:"processes"`
+	Sockets     []collect.Socket      `json:"sockets"`
+	Users       []collect.User        `json:"users"`
+	Cron        []collect.CronEntry   `json:"cron"`
+	Units       []collect.Unit        `json:"units"`
+	Keys        []collect.AuthKey     `json:"keys"`
+	Files       []collect.WatchedFile `json:"files"`
+	Modules     []collect.Module      `json:"modules"`
+	SUID        []collect.SUIDFile    `json:"suid"`
 
 	// Set when a store is used. Mode is "deep" for a host's first scan and
 	// "normal" once it has a baseline. Findings carry baseline_status;
@@ -85,9 +91,9 @@ func NewResult(f collect.Facts, errs []error, findings []checks.Finding) *Result
 		Errors:      []string{},
 		Findings:    findings,
 		Processes:   f.Processes, Sockets: f.Sockets, Users: f.Users,
-		Cron: f.Cron, Units: f.Units, Keys: f.Keys,
+		Cron: f.Cron, Units: f.Units, Keys: f.Keys, Files: f.Files, Modules: f.Modules, SUID: f.SUID,
 		Counts: Counts{Processes: len(f.Processes), Sockets: len(f.Sockets), Users: len(f.Users),
-			Cron: len(f.Cron), Units: len(f.Units), Keys: len(f.Keys)},
+			Cron: len(f.Cron), Units: len(f.Units), Keys: len(f.Keys), Files: len(f.Files), Modules: len(f.Modules), SUID: len(f.SUID)},
 	}
 	for _, e := range errs {
 		r.Errors = append(r.Errors, e.Error())
@@ -112,6 +118,15 @@ func NewResult(f collect.Facts, errs []error, findings []checks.Finding) *Result
 	}
 	if r.Keys == nil {
 		r.Keys = []collect.AuthKey{}
+	}
+	if r.Files == nil {
+		r.Files = []collect.WatchedFile{}
+	}
+	if r.Modules == nil {
+		r.Modules = []collect.Module{}
+	}
+	if r.SUID == nil {
+		r.SUID = []collect.SUIDFile{}
 	}
 	r.Removed = []baseline.Item{}
 	return r

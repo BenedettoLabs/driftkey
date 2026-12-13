@@ -2,8 +2,8 @@
   'use strict';
 
   var TOKEN_KEY = 'driftkey-token';
-  var PROP_ATTRS = ['value', 'checked', 'disabled', 'type', 'placeholder', 'hidden', 'open'];
-  var SAFE_ATTRS = ['title', 'role', 'id', 'for', 'name', 'autocomplete', 'spellcheck', 'scope', 'colspan', 'tabindex'];
+  var PROP_ATTRS = ['value', 'checked', 'disabled', 'type', 'placeholder', 'hidden', 'open', 'selected'];
+  var SAFE_ATTRS = ['title', 'role', 'id', 'for', 'name', 'autocomplete', 'spellcheck', 'scope', 'colspan', 'tabindex', 'data-tab'];
 
   // ---------- helpers ----------
 
@@ -1357,6 +1357,9 @@
       onchange: function (e) { prefs.hideKernel = e.target.checked; update(); }
     });
 
+    var tabBody = el('div', { class: 'tab-body', role: 'tabpanel' });
+    var tabBar = scanTabs(r, items.length, function (id) { showTab(id); });
+
     var subtitle = [(r.user || '?') + '@' + (r.addr || '?'), r.kernel || 'unknown OS',
       'scanned ' + fmtTime(r.started_at || scan.started_at), 'took ' + fmtDuration(r.duration_ms)].join(' · ');
 
@@ -1378,14 +1381,9 @@
       renderAI(scan, findings),
       renderFindings(scan, r, findings),
       renderChanges(scan, r),
-      el('div', { class: 'tiles' },
-        tile(countOr(counts.processes, items.length), 'Processes'),
-        tile(countOr(counts.sockets, (r.sockets || []).length), 'Sockets'),
-        tile(countOr(counts.users, (r.users || []).length), 'Users'),
-        tile(countOr(counts.cron, (r.cron || []).length), 'Cron entries'),
-        tile(countOr(counts.units, (r.units || []).length), 'Systemd units'),
-        tile(countOr(counts.keys, (r.keys || []).length), 'SSH keys')),
-      el('div', { class: 'card proc-card' },
+      tabBar,
+      tabBody);
+    var procCard = el('div', { class: 'card proc-card' },
         el('div', { class: 'toolbar' },
           search,
           el('label', { class: 'check' }, hideCb, 'Hide kernel threads'),
@@ -1395,10 +1393,224 @@
         el('div', { class: 'table-wrap' },
           el('table', null,
             el('colgroup', null, el('col', { class: 'c-pid' }), el('col', { class: 'c-ppid' }), el('col', { class: 'c-user' }), el('col', { class: 'c-exe' }), el('col')),
-            el('thead', null, headRow), tbody))));
+            el('thead', null, headRow), tbody)));
+
+    function showTab(id) {
+      prefs.tab = id;
+      Array.prototype.forEach.call(tabBar.children, function (b) {
+        var on = b.getAttribute('data-tab') === id;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.className = 'tile tile-tab' + (on ? ' active' : '');
+      });
+      clear(tabBody);
+      if (id === 'processes') { tabBody.appendChild(procCard); update(); }
+      else tabBody.appendChild(dataTab(id, r, findings, items));
+    }
 
     update();
+    showTab(TABS.some(function (t) { return t[0] === prefs.tab; }) ? prefs.tab : 'processes');
     return view;
+  }
+
+  // ---------- scan data tabs ----------
+
+  var TABS = [
+    ['processes', 'Processes', 'processes'], ['network', 'Network', 'sockets'], ['users', 'Accounts', 'users'],
+    ['cron', 'Scheduled jobs', 'cron'], ['units', 'Services', 'units'], ['keys', 'SSH keys', 'keys'],
+    ['files', 'Startup files', 'files'], ['suid', 'Owner-rights programs', 'suid'], ['modules', 'Kernel modules', 'modules']
+  ];
+
+  function scanTabs(r, procCount, onPick) {
+    var counts = r.counts || {};
+    return el('div', { class: 'tiles', role: 'tablist', 'aria-label': 'Collected data' }, TABS.map(function (t) {
+      var n = t[0] === 'processes' ? countOr(counts.processes, procCount) : countOr(counts[t[2]], (r[t[2]] || []).length);
+      return el('button', { class: 'tile tile-tab', type: 'button', role: 'tab', 'data-tab': t[0], onclick: function () { onPick(t[0]); } },
+        el('div', { class: 'tile-value', text: String(n) }),
+        el('div', { class: 'tile-label', text: t[1] }));
+    }));
+  }
+
+  // newSet collects what this scan's drift findings say is new, as
+  // "<check>|<value>" strings the tabs look up.
+  function newSet(findings) {
+    var set = {};
+    findings.forEach(function (f) {
+      var e = f.evidence || {}, c = String(f.check_id || '');
+      var v = { N1: String(e.addr) + ':' + String(e.port), A1: e.name, S1: String(e.source) + '|' + String(e.command), S2: e.name,
+        S3: e.fingerprint, S4: e.path, A2: e.path, S6: e.name, A3: e.path }[c];
+      if (v !== undefined && v !== 'undefined') set[c + '|' + v] = true;
+    });
+    return set;
+  }
+
+  var PRIVATE_RE = /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1$|fe80:|fc|fd|0\.0\.0\.0$|\*$|::$|::ffff:(10|127|192\.168)\.)/i;
+  function isPublic(a) { return !!a && a !== '*' && !PRIVATE_RE.test(String(a)); }
+
+  var tabPrefs = {};
+
+  function dataTab(id, r, findings, procItems) {
+    var isNew = newSet(findings);
+    var byPid = {};
+    procItems.forEach(function (i) { byPid[i.p.pid] = i.p; });
+    var flaggedPids = findingPids(findings);
+    var cfg = tabConfig(id, r, isNew, byPid, flaggedPids);
+    var tp = tabPrefs[id] = tabPrefs[id] || { q: '', filter: '', sort: 0, dir: 1 };
+    var tbody = el('tbody');
+    var headRow = el('tr');
+    var countEl = el('div', { class: 'count' });
+
+    function update() {
+      clear(headRow);
+      cfg.cols.forEach(function (c, ci) {
+        var sorted = tp.sort === ci;
+        var th = el('th', { scope: 'col', 'aria-sort': sorted ? (tp.dir > 0 ? 'ascending' : 'descending') : 'none' },
+          el('button', { class: 'th-btn' + (sorted ? ' sorted' : ''), type: 'button', text: c[1] + (sorted ? (tp.dir > 0 ? ' ▲' : ' ▼') : ''),
+            onclick: function () { if (tp.sort === ci) tp.dir = -tp.dir; else { tp.sort = ci; tp.dir = 1; } update(); } }));
+        headRow.appendChild(th);
+      });
+      var q = tp.q.trim().toLowerCase();
+      var f = (cfg.filters || []).filter(function (x) { return x[0] === tp.filter; })[0];
+      var rows = cfg.rows.filter(function (row) {
+        return (!q || row.h.indexOf(q) >= 0) && (!f || f[2](row));
+      });
+      var key = cfg.cols[tp.sort] ? cfg.cols[tp.sort][0] : null;
+      rows.sort(function (a, b) {
+        if (a.isNew !== b.isNew) return a.isNew ? -1 : 1;
+        var x = a.v[key], y = b.v[key];
+        var c = (typeof x === 'number' && typeof y === 'number') ? x - y : String(x).localeCompare(String(y));
+        return c * tp.dir;
+      });
+      clear(tbody);
+      rows.forEach(function (row) {
+        tbody.appendChild(el('tr', { class: (row.flag ? 'flagged ' : '') + (row.isNew ? 'row-new' : ''), title: row.flag ? 'Mentioned in a finding' : null },
+          cfg.cols.map(function (c, ci) {
+            var v = row.v[c[0]];
+            var text = v === undefined || v === null || v === '' ? '-' : String(v);
+            return el('td', { class: c[2] || '', title: text.length > 60 ? text : null },
+              ci === 0 && row.isNew ? el('span', { class: 'pill pill-new', title: 'Not in the baseline: see the findings above', text: 'New' }) : null,
+              ci === 0 && row.isNew ? ' ' : null,
+              el('span', { class: c[2] === 'pre' ? 'cmd-text pre-text' : 'cmd-text', text: text }));
+          })));
+      });
+      if (!rows.length) tbody.appendChild(el('tr', null, el('td', { class: 'empty-row', colspan: String(cfg.cols.length),
+        text: cfg.rows.length ? 'Nothing matches your filters.' : cfg.empty })));
+      countEl.textContent = 'Showing ' + rows.length + ' of ' + cfg.rows.length;
+    }
+
+    var search = el('input', { class: 'input', type: 'text', placeholder: 'Search', 'aria-label': 'Search ' + cfg.title,
+      value: tp.q, spellcheck: 'false', autocomplete: 'off', oninput: function (e) { tp.q = e.target.value; update(); } });
+    var seg = cfg.filters ? el('span', { class: 'seg', role: 'group', 'aria-label': 'Filter' }, [['', 'All']].concat(cfg.filters).map(function (x) {
+      var b = el('button', { type: 'button', text: x[1], onclick: function () {
+        tp.filter = x[0];
+        Array.prototype.forEach.call(seg.children, function (c) { c.className = ''; });
+        b.className = 'active'; update();
+      } });
+      if (tp.filter === x[0]) b.className = 'active';
+      return b;
+    })) : null;
+    update();
+    return el('div', { class: 'card proc-card' },
+      cfg.note ? el('p', { class: 'muted small tab-note', text: cfg.note }) : null,
+      el('div', { class: 'toolbar' }, search, seg, countEl),
+      el('div', { class: 'table-wrap' }, el('table', { class: 'data-table' }, el('thead', null, headRow), tbody)));
+  }
+
+  function rowOf(v, isNew, flag) {
+    var h = Object.keys(v).map(function (k) { return String(v[k]); }).join(' ').toLowerCase();
+    return { v: v, isNew: !!isNew, flag: !!flag, h: h };
+  }
+
+  function tabConfig(id, r, isNew, byPid, flaggedPids) {
+    var list = function (k) { return r[k] || []; };
+    switch (id) {
+    case 'network':
+      return {
+        title: 'network connections', empty: 'No sockets were reported by this host.',
+        note: 'Every TCP and UDP socket at scan time. Listening sockets accept connections; established ones are live connections. "Internet" shows connections to public addresses.',
+        cols: [['proto', 'Proto'], ['state', 'State'], ['local', 'Local address', 'mono'], ['remote', 'Remote address', 'mono'], ['proc', 'Process'], ['user', 'User']],
+        filters: [['listen', 'Listening', function (x) { return x.v.state === 'LISTEN' || x.v.state === 'UNCONN'; }],
+          ['estab', 'Established', function (x) { return x.v.state === 'ESTAB'; }],
+          ['public', 'Internet', function (x) { return x.pub; }]],
+        rows: list('sockets').map(function (s) {
+          var procs = (s.procs || []);
+          var pids = procs.map(function (p) { return p.pid; });
+          var users = {};
+          pids.forEach(function (pid) { var p = byPid[pid]; if (p && p.user) users[p.user] = true; });
+          var local = String(s.local_addr) + ':' + (s.local_port || '*');
+          var remote = s.peer_port ? String(s.peer_addr) + ':' + s.peer_port : (s.peer_addr && s.peer_addr !== '*' ? String(s.peer_addr) : '');
+          var row = rowOf({ proto: String(s.proto || ''), state: String(s.state || ''), local: local, remote: remote,
+            proc: procs.map(function (p) { return String(p.name) + ' (' + p.pid + ')'; }).join(', '),
+            user: Object.keys(users).join(', ') },
+            isNew['N1|' + String(s.local_addr) + ':' + String(s.local_port)] && (s.state === 'LISTEN' || s.state === 'UNCONN'),
+            pids.some(function (pid) { return flaggedPids[String(pid)]; }));
+          row.pub = s.state === 'ESTAB' && isPublic(s.peer_addr);
+          return row;
+        })
+      };
+    case 'users':
+      return {
+        title: 'accounts', empty: 'No accounts were reported.',
+        note: 'Accounts from /etc/passwd. Ones with a login shell can log in; uid 0 has full root power.',
+        cols: [['name', 'Name'], ['uid', 'UID'], ['gid', 'GID'], ['home', 'Home', 'mono'], ['shell', 'Shell', 'mono']],
+        filters: [['login', 'Can log in', function (x) { return !/(nologin|false)$/.test(x.v.shell); }], ['root', 'Root power', function (x) { return x.v.uid === 0; }]],
+        rows: list('users').map(function (u) {
+          return rowOf({ name: String(u.name), uid: Number(u.uid), gid: Number(u.gid), home: String(u.home || ''), shell: String(u.shell || '') }, isNew['A1|' + u.name]);
+        })
+      };
+    case 'cron':
+      return {
+        title: 'scheduled jobs', empty: 'No cron entries were found.',
+        cols: [['schedule', 'Schedule', 'mono'], ['user', 'Runs as'], ['command', 'Command', 'mono'], ['source', 'File', 'mono']],
+        rows: list('cron').map(function (c) {
+          return rowOf({ schedule: String(c.schedule), user: String(c.user), command: String(c.command), source: String(c.source) }, isNew['S1|' + c.source + '|' + c.command]);
+        })
+      };
+    case 'units':
+      return {
+        title: 'services', empty: 'No systemd units were found.',
+        note: 'Service and timer files. Start commands are shown for the ones in admin and user folders, where attackers add their own.',
+        cols: [['name', 'Unit'], ['exec', 'Starts', 'mono'], ['path', 'File', 'mono']],
+        filters: [['admin', 'Admin-added', function (x) { return /^\/etc\/systemd\/system\/[^/]+$|\/\.config\/systemd\//.test(x.v.path); }]],
+        rows: list('units').map(function (u) {
+          return rowOf({ name: String(u.name), exec: String(u.exec_start || (u.link ? '→ ' + u.link : '')), path: String(u.path) }, isNew['S2|' + u.name]);
+        })
+      };
+    case 'keys':
+      return {
+        title: 'SSH keys', empty: 'No authorized SSH keys were found.',
+        note: 'Public keys that can log in without a password. Whoever holds the matching private key can sign in as that account.',
+        cols: [['user', 'Account'], ['type', 'Type'], ['fingerprint', 'Fingerprint', 'mono'], ['comment', 'Comment'], ['file', 'File', 'mono']],
+        rows: list('keys').map(function (k) {
+          return rowOf({ user: String(k.user), type: String(k.type), fingerprint: String(k.fingerprint), comment: String(k.comment || ''), file: String(k.file) }, isNew['S3|' + k.fingerprint]);
+        })
+      };
+    case 'files':
+      return {
+        title: 'startup files', empty: 'No startup files or sudo rules were read (this needs root on the host).',
+        note: 'Files that run at every login (shell profiles), the sudo rules, and /etc/ld.so.preload. Comments and blank lines are left out.',
+        cols: [['path', 'File', 'mono'], ['owner', 'Owner'], ['mode', 'Mode', 'mono'], ['lines', 'Contents', 'pre']],
+        rows: list('files').map(function (f) {
+          var p = String(f.path);
+          return rowOf({ path: p, owner: String(f.owner || ''), mode: String(f.mode || ''), lines: (f.lines || []).join('\n') }, isNew['S4|' + p] || isNew['A2|' + p]);
+        })
+      };
+    case 'suid':
+      return {
+        title: 'owner-rights programs', empty: 'No set-user-id or set-group-id files were found.',
+        note: 'Programs that run with their owner\'s rights (usually root) whoever starts them, like sudo and passwd. Extra ones are a classic way to keep root access.',
+        cols: [['path', 'Program', 'mono'], ['owner', 'Owner'], ['mode', 'Mode', 'mono']],
+        rows: list('suid').map(function (f) { return rowOf({ path: String(f.path), owner: String(f.owner || ''), mode: String(f.mode || '') }, isNew['A3|' + f.path]); })
+      };
+    case 'modules':
+      return {
+        title: 'kernel modules', empty: 'No kernel modules were reported.',
+        note: 'Drivers and extensions loaded into the kernel. "O" means built outside the kernel tree, "E" unsigned.',
+        cols: [['name', 'Module', 'mono'], ['taint', 'Flags', 'mono']],
+        filters: [['taint', 'Flagged', function (x) { return x.v.taint !== ''; }]],
+        rows: list('modules').map(function (m) { return rowOf({ name: String(m.name), taint: String(m.taint || '') }, isNew['S6|' + m.name]); })
+      };
+    }
+    return { title: id, cols: [], rows: [], empty: '' };
   }
 
   function countOr(v, fallback) { return typeof v === 'number' ? v : fallback; }
