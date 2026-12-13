@@ -533,7 +533,7 @@
 
       clear(headRow);
       [['pid', 'PID'], ['ppid', 'PPID'], ['user', 'User'], ['exe', 'Executable'], ['cmdline', 'Command']].forEach(function (c) {
-        var th = el('th', { scope: 'col' });
+        var th = el('th', { scope: 'col', class: 'h-' + c[0] });
         if (tree) th.appendChild(el('span', { class: 'th-static', text: c[1] }));
         else {
           var sorted = prefs.sortKey === c[0];

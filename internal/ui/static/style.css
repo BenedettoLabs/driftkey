@@ -241,6 +241,11 @@ col.c-pid { width: 130px; }
 col.c-ppid { width: 80px; }
 col.c-user { width: 150px; }
 col.c-exe { width: 220px; }
+/* Narrow windows: drop the Executable column so Command stays visible. */
+@media (max-width: 1000px) {
+  col.c-exe { width: 0; }
+  td.exe, th.h-exe { display: none; }
+}
 td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 td.user { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.cmd { font-family: var(--mono); font-size: 12.5px; }

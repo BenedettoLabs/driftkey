@@ -65,7 +65,7 @@ up_one() {
 
 build() {
   need go go
-  (cd "$ROOT" && go build -o bin/driftkey ./cmd/driftkey)
+  make -C "$ROOT" -s build
 }
 
 # driftkey_scan <vm> [driftkey scan flags]: scan a lab VM with the built binary.
