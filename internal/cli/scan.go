@@ -10,8 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/BenedettoLabs/driftkey/internal/collect"
-	"github.com/BenedettoLabs/driftkey/internal/transport"
+	"github.com/BenedettoLabs/driftkey/internal/scan"
 )
 
 type scanOpts struct {
@@ -41,19 +40,8 @@ func runScan(ctx context.Context, g *globalOpts, o *scanOpts, dest string) error
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, cfg.Scan.Timeout)
-	defer cancel()
-
-	files := append(append([]string{}, o.sshConfigs...), cfg.SSH.ConfigFiles...)
-	target, err := transport.ResolveTarget(dest, files)
-	if err != nil {
-		return err
-	}
-
-	start := time.Now()
-	t, err := transport.DialSSH(ctx, target, transport.SSHOptions{
-		KnownHosts: cfg.SSH.KnownHosts,
-		Sudo:       cfg.Scan.Sudo,
+	res, err := scan.Run(ctx, cfg, dest, scan.Options{
+		SSHConfigs: o.sshConfigs,
 		OnNewHostKey: func(host string, key ssh.PublicKey) {
 			fmt.Fprintf(os.Stderr, "Pinned new host key for %s: %s\n", host, ssh.FingerprintSHA256(key))
 		},
@@ -61,20 +49,13 @@ func runScan(ctx context.Context, g *globalOpts, o *scanOpts, dest string) error
 	if err != nil {
 		return err
 	}
-	defer t.Close()
 
-	procs, err := collect.Processes(ctx, t)
-	if err != nil {
-		return err
-	}
-
-	info := t.OS()
-	fmt.Printf("Host: %s (%s, %s@%s)\n", info.Hostname, info.Kernel, target.User, target.Addr())
-	fmt.Printf("Processes: %d, collected in %s\n\n", len(procs), time.Since(start).Round(time.Millisecond))
+	fmt.Printf("Host: %s (%s, %s@%s)\n", res.Hostname, res.Kernel, res.User, res.Addr)
+	fmt.Printf("Processes: %d, collected in %s\n\n", len(res.Processes), time.Duration(res.DurationMS)*time.Millisecond)
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "PID\tPPID\tUSER\tCOMMAND")
-	for _, p := range procs {
+	for _, p := range res.Processes {
 		fmt.Fprintf(tw, "%d\t%d\t%s\t%s\n", p.PID, p.PPID, p.User, truncate(p.Args, 100))
 	}
 	return tw.Flush()

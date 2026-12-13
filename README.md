@@ -21,6 +21,17 @@ make build
 ./bin/driftkey scan admin@10.0.0.5:22
 ```
 
+### Web interface
+
+```sh
+./bin/driftkey ui                     # opens http://127.0.0.1:8765 in your browser
+```
+
+The UI lists the hosts in your SSH config, runs scans with one click, and lets
+you search, sort and browse each host's processes as a table or a tree. It
+listens on 127.0.0.1 only, and the link it prints carries a one-time token:
+other websites and other users on the network can't reach it.
+
 Driftkey pins each host's SSH key on first contact in
 `~/.local/share/driftkey/known_hosts` and refuses to connect if it changes.
 
@@ -32,6 +43,7 @@ The lab runs Ubuntu target VMs on your Mac with [Lima](https://lima-vm.io/):
 brew install go lima
 lab/lab.sh up          # create and provision lab-web and lab-db
 lab/lab.sh scan web    # build driftkey and scan the web VM
+lab/lab.sh ui          # open the web UI with lab-web and lab-db listed
 lab/lab.sh destroy     # remove the lab VMs
 ```
 

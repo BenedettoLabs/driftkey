@@ -4,6 +4,7 @@
 #   lab/lab.sh up              create, start and provision all lab VMs
 #   lab/lab.sh status          list lab VMs
 #   lab/lab.sh scan <vm> ...   build driftkey and scan a lab VM (extra args go to driftkey scan)
+#   lab/lab.sh ui ...          build driftkey and open the web UI with the lab VMs listed
 #   lab/lab.sh ssh <vm>        open a shell on a lab VM
 #   lab/lab.sh reset <vm>      destroy and rebuild one VM from scratch
 #   lab/lab.sh down            stop all lab VMs (keeps disks)
@@ -81,6 +82,11 @@ case "$cmd" in
     build
     "$ROOT/bin/driftkey" scan --ssh-config "$LIMA_HOME/$(name "$vm")/ssh.config" "lima-$(name "$vm")" "$@"
     ;;
+  ui)
+    need limactl lima
+    build
+    "$ROOT/bin/driftkey" ui --ssh-config "$LIMA_HOME/lab-*/ssh.config" "$@"
+    ;;
   ssh)
     need limactl lima
     vm="${1:-}"; [[ -n "$vm" ]] || die "usage: lab.sh ssh <vm>"; valid_vm "$vm"
@@ -107,7 +113,7 @@ case "$cmd" in
     die "'$cmd' arrives in milestone 2 (attack scenarios)"
     ;;
   *)
-    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
     [[ -z "$cmd" ]] || exit 1
     ;;
 esac

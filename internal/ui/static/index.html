@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Driftkey</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div id="auth-screen" class="auth-screen" hidden>
+    <div class="auth-card">
+      <svg class="logo logo-big" viewBox="0 0 24 24" width="40" height="40" aria-hidden="true">
+        <path d="M12 2.5 4.5 5.5v5.8c0 4.4 3.1 8.4 7.5 10.2 4.4-1.8 7.5-5.8 7.5-10.2V5.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        <circle cx="12" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M12 12.2v4.6M12 14.6h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <p id="auth-message" class="auth-message"></p>
+    </div>
+  </div>
+
+  <div id="app" class="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+          <path d="M12 2.5 4.5 5.5v5.8c0 4.4 3.1 8.4 7.5 10.2 4.4-1.8 7.5-5.8 7.5-10.2V5.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          <circle cx="12" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M12 12.2v4.6M12 14.6h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <span class="wordmark">Driftkey</span>
+        <span class="tagline">Agentless host triage</span>
+      </div>
+      <div id="version" class="version"></div>
+    </header>
+
+    <div id="banner" class="banner banner-error" role="alert" hidden></div>
+
+    <div class="layout">
+      <aside class="sidebar" aria-label="Hosts and scan history">
+        <section class="card">
+          <h2>Scan a host</h2>
+          <form id="scan-form" class="scan-form" autocomplete="off">
+            <input id="target-input" class="input" type="text" placeholder="alias or user@host:port" aria-label="Host to scan" spellcheck="false" autocomplete="off">
+            <button id="scan-btn" class="btn btn-primary" type="submit">Scan</button>
+          </form>
+          <p class="hint">Use a Host alias from your SSH config, or user@host[:port]. Driftkey only runs read-only commands.</p>
+        </section>
+
+        <section class="card">
+          <h2>Hosts from your SSH config</h2>
+          <div id="hosts"></div>
+          <div id="config-files"></div>
+        </section>
+
+        <section class="card">
+          <h2>Recent scans</h2>
+          <div id="scans"></div>
+        </section>
+      </aside>
+
+      <main id="main" class="main" aria-live="polite"></main>
+    </div>
+  </div>
+</body>
+</html>
