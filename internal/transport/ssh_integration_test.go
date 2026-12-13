@@ -10,11 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 )
 
 // startTestServer runs a minimal SSH server that executes commands locally,
@@ -90,12 +92,9 @@ func startTestServer(t *testing.T, clientKey ssh.PublicKey) string {
 	return ln.Addr().String()
 }
 
-func TestDialSSHRunsAllowlistedCommands(t *testing.T) {
-	if _, err := exec.LookPath("ps"); err != nil {
-		t.Skip("ps not available")
-	}
-	t.Setenv("SSH_AUTH_SOCK", "")
-	dir := t.TempDir()
+// writeClientKey creates a client key file and returns its path and public key.
+func writeClientKey(t *testing.T, dir string) (string, ssh.PublicKey) {
+	t.Helper()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	block, err := ssh.MarshalPrivateKey(priv, "")
 	if err != nil {
@@ -106,6 +105,18 @@ func TestDialSSHRunsAllowlistedCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	sshPub, _ := ssh.NewPublicKey(pub)
+	return keyPath, sshPub
+}
+
+func TestDialSSHRunsAllowlistedCommands(t *testing.T) {
+	// The test server runs commands on this machine, and the allowlisted
+	// commands target Linux (GNU ps syntax).
+	if runtime.GOOS != "linux" {
+		t.Skip("allowlisted commands target Linux; test server runs them locally")
+	}
+	t.Setenv("SSH_AUTH_SOCK", "")
+	dir := t.TempDir()
+	keyPath, sshPub := writeClientKey(t, dir)
 	addr := startTestServer(t, sshPub)
 	host, port, _ := net.SplitHostPort(addr)
 
@@ -133,4 +144,44 @@ func TestDialSSHRunsAllowlistedCommands(t *testing.T) {
 	if !strings.Contains(string(known), "ssh-ed25519") {
 		t.Errorf("host key was not pinned: %q", known)
 	}
+}
+
+// An ssh-agent with no keys (the macOS default) must not stop the
+// IdentityFile key from being offered.
+func TestDialSSHWithEmptyAgentUsesIdentityFile(t *testing.T) {
+	sockDir, err := os.MkdirTemp("", "dk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sockDir) })
+	sock := filepath.Join(sockDir, "agent.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	keyring := agent.NewKeyring()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go agent.ServeAgent(keyring, c)
+		}
+	}()
+	t.Setenv("SSH_AUTH_SOCK", sock)
+
+	dir := t.TempDir()
+	keyPath, sshPub := writeClientKey(t, dir)
+	host, port, _ := net.SplitHostPort(startTestServer(t, sshPub))
+	tgt := Target{Alias: host, HostName: host, Port: port, User: "tester", IdentityFiles: []string{keyPath}}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	tr, err := DialSSH(ctx, tgt, SSHOptions{KnownHosts: filepath.Join(dir, "known_hosts"), Sudo: "never"})
+	if err != nil {
+		t.Fatalf("dial with empty agent: %v", err)
+	}
+	tr.Close()
 }

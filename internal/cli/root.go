@@ -42,9 +42,11 @@ func newRootCmd() *cobra.Command {
 		Use:           "driftkey",
 		Short:         "Agentless, on-demand host triage",
 		Long:          "Driftkey connects to a host over SSH, runs read-only checks for attacker behavior,\ncompares the host to its baseline, and explains what changed.",
+		Version:       fmt.Sprintf("%s (%s)", version, commit),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	root.SetVersionTemplate("driftkey {{.Version}}\n")
 	root.PersistentFlags().StringVar(&opts.configPath, "config", "", "config file (default ~/.config/driftkey/config.yaml)")
 
 	root.AddCommand(newScanCmd(opts), newVersionCmd())

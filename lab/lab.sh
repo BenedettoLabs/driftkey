@@ -17,7 +17,7 @@ VMS=(web db)
 CPUS=2
 MEMORY=2   # GiB
 DISK=10    # GiB
-TEMPLATE="template://ubuntu-lts"
+TEMPLATE="template:ubuntu-lts"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIMA_HOME="${LIMA_HOME:-$HOME/.lima}"

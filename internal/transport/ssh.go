@@ -42,6 +42,8 @@ type Target struct {
 	Port          string
 	User          string
 	IdentityFiles []string
+	// IdentitiesOnly mirrors the ssh config option: offer only IdentityFile keys.
+	IdentitiesOnly bool
 }
 
 // Addr is host:port.
@@ -91,6 +93,7 @@ func ResolveTarget(dest string, configFiles []string) (Target, error) {
 	if t.User == "" {
 		t.User = os.Getenv("USER")
 	}
+	t.IdentitiesOnly = strings.EqualFold(get("IdentitiesOnly"), "yes")
 	for _, c := range cfgs {
 		if vals, err := c.GetAll(t.Alias, "IdentityFile"); err == nil {
 			for _, v := range vals {
@@ -128,7 +131,7 @@ func loadSSHConfigs(patterns []string) ([]*ssh_config.Config, error) {
 
 // DialSSH connects to a target and probes it.
 func DialSSH(ctx context.Context, t Target, opts SSHOptions) (Transport, error) {
-	auths, closeAgent := authMethods(t.IdentityFiles)
+	auths, closeAgent := authMethods(t.IdentityFiles, t.IdentitiesOnly)
 	defer closeAgent()
 	if len(auths) == 0 {
 		return nil, errors.New("no SSH credentials found: start ssh-agent or set IdentityFile in your ssh config")
@@ -251,24 +254,20 @@ func (l *limitedBuffer) Write(p []byte) (int, error) {
 
 var _ io.Writer = (*limitedBuffer)(nil)
 
-func authMethods(identityFiles []string) ([]ssh.AuthMethod, func()) {
-	var methods []ssh.AuthMethod
-	closeFn := func() {}
-
-	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
-		if conn, err := net.Dial("unix", sock); err == nil {
-			methods = append(methods, ssh.PublicKeysCallback(agent.NewClient(conn).Signers))
-			closeFn = func() { conn.Close() }
-		}
-	}
-
+// authMethods offers every candidate key under a single "publickey" method.
+// The SSH client tries each method name only once, so splitting agent keys
+// and file keys into two methods would let an empty agent use up the
+// attempt before the file keys are ever offered. File keys go first because
+// they are the ones the ssh config names for this host; with IdentitiesOnly,
+// agent keys are not offered at all.
+func authMethods(identityFiles []string, identitiesOnly bool) ([]ssh.AuthMethod, func()) {
 	files := identityFiles
 	if len(files) == 0 {
 		for _, n := range []string{"id_ed25519", "id_ecdsa", "id_rsa"} {
 			files = append(files, config.ExpandHome("~/.ssh/"+n))
 		}
 	}
-	var signers []ssh.Signer
+	var fileSigners []ssh.Signer
 	for _, f := range files {
 		data, err := os.ReadFile(f)
 		if err != nil {
@@ -276,13 +275,33 @@ func authMethods(identityFiles []string) ([]ssh.AuthMethod, func()) {
 		}
 		// Passphrase-protected keys are skipped; load them into ssh-agent instead.
 		if s, err := ssh.ParsePrivateKey(data); err == nil {
-			signers = append(signers, s)
+			fileSigners = append(fileSigners, s)
 		}
 	}
-	if len(signers) > 0 {
-		methods = append(methods, ssh.PublicKeys(signers...))
+
+	var agentClient agent.ExtendedAgent
+	closeFn := func() {}
+	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" && !identitiesOnly {
+		if conn, err := net.Dial("unix", sock); err == nil {
+			agentClient = agent.NewClient(conn)
+			closeFn = func() { conn.Close() }
+		}
 	}
-	return methods, closeFn
+	if len(fileSigners) == 0 && agentClient == nil {
+		return nil, closeFn
+	}
+
+	cb := func() ([]ssh.Signer, error) {
+		signers := append([]ssh.Signer{}, fileSigners...)
+		if agentClient != nil {
+			// An unreachable or empty agent is not fatal while file keys remain.
+			if as, err := agentClient.Signers(); err == nil {
+				signers = append(signers, as...)
+			}
+		}
+		return signers, nil
+	}
+	return []ssh.AuthMethod{ssh.PublicKeysCallback(cb)}, closeFn
 }
 
 func unquote(s string) string {
