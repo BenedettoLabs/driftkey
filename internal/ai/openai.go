@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"syscall"
 )
 
 // openAI talks to any OpenAI-compatible /chat/completions endpoint.
@@ -54,6 +57,13 @@ func (p *openAI) Complete(ctx context.Context, req Request) (string, error) {
 	}
 	resp, err := c.Do(hr)
 	if err != nil {
+		if ctx.Err() == nil && isUnreachable(err) {
+			hint := ""
+			if strings.Contains(p.base, ":11434") {
+				hint = " Is Ollama running? Start it with: ollama serve"
+			}
+			return "", fmt.Errorf("could not reach the AI at %s.%s", p.base, hint)
+		}
 		return "", fmt.Errorf("openai: %w", err)
 	}
 	defer resp.Body.Close()
@@ -84,4 +94,11 @@ func (p *openAI) Complete(ctx context.Context, req Request) (string, error) {
 		return "", ErrRefused
 	}
 	return ch.Message.Content, nil
+}
+
+// isUnreachable reports a refused connection or an unknown host.
+func isUnreachable(err error) bool {
+	var op *net.OpError
+	var dns *net.DNSError
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.As(err, &dns) || (errors.As(err, &op) && op.Op == "dial")
 }

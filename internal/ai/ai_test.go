@@ -51,6 +51,14 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func TestUnreachable(t *testing.T) {
+	p, _ := New(config.AI{Provider: "openai", BaseURL: "http://127.0.0.1:1/v1"})
+	_, err := p.Complete(context.Background(), Request{User: "x"})
+	if err == nil || !strings.Contains(err.Error(), "could not reach the AI at http://127.0.0.1:1/v1") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestOpenAI(t *testing.T) {
 	var got struct {
 		Model    string        `json:"model"`

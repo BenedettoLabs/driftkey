@@ -986,7 +986,7 @@
           box.appendChild(el('button', { class: 'btn btn-primary', type: 'button', text: 'Explain with AI', onclick: ask }));
         } else {
           box.appendChild(el('p', { class: 'muted', text: aiInfo.error ? 'AI is set up but not working: ' + aiInfo.error :
-            'AI explanations are off. To turn them on, add an "ai:" section to ~/.config/driftkey/config.yaml (a local Ollama model, Claude or OpenAI; see the README), then restart the dashboard.' }));
+            'AI explanations are off. To turn them on, run driftkey init in a terminal (it sets up a free local Ollama model, Claude or OpenAI), then restart the dashboard.' }));
         }
         return;
       }
