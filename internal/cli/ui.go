@@ -48,7 +48,12 @@ func runUI(ctx context.Context, g *globalOpts, o *uiOpts) error {
 	if err != nil {
 		return err
 	}
-	srv, err := ui.New(ui.Options{Config: cfg, SSHConfigs: o.sshConfigs, Version: fmt.Sprintf("%s (%s)", version, commit)})
+	st, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	srv, err := ui.New(ui.Options{Config: cfg, Store: st, SSHConfigs: o.sshConfigs, Version: fmt.Sprintf("%s (%s)", version, commit)})
 	if err != nil {
 		return err
 	}

@@ -8,9 +8,11 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/collect"
 	"github.com/BenedettoLabs/driftkey/internal/config"
+	"github.com/BenedettoLabs/driftkey/internal/store"
 	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
@@ -21,6 +23,9 @@ type Options struct {
 	SSHConfigs []string
 	// OnNewHostKey is called when a host key is pinned on first contact.
 	OnNewHostKey func(host string, key ssh.PublicKey)
+	// Store, when set, keeps the scan and compares it with the host's
+	// baseline. Without it the scan only runs the checks.
+	Store *store.Store
 }
 
 // Counts summarizes how much was collected.
@@ -56,6 +61,16 @@ type Result struct {
 	Cron        []collect.CronEntry `json:"cron"`
 	Units       []collect.Unit      `json:"units"`
 	Keys        []collect.AuthKey   `json:"keys"`
+
+	// Set when a store is used. Mode is "deep" for a host's first scan and
+	// "normal" once it has a baseline. Findings carry baseline_status;
+	// Removed lists accepted items that are gone.
+	ScanID      int64           `json:"scan_id,omitempty"`
+	Mode        string          `json:"mode,omitempty"`
+	Baseline    BaselineCounts  `json:"baseline"`
+	ItemsAdded  int             `json:"items_added"`
+	Removed     []baseline.Item `json:"removed"`
+	FactsPruned bool            `json:"facts_pruned,omitempty"`
 }
 
 // NewResult builds a Result from collected facts, normalizing nil lists to
@@ -95,6 +110,7 @@ func NewResult(f collect.Facts, errs []error, findings []checks.Finding) *Result
 	if r.Keys == nil {
 		r.Keys = []collect.AuthKey{}
 	}
+	r.Removed = []baseline.Item{}
 	return r
 }
 
@@ -128,9 +144,7 @@ func Run(ctx context.Context, cfg *config.Config, dest string, o Options) (*Resu
 	defer t.Close()
 
 	facts, errs := collect.All(ctx, t)
-	out := NewResult(facts, errs, checks.RunAll(facts))
-	out.Target, out.User, out.Addr = res.Target, res.User, res.Addr
-	out.StartedAt, out.NewHostKey = res.StartedAt, res.NewHostKey
-	out.DurationMS = time.Since(res.StartedAt).Milliseconds()
-	return out, nil
+	return Process(ctx, o.Store, Meta{
+		Target: res.Target, User: res.User, Addr: res.Addr, NewHostKey: res.NewHostKey, StartedAt: res.StartedAt,
+	}, facts, errs)
 }

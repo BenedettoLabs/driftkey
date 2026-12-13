@@ -1,0 +1,275 @@
+// Package baseline turns collected facts into stable baseline items, one per
+// thing an attacker could add, and compares them with a host's known-good
+// set.
+//
+// Everything here is a pure function of its inputs. Facts come from the
+// target and are untrusted: keys and labels are built from them but never
+// executed, and long values are hashed so a hostile host cannot make keys
+// huge.
+package baseline
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/BenedettoLabs/driftkey/internal/checks"
+	"github.com/BenedettoLabs/driftkey/internal/collect"
+)
+
+// Item kinds.
+const (
+	KindListener   = "listener"
+	KindUser       = "user"
+	KindCron       = "cron"
+	KindUnit       = "unit"
+	KindSSHKey     = "sshkey"
+	KindProcessExe = "process_exe"
+	KindFinding    = "finding"
+)
+
+// Kinds lists every kind, in the order triage walks them.
+var Kinds = []string{KindListener, KindUser, KindCron, KindUnit, KindSSHKey, KindProcessExe, KindFinding}
+
+// ValidKind reports whether k is a known kind.
+func ValidKind(k string) bool {
+	for _, x := range Kinds {
+		if x == k {
+			return true
+		}
+	}
+	return false
+}
+
+// Item is one baseline item.
+type Item struct {
+	Kind  string            `json:"kind"`
+	Key   string            `json:"key"`
+	Label string            `json:"label"` // short, human readable
+	Data  map[string]string `json:"data"`
+}
+
+// ID identifies an item inside a host's baseline.
+func (i Item) ID() string { return i.Kind + "\x00" + i.Key }
+
+const (
+	maxKeyPart = 120 // longer values are hashed in keys
+	maxLabel   = 200
+)
+
+func short(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:8])
+}
+
+// part keeps a short value as is and replaces a long one with a hash.
+func part(s string) string {
+	if len(s) <= maxKeyPart {
+		return s
+	}
+	return s[:40] + "~" + short(s)
+}
+
+func label(s string) string {
+	r := []rune(s)
+	if len(r) > maxLabel {
+		return string(r[:maxLabel]) + "..."
+	}
+	return s
+}
+
+// Derive builds the baseline items for a scan: one per listening socket,
+// account, cron entry, unit, authorized key, running program and finding.
+// The result is sorted and has no duplicate keys.
+func Derive(f collect.Facts, findings []checks.Finding) []Item {
+	byID := map[string]Item{}
+	add := func(it Item) {
+		it.Label = label(it.Label)
+		if it.Key == "" {
+			return
+		}
+		if _, dup := byID[it.ID()]; !dup {
+			byID[it.ID()] = it
+		}
+	}
+
+	pids := make(map[int]collect.Process, len(f.Processes))
+	for _, p := range f.Processes {
+		pids[p.PID] = p
+	}
+
+	for _, s := range f.Sockets {
+		if s.State != "LISTEN" && s.State != "UNCONN" {
+			continue
+		}
+		names := map[string]string{} // process name -> exe
+		for _, sp := range s.Procs {
+			if _, ok := names[sp.Name]; !ok || names[sp.Name] == "" {
+				names[sp.Name] = pids[sp.PID].Exe
+			}
+		}
+		if len(names) == 0 {
+			names[""] = ""
+		}
+		for name, exe := range names {
+			port := strconv.Itoa(s.LocalPort)
+			l := fmt.Sprintf("%s:%s", s.LocalAddr, port)
+			if name != "" {
+				l += " (" + name + ")"
+			}
+			add(Item{
+				Kind:  KindListener,
+				Key:   fmt.Sprintf("%s:%s:%s:%s", s.Proto, part(s.LocalAddr), port, part(name)),
+				Label: s.Proto + " " + l,
+				Data:  map[string]string{"proto": s.Proto, "addr": s.LocalAddr, "port": port, "process": name, "exe": exe},
+			})
+		}
+	}
+
+	for _, u := range f.Users {
+		add(Item{
+			Kind:  KindUser,
+			Key:   fmt.Sprintf("%s:%d:%s", part(u.Name), u.UID, part(u.Shell)),
+			Label: fmt.Sprintf("%s (uid %d, shell %s)", u.Name, u.UID, u.Shell),
+			Data:  map[string]string{"name": u.Name, "uid": strconv.Itoa(u.UID), "shell": u.Shell, "home": u.Home},
+		})
+	}
+
+	for _, c := range f.Cron {
+		add(Item{
+			Kind:  KindCron,
+			Key:   fmt.Sprintf("%s:%s:%s:%s", part(c.Source), part(c.User), part(c.Schedule), part(c.Command)),
+			Label: fmt.Sprintf("%s %s (%s, in %s)", c.Schedule, c.Command, c.User, c.Source),
+			Data:  map[string]string{"source": c.Source, "user": c.User, "schedule": c.Schedule, "command": c.Command},
+		})
+	}
+
+	for _, u := range f.Units {
+		l := u.Name
+		if u.ExecStart != "" {
+			l += " runs " + u.ExecStart
+		}
+		add(Item{
+			// The program is data, not key, so a unit whose ExecStart was
+			// edited shows up as changed rather than as an unrelated new unit.
+			Kind:  KindUnit,
+			Key:   part(u.Name) + ":" + part(u.Path),
+			Label: l + " (" + u.Path + ")",
+			Data:  map[string]string{"name": u.Name, "path": u.Path, "exec_start": u.ExecStart, "exec_hash": short(u.ExecStart)},
+		})
+	}
+
+	for _, k := range f.Keys {
+		add(Item{
+			Kind:  KindSSHKey,
+			Key:   fmt.Sprintf("%s:%s:%s", part(k.User), part(k.File), k.Fingerprint),
+			Label: fmt.Sprintf("%s key %s for %s (%s)", k.Type, k.Fingerprint, k.User, k.File),
+			Data:  map[string]string{"user": k.User, "file": k.File, "type": k.Type, "fingerprint": k.Fingerprint, "comment": k.Comment},
+		})
+	}
+
+	// Programs whose file was deleted are findings, never baseline.
+	for _, p := range f.Processes {
+		if p.Exe == "" || strings.HasSuffix(p.Exe, " (deleted)") {
+			continue
+		}
+		add(Item{
+			Kind:  KindProcessExe,
+			Key:   part(p.Exe),
+			Label: p.Exe,
+			Data:  map[string]string{"exe": p.Exe},
+		})
+	}
+
+	for _, fd := range findings {
+		if fd.Key == "" {
+			continue
+		}
+		add(Item{
+			Kind:  KindFinding,
+			Key:   part(fd.Key),
+			Label: fd.Title,
+			Data:  map[string]string{"check_id": fd.CheckID, "severity": string(fd.Severity)},
+		})
+	}
+
+	out := make([]Item, 0, len(byID))
+	for _, it := range byID {
+		out = append(out, it)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if a, b := kindOrder(out[i].Kind), kindOrder(out[j].Kind); a != b {
+			return a < b
+		}
+		return out[i].Key < out[j].Key
+	})
+	return out
+}
+
+func kindOrder(k string) int {
+	for i, x := range Kinds {
+		if x == k {
+			return i
+		}
+	}
+	return len(Kinds)
+}
+
+// FindingItemKey is the baseline key of a finding's item.
+func FindingItemKey(fd checks.Finding) string { return part(fd.Key) }
+
+// Change is an item whose key is known but whose data differs.
+type Change struct {
+	Old Item `json:"old"`
+	New Item `json:"new"`
+}
+
+// Delta is the difference between a baseline and the current items.
+type Delta struct {
+	Added   []Item   `json:"added"`
+	Removed []Item   `json:"removed"`
+	Changed []Change `json:"changed"`
+}
+
+// Diff compares a baseline (by Item.ID) with the current items. Added items
+// are not in the baseline, Removed are in the baseline but gone, Changed
+// share a key but differ in data. Results are sorted by ID.
+func Diff(base map[string]Item, current []Item) Delta {
+	d := Delta{Added: []Item{}, Removed: []Item{}, Changed: []Change{}}
+	seen := make(map[string]bool, len(current))
+	for _, c := range current {
+		id := c.ID()
+		seen[id] = true
+		b, ok := base[id]
+		switch {
+		case !ok:
+			d.Added = append(d.Added, c)
+		case !sameData(b.Data, c.Data):
+			d.Changed = append(d.Changed, Change{Old: b, New: c})
+		}
+	}
+	for id, b := range base {
+		if !seen[id] {
+			d.Removed = append(d.Removed, b)
+		}
+	}
+	sort.Slice(d.Added, func(i, j int) bool { return d.Added[i].ID() < d.Added[j].ID() })
+	sort.Slice(d.Removed, func(i, j int) bool { return d.Removed[i].ID() < d.Removed[j].ID() })
+	sort.Slice(d.Changed, func(i, j int) bool { return d.Changed[i].New.ID() < d.Changed[j].New.ID() })
+	return d
+}
+
+func sameData(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if w, ok := b[k]; !ok || w != v {
+			return false
+		}
+	}
+	return true
+}

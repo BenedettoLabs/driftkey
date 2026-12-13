@@ -122,7 +122,10 @@ func startSSH(t *testing.T, client ssh.PublicKey) string {
 	return ln.Addr().String()
 }
 
-func TestRunEndToEnd(t *testing.T) {
+// e2eEnv starts a local SSH server that runs commands on this machine and
+// returns a config and ssh config file that reach it as "lab".
+func e2eEnv(t *testing.T) (*config.Config, string) {
+	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("collectors target Linux; the test server runs them locally")
 	}
@@ -148,7 +151,11 @@ func TestRunEndToEnd(t *testing.T) {
 	cfg.SSH.ConfigFiles = nil
 	cfg.SSH.KnownHosts = filepath.Join(dir, "known_hosts")
 	cfg.Scan.Sudo = "never"
+	return cfg, sshCfg
+}
 
+func TestRunEndToEnd(t *testing.T) {
+	cfg, sshCfg := e2eEnv(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	res, err := Run(ctx, cfg, "lab", Options{SSHConfigs: []string{sshCfg}})
@@ -167,5 +174,35 @@ func TestRunEndToEnd(t *testing.T) {
 	data, _ := json.Marshal(res)
 	if !strings.Contains(string(data), `"findings":[`) || !strings.Contains(string(data), `"counts":{`) {
 		t.Errorf("json lacks findings/counts: %.300s", data)
+	}
+}
+
+func TestRunWithStoreDeepThenNormal(t *testing.T) {
+	cfg, sshCfg := e2eEnv(t)
+	st := openStore(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	opts := Options{SSHConfigs: []string{sshCfg}, Store: st}
+
+	first, err := Run(ctx, cfg, "lab", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Mode != ModeDeep || first.ScanID == 0 || first.ItemsAdded == 0 || first.Baseline.Pending == 0 {
+		t.Fatalf("first = mode %s id %d added %d baseline %+v", first.Mode, first.ScanID, first.ItemsAdded, first.Baseline)
+	}
+	if n, err := AcceptLatest(ctx, st, "lab"); err != nil || n == 0 {
+		t.Fatalf("accept = %d, %v", n, err)
+	}
+	second, err := Run(ctx, cfg, "lab", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Mode != ModeNormal || second.ScanID <= first.ScanID {
+		t.Errorf("second = mode %s id %d", second.Mode, second.ScanID)
+	}
+	loaded, _, err := Load(ctx, st, second.ScanID)
+	if err != nil || loaded.Target != "lab" || len(loaded.Processes) != len(second.Processes) {
+		t.Errorf("load = %v, %v", loaded, err)
 	}
 }

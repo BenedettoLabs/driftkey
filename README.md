@@ -4,7 +4,7 @@ Agentless, on-demand host triage. Driftkey connects to a machine over SSH, runs
 read-only checks for attacker behavior, compares the machine to its known-good
 baseline, and explains what changed in plain English.
 
-> **Status:** early development (milestone 2 of 6). Not ready for production use.
+> **Status:** early development (milestone 3 of 6). Not ready for production use.
 
 ## How it works
 
@@ -22,7 +22,8 @@ make build
 ./bin/driftkey scan myserver --format json   # machine-readable
 ```
 
-`scan` prints what it collected (processes, sockets, users, cron, systemd units,
+`scan` keeps its results in a local database (see [Baselines](#baselines-and-triage));
+add `--no-store` to skip it. It prints what it collected (processes, sockets, users, cron, systemd units,
 SSH keys) and any findings, grouped by severity. It exits 0 even when it finds
 something; a non-zero exit means the scan itself failed.
 
@@ -35,6 +36,50 @@ something; a non-zero exit means the scan itself failed.
 | P3 | T1505.003 | high | shell or download tool started by nginx, apache, php-fpm, a database, java or node |
 | P4 | T1036.004 | high | process disguised as a kernel thread (`[kworker/...]` with a real program behind it) |
 | P5 | T1059.004 | critical | shell, nc, socat, python or perl with stdin/stdout on a network socket |
+| N1 | T1571 | medium (high if the program runs from /tmp, /dev/shm, /var/tmp or was deleted) | new listening port compared with the baseline |
+| S1 | T1053.003 | high | new cron entry |
+| S2 | T1543.002 | high under /etc/systemd/system or a user directory, else medium | new or changed systemd unit |
+| S3 | T1098.004 | high | new SSH authorized key |
+| A1 | T1136.001 | high (critical for uid 0) | new local account |
+| X1 | T1036 | low | program running that was never seen on this host |
+
+P1-P5 look at one scan. N1, S1-S3, A1 and X1 compare the scan with the host's baseline, so
+they only appear once a baseline exists.
+
+### Baselines and triage
+
+Driftkey remembers each host (by the name you scan it with) in a SQLite database,
+`~/.local/share/driftkey/driftkey.db` (`store.path` in the config, or `--store` /
+`DRIFTKEY_STORE`; the directory is private to you). It holds scans, collected facts, findings
+and the baseline. Facts older than `store.retention` (default 90d) are deleted; scan
+summaries and findings are kept.
+
+1. **Deep first scan.** The first scan of a host has no baseline, so everything it sees
+   (listening ports, accounts, cron jobs, systemd units, SSH keys, running programs and its
+   findings) is stored as `pending`. High and critical findings start as `suspicious`.
+   Nothing is accepted automatically.
+2. **Triage.** `driftkey triage <host>` asks, in plain English, whether each pending item is
+   expected: yes, no (suspicious), skip, or accept all remaining of that kind. Decisions are
+   saved as you go. `--list` prints what is pending; `--accept-all` accepts everything
+   except high and critical findings, which you must answer one by one.
+3. **Normal scans.** Once a host has accepted items, later scans are compared with the
+   baseline. New items become `pending` and raise N1, S1-S3, A1 or X1. Items you marked
+   suspicious keep being reported. Findings you accepted are shown apart as
+   "Known/accepted" and are not counted. Accepted items that disappeared are listed as
+   removed (informational) and leave the baseline.
+
+```sh
+driftkey scan myserver              # deep first scan
+driftkey triage myserver            # answer the questions
+driftkey scan myserver              # now compared with the baseline
+driftkey baseline accept myserver   # after a change you made on purpose
+driftkey baseline show myserver     # items per kind and status
+driftkey hosts                      # last scan, active findings, items to review
+```
+
+`--format json` keeps its keys (`host`, `collected_at`, `counts`, `errors`, `findings`) and
+adds `mode`, `scan_id`, `baseline`, `items_added`, `removed` and `known_findings`.
+`findings` holds the active ones.
 
 ### Web interface
 
@@ -47,6 +92,11 @@ at the top of each result, and lets you search, sort and browse each host's
 processes as a table or a tree (processes named in a finding are highlighted). It
 listens on 127.0.0.1 only, and the link it prints carries a one-time token:
 other websites and other users on the network can't reach it.
+
+The UI uses the same database, so its scan history survives restarts. Its local API also
+serves `GET /api/hosts` (SSH config hosts under `hosts`, scanned hosts under `known`),
+`GET /api/hosts/{target}/baseline?status=pending` and
+`POST /api/hosts/{target}/baseline/decisions`; triage screens will use them.
 
 Driftkey pins each host's SSH key on first contact in
 `~/.local/share/driftkey/known_hosts` and refuses to connect if it changes.
@@ -64,9 +114,9 @@ lab/lab.sh ui          # open the web UI with lab-web and lab-db listed
 lab/lab.sh destroy     # remove the lab VMs
 ```
 
-`lab/lab.sh test` first scans the clean VM and warns about any findings (false
-positives), then runs every scenario in `lab/scenarios/` and prints PASS or FAIL
-for each. To try one by hand: `lab/lab.sh attack webshell`, `lab/lab.sh scan web`,
+`lab/lab.sh test` uses a temporary database. It scans the clean VM (a deep first scan) and
+warns about any P findings (false positives), accepts that scan as the baseline, then runs
+every scenario in `lab/scenarios/` and prints PASS or FAIL for each. To try one by hand: `lab/lab.sh attack webshell`, `lab/lab.sh scan web`,
 `lab/lab.sh cleanup webshell`. `lab/lab.sh scenarios` lists them.
 
 ## License

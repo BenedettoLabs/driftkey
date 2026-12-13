@@ -1,0 +1,348 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/BenedettoLabs/driftkey/internal/baseline"
+	"github.com/BenedettoLabs/driftkey/internal/scan"
+	"github.com/BenedettoLabs/driftkey/internal/store"
+)
+
+type triageOpts struct {
+	acceptAll bool
+	list      bool
+}
+
+func newTriageCmd(g *globalOpts) *cobra.Command {
+	o := &triageOpts{}
+	cmd := &cobra.Command{
+		Use:   "triage <host>",
+		Short: "Review what a first scan found and say what is expected",
+		Long: "Walk through the items that wait for review on <host> (as typed for `driftkey scan`),\n" +
+			"one question at a time. Accepted items become the host's baseline; items you mark\n" +
+			"suspicious keep being reported. Decisions are saved as you go, so you can quit and continue.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := g.load()
+			if err != nil {
+				return err
+			}
+			st, err := openStore(cmd.Context(), cfg)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			return runTriage(cmd.Context(), st, args[0], cmd.InOrStdin(), cmd.OutOrStdout(), *o)
+		},
+	}
+	cmd.Flags().BoolVar(&o.acceptAll, "accept-all", false, "accept every pending item except findings of severity high or critical")
+	cmd.Flags().BoolVar(&o.list, "list", false, "print the pending items and exit")
+	return cmd
+}
+
+var kindTitles = map[string]string{
+	baseline.KindListener:   "Listening ports",
+	baseline.KindUser:       "Accounts",
+	baseline.KindCron:       "Scheduled jobs",
+	baseline.KindUnit:       "Systemd units",
+	baseline.KindSSHKey:     "SSH keys",
+	baseline.KindProcessExe: "Programs",
+	baseline.KindFinding:    "Detections",
+}
+
+// toItem converts a stored item for question wording.
+func toItem(it store.Item) baseline.Item {
+	b := baseline.Item{Kind: it.Kind, Key: it.Key, Label: it.Label}
+	_ = json.Unmarshal(it.Data, &b.Data)
+	return b
+}
+
+// protected reports whether an item must be reviewed one by one: a high or
+// critical detection is never accepted in bulk.
+func protected(it baseline.Item) bool {
+	if it.Kind != baseline.KindFinding {
+		return false
+	}
+	s := it.Data["severity"]
+	return s == "high" || s == "critical"
+}
+
+// runTriage is the triage command with its input and output injected.
+func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader, out io.Writer, o triageOpts) error {
+	host, err := st.HostByTarget(ctx, target)
+	if err != nil {
+		return fmt.Errorf("no scans of %q yet: run `driftkey scan %s` first", target, target)
+	}
+	items, err := st.ReviewItems(ctx, host.ID)
+	if err != nil {
+		return err
+	}
+	// Walk by kind, oldest first within a kind.
+	order := map[string]int{}
+	for i, k := range baseline.Kinds {
+		order[k] = i
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if a, b := order[items[i].Kind], order[items[j].Kind]; a != b {
+			return a < b
+		}
+		return items[i].FirstSeenScan < items[j].FirstSeenScan
+	})
+	if len(items) == 0 {
+		fmt.Fprintf(out, "Nothing to review on %s.\n", target)
+		return nil
+	}
+
+	if o.list {
+		var last string
+		for _, it := range items {
+			if it.Kind != last {
+				fmt.Fprintf(out, "\n== %s ==\n", kindTitles[it.Kind])
+				last = it.Kind
+			}
+			note := ""
+			if it.Status == store.StatusSuspicious {
+				note = "  [flagged suspicious by the scan]"
+			}
+			fmt.Fprintf(out, "  %s%s\n", it.Label, note)
+		}
+		fmt.Fprintf(out, "\n%d item(s) wait for review on %s.\n", len(items), target)
+		return nil
+	}
+
+	if o.acceptAll {
+		var ds []store.Decision
+		skipped := 0
+		for _, it := range items {
+			if protected(toItem(it)) {
+				skipped++
+				continue
+			}
+			ds = append(ds, store.Decision{Kind: it.Kind, Key: it.Key, Status: store.StatusAccepted})
+		}
+		if err := st.Decide(ctx, host.ID, ds); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Accepted %d item(s) on %s.", len(ds), target)
+		if skipped > 0 {
+			fmt.Fprintf(out, " %d high or critical detection(s) were left for you to review one by one.", skipped)
+		}
+		fmt.Fprintln(out)
+		return nil
+	}
+
+	sc := bufio.NewScanner(in)
+	sc.Buffer(make([]byte, 0, 4096), 64*1024)
+	counts := map[string]int{}
+	for _, it := range items {
+		counts[it.Kind]++
+	}
+	done := map[string]bool{} // "kind\x00key" already decided in this run
+	var accepted, suspicious, skipped int
+	acceptKind := ""
+	var last string
+	for _, it := range items {
+		id := it.Kind + "\x00" + it.Key
+		if done[id] {
+			continue
+		}
+		bi := toItem(it)
+		if it.Kind != last {
+			fmt.Fprintf(out, "\n== %s (%d to review) ==\n", kindTitles[it.Kind], counts[it.Kind])
+			last = it.Kind
+		}
+		decide := func(status string) error {
+			done[id] = true
+			if status == store.StatusAccepted {
+				accepted++
+			} else {
+				suspicious++
+			}
+			return st.Decide(ctx, host.ID, []store.Decision{{Kind: it.Kind, Key: it.Key, Status: status}})
+		}
+		if acceptKind == it.Kind && !protected(bi) {
+			if err := decide(store.StatusAccepted); err != nil {
+				return err
+			}
+			continue
+		}
+	prompt:
+		for {
+			fmt.Fprintf(out, "\n%s\n", baseline.Question(bi))
+			if it.Status == store.StatusSuspicious {
+				fmt.Fprintln(out, "(Driftkey flagged this as suspicious on its own.)")
+			}
+			fmt.Fprint(out, "[y]es / [n]o, suspicious / [s]kip / [a]ccept all remaining of this kind / [q]uit: ")
+			if !sc.Scan() {
+				fmt.Fprintln(out)
+				return finishTriage(out, target, accepted, suspicious, skipped, len(items))
+			}
+			switch strings.ToLower(strings.TrimSpace(sc.Text())) {
+			case "y", "yes":
+				if err := decide(store.StatusAccepted); err != nil {
+					return err
+				}
+			case "n", "no":
+				if err := decide(store.StatusSuspicious); err != nil {
+					return err
+				}
+			case "s", "skip":
+				skipped++
+				done[id] = true
+			case "a", "all":
+				if protected(bi) {
+					fmt.Fprintln(out, "High and critical detections must be answered one by one.")
+					continue prompt
+				}
+				acceptKind = it.Kind
+				if err := decide(store.StatusAccepted); err != nil {
+					return err
+				}
+			case "q", "quit":
+				return finishTriage(out, target, accepted, suspicious, skipped, len(items))
+			default:
+				fmt.Fprintln(out, "Please answer y, n, s, a or q.")
+				continue prompt
+			}
+			break
+		}
+	}
+	return finishTriage(out, target, accepted, suspicious, skipped, len(items))
+}
+
+func finishTriage(out io.Writer, target string, accepted, suspicious, skipped, total int) error {
+	left := total - accepted - suspicious
+	fmt.Fprintf(out, "\nDone: %d accepted, %d marked suspicious, %d skipped; %d item(s) still to review on %s.\n",
+		accepted, suspicious, skipped, left, target)
+	return nil
+}
+
+func newBaselineCmd(g *globalOpts) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "baseline",
+		Short: "Show or update a host's baseline",
+	}
+	cmd.AddCommand(&cobra.Command{
+		Use:   "accept <host>",
+		Short: "Accept everything from the latest scan as the new normal",
+		Long: "Mark every item from the host's latest scan, and every pending item, as accepted.\n" +
+			"Use it after a change you made on purpose, such as installing software.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := g.load()
+			if err != nil {
+				return err
+			}
+			st, err := openStore(cmd.Context(), cfg)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			n, err := scan.AcceptLatest(cmd.Context(), st, args[0])
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Accepted %d item(s) on %s.\n", n, args[0])
+			return nil
+		},
+	}, &cobra.Command{
+		Use:   "show <host>",
+		Short: "List a host's baseline items and their status",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := g.load()
+			if err != nil {
+				return err
+			}
+			st, err := openStore(cmd.Context(), cfg)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			return showBaseline(cmd.Context(), st, args[0], cmd.OutOrStdout())
+		},
+	})
+	return cmd
+}
+
+func showBaseline(ctx context.Context, st *store.Store, target string, out io.Writer) error {
+	host, err := st.HostByTarget(ctx, target)
+	if err != nil {
+		return fmt.Errorf("no scans of %q yet: run `driftkey scan %s` first", target, target)
+	}
+	items, err := st.Baseline(ctx, host.ID, "", "")
+	if err != nil {
+		return err
+	}
+	kc, err := st.KindCounts(ctx, host.ID)
+	if err != nil {
+		return err
+	}
+	tot, err := st.BaselineCounts(ctx, host.ID)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Baseline for %s: %d accepted, %d pending, %d suspicious\n\n", target, tot.Accepted, tot.Pending, tot.Suspicious)
+	fmt.Fprintf(out, "%-14s %9s %9s %11s\n", "KIND", "ACCEPTED", "PENDING", "SUSPICIOUS")
+	for _, k := range baseline.Kinds {
+		c := kc[k]
+		fmt.Fprintf(out, "%-14s %9d %9d %11d\n", k, c[store.StatusAccepted], c[store.StatusPending], c[store.StatusSuspicious])
+	}
+	var last string
+	for _, it := range items {
+		if it.Kind != last {
+			fmt.Fprintf(out, "\n== %s ==\n", kindTitles[it.Kind])
+			last = it.Kind
+		}
+		fmt.Fprintf(out, "  %-10s %s\n", it.Status, it.Label)
+	}
+	return nil
+}
+
+func newHostsCmd(g *globalOpts) *cobra.Command {
+	return &cobra.Command{
+		Use:   "hosts",
+		Short: "List hosts Driftkey has scanned",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := g.load()
+			if err != nil {
+				return err
+			}
+			st, err := openStore(cmd.Context(), cfg)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			return listHosts(cmd.Context(), st, cmd.OutOrStdout())
+		},
+	}
+}
+
+func listHosts(ctx context.Context, st *store.Store, out io.Writer) error {
+	hosts, err := st.Hosts(ctx)
+	if err != nil {
+		return err
+	}
+	if len(hosts) == 0 {
+		fmt.Fprintln(out, "No hosts yet. Scan one with: driftkey scan <host>")
+		return nil
+	}
+	fmt.Fprintf(out, "%-24s %-20s %-20s %8s %8s\n", "HOST", "HOSTNAME", "LAST SCAN", "FINDINGS", "TO REVIEW")
+	for _, h := range hosts {
+		last := "never"
+		if !h.LastScanAt.IsZero() {
+			last = h.LastScanAt.Local().Format("2006-01-02 15:04")
+		}
+		fmt.Fprintf(out, "%-24s %-20s %-20s %8d %8d\n", h.Target, h.Hostname, last, h.ActiveFindings, h.NeedsReview)
+	}
+	return nil
+}

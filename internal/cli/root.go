@@ -21,6 +21,7 @@ var (
 
 type globalOpts struct {
 	configPath string
+	storePath  string
 }
 
 // Execute runs the CLI and returns the process exit code.
@@ -49,11 +50,29 @@ func newRootCmd() *cobra.Command {
 	root.SetVersionTemplate("driftkey {{.Version}}\n")
 	root.PersistentFlags().StringVar(&opts.configPath, "config", "", "config file (default ~/.config/driftkey/config.yaml)")
 
-	root.AddCommand(newScanCmd(opts), newUICmd(opts), newVersionCmd())
+	root.PersistentFlags().StringVar(&opts.storePath, "store", "", "database file (default from config store.path; env DRIFTKEY_STORE)")
+
+	root.AddCommand(newScanCmd(opts), newUICmd(opts), newTriageCmd(opts), newBaselineCmd(opts), newHostsCmd(opts), newVersionCmd())
 	return root
 }
 
+// load reads the config and applies the --store flag and DRIFTKEY_STORE
+// override to store.path.
 func (o *globalOpts) load() (*config.Config, error) {
+	cfg, err := o.loadFile()
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case o.storePath != "":
+		cfg.Store.Path = o.storePath
+	case os.Getenv("DRIFTKEY_STORE") != "":
+		cfg.Store.Path = os.Getenv("DRIFTKEY_STORE")
+	}
+	return cfg, nil
+}
+
+func (o *globalOpts) loadFile() (*config.Config, error) {
 	path := o.configPath
 	if path == "" {
 		p, err := config.DefaultPath()

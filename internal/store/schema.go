@@ -1,0 +1,65 @@
+package store
+
+// migrations are applied in order; the index+1 is the schema version. Never
+// edit a shipped step: add a new one.
+var migrations = []string{
+	// 1: initial schema
+	`CREATE TABLE hosts (
+		id           INTEGER PRIMARY KEY,
+		target       TEXT NOT NULL UNIQUE,
+		hostname     TEXT NOT NULL DEFAULT '',
+		addr         TEXT NOT NULL DEFAULT '',
+		user         TEXT NOT NULL DEFAULT '',
+		kernel       TEXT NOT NULL DEFAULT '',
+		release      TEXT NOT NULL DEFAULT '',
+		first_seen   INTEGER NOT NULL,
+		last_scan_at INTEGER
+	);
+	CREATE TABLE scans (
+		id           INTEGER PRIMARY KEY,
+		host_id      INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+		started_at   INTEGER NOT NULL,
+		duration_ms  INTEGER NOT NULL DEFAULT 0,
+		mode         TEXT NOT NULL DEFAULT '' CHECK (mode IN ('deep','normal','')),
+		status       TEXT NOT NULL CHECK (status IN ('ok','error')),
+		error        TEXT NOT NULL DEFAULT '',
+		counts_json  TEXT NOT NULL DEFAULT '{}',
+		errors_json  TEXT NOT NULL DEFAULT '[]',
+		summary_json TEXT NOT NULL DEFAULT '{}'
+	);
+	CREATE INDEX scans_host ON scans(host_id, started_at);
+	CREATE INDEX scans_started ON scans(started_at);
+	CREATE TABLE facts (
+		scan_id    INTEGER PRIMARY KEY REFERENCES scans(id) ON DELETE CASCADE,
+		data_json  BLOB NOT NULL,
+		compressed INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE TABLE findings (
+		id              INTEGER PRIMARY KEY,
+		scan_id         INTEGER NOT NULL REFERENCES scans(id) ON DELETE CASCADE,
+		check_id        TEXT NOT NULL,
+		technique       TEXT NOT NULL DEFAULT '',
+		severity        TEXT NOT NULL,
+		title           TEXT NOT NULL DEFAULT '',
+		detail          TEXT NOT NULL DEFAULT '',
+		evidence_json   TEXT NOT NULL DEFAULT '{}',
+		key             TEXT NOT NULL DEFAULT '',
+		baseline_status TEXT NOT NULL DEFAULT 'new' CHECK (baseline_status IN ('new','baselined','suspicious')),
+		item_kind       TEXT NOT NULL DEFAULT '',
+		item_key        TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX findings_scan ON findings(scan_id);
+	CREATE TABLE baseline_items (
+		host_id         INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+		kind            TEXT NOT NULL,
+		key             TEXT NOT NULL,
+		label           TEXT NOT NULL DEFAULT '',
+		data_json       TEXT NOT NULL DEFAULT '{}',
+		status          TEXT NOT NULL CHECK (status IN ('pending','accepted','suspicious')),
+		first_seen_scan INTEGER NOT NULL DEFAULT 0,
+		decided_at      INTEGER,
+		note            TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (host_id, kind, key)
+	);
+	CREATE INDEX baseline_status ON baseline_items(host_id, status);`,
+}

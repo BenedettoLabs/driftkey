@@ -1,0 +1,361 @@
+package scan
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/BenedettoLabs/driftkey/internal/baseline"
+	"github.com/BenedettoLabs/driftkey/internal/checks"
+	"github.com/BenedettoLabs/driftkey/internal/collect"
+	"github.com/BenedettoLabs/driftkey/internal/store"
+)
+
+// Scan modes.
+const (
+	ModeDeep   = store.ModeDeep
+	ModeNormal = store.ModeNormal
+)
+
+// BaselineCounts is the number of baseline items per status.
+type BaselineCounts = store.Counts
+
+// Meta identifies the scan target; Process copies it into the Result.
+type Meta struct {
+	Target     string
+	User       string
+	Addr       string
+	NewHostKey string
+	StartedAt  time.Time
+}
+
+// summary is what a scan keeps beside its row, for showing it again later.
+type summary struct {
+	ItemsAdded int             `json:"items_added"`
+	Removed    []baseline.Item `json:"removed"`
+	NewHostKey string          `json:"new_host_key,omitempty"`
+	User       string          `json:"user,omitempty"`
+	Addr       string          `json:"addr,omitempty"`
+}
+
+// Process turns collected facts into a Result. Without a store it only runs
+// the checks. With one it compares the facts with the host's baseline,
+// raises drift findings, updates the baseline and saves the scan, all in
+// one transaction. Run calls it after collecting; tests call it with
+// hand-built facts.
+func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, errs []error) (*Result, error) {
+	pf := checks.RunAll(facts)
+	if st == nil {
+		out := NewResult(facts, errs, pf)
+		m.apply(out)
+		out.DurationMS = time.Since(m.StartedAt).Milliseconds()
+		return out, nil
+	}
+
+	current := baseline.Derive(facts, pf)
+	out := NewResult(facts, errs, nil)
+	m.apply(out)
+	out.DurationMS = time.Since(m.StartedAt).Milliseconds()
+
+	countsJSON, _ := json.Marshal(out.Counts)
+	factsJSON, err := json.Marshal(facts)
+	if err != nil {
+		return nil, err
+	}
+	// Saving must survive a scan that used up its deadline.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	var all []checks.Finding
+	var sf []store.Finding
+	var removed []baseline.Item
+	var added int
+	var mode string
+
+	saved, err := st.ApplyScan(ctx, store.ScanInput{
+		Target: m.Target, Hostname: facts.Host.Hostname, Addr: m.Addr, User: m.User,
+		Kernel: facts.Host.Kernel, Release: facts.Host.Release,
+		StartedAt: m.StartedAt, DurationMS: out.DurationMS,
+		Counts: countsJSON, Errors: out.Errors, Facts: factsJSON,
+	}, func(base []store.Item) (store.Plan, error) {
+		p := planScan(base, current, pf)
+		all, sf, removed, added, mode = p.findings, p.stored, p.removed, p.added, p.mode
+		sum, _ := json.Marshal(summary{ItemsAdded: added, Removed: removed, NewHostKey: m.NewHostKey, User: m.User, Addr: m.Addr})
+		return store.Plan{Mode: p.mode, Findings: sf, Items: p.ops, Summary: sum}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	out.Findings = all
+	out.ScanID = saved.ScanID
+	out.Mode = mode
+	out.Baseline = saved.Baseline
+	out.ItemsAdded = added
+	out.Removed = removed
+	if out.Findings == nil {
+		out.Findings = []checks.Finding{}
+	}
+	if out.Removed == nil {
+		out.Removed = []baseline.Item{}
+	}
+	return out, nil
+}
+
+func (m Meta) apply(r *Result) {
+	r.Target, r.User, r.Addr = m.Target, m.User, m.Addr
+	r.StartedAt, r.NewHostKey = m.StartedAt, m.NewHostKey
+}
+
+type planned struct {
+	mode     string
+	findings []checks.Finding
+	stored   []store.Finding
+	ops      []store.ItemOp
+	removed  []baseline.Item
+	added    int
+}
+
+// kinds whose disappearance is not worth reporting.
+var quietKinds = map[string]bool{baseline.KindFinding: true, baseline.KindProcessExe: true}
+
+func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding) planned {
+	p := planned{mode: ModeNormal}
+	status := map[string]string{}
+	baseMap := map[string]baseline.Item{}
+	accepted := 0
+	for _, b := range base {
+		it := baseline.Item{Kind: b.Kind, Key: b.Key, Label: b.Label}
+		_ = json.Unmarshal(b.Data, &it.Data)
+		baseMap[it.ID()] = it
+		status[it.ID()] = b.Status
+		if b.Status == store.StatusAccepted {
+			accepted++
+		}
+	}
+	deep := accepted == 0
+	if deep {
+		p.mode = ModeDeep
+	}
+
+	// Severity of each finding item, for the "high findings start suspicious" rule.
+	sev := map[string]checks.Severity{}
+	for _, f := range pf {
+		id := baseline.Item{Kind: baseline.KindFinding, Key: baseline.FindingItemKey(f)}.ID()
+		if f.Severity.Rank() > sev[id].Rank() {
+			sev[id] = f.Severity
+		}
+	}
+	initial := func(it baseline.Item) string {
+		if s := sev[it.ID()]; it.Kind == baseline.KindFinding && s.Rank() >= checks.High.Rank() {
+			return store.StatusSuspicious
+		}
+		return store.StatusPending
+	}
+
+	delta := baseline.Diff(baseMap, current)
+	var drift []checks.Finding
+	var driftItems []baseline.Item
+	addDrift := func(it baseline.Item, old *baseline.Item, st string) {
+		f, ok := baseline.DriftFinding(it, old)
+		if !ok {
+			return
+		}
+		f.BaselineStatus = findingStatus(st)
+		drift = append(drift, f)
+		driftItems = append(driftItems, it)
+	}
+
+	for _, it := range delta.Added {
+		st := initial(it)
+		status[it.ID()] = st
+		p.ops = append(p.ops, store.ItemOp{Op: store.OpInsert, Kind: it.Kind, Key: it.Key, Label: it.Label, Data: mustJSON(it.Data), Status: st})
+		p.added++
+		if !deep {
+			addDrift(it, nil, st)
+		}
+	}
+	for _, ch := range delta.Changed {
+		id := ch.New.ID()
+		op := store.OpUpdate
+		if ch.New.Kind == baseline.KindUnit && !deep {
+			if status[id] != store.StatusSuspicious {
+				op = store.OpRepend
+				status[id] = store.StatusPending
+			}
+			old := ch.Old
+			addDrift(ch.New, &old, status[id])
+		}
+		p.ops = append(p.ops, store.ItemOp{Op: op, Kind: ch.New.Kind, Key: ch.New.Key, Label: ch.New.Label, Data: mustJSON(ch.New.Data)})
+	}
+	if !deep {
+		// Suspicious items that are still there keep being reported.
+		changed := map[string]bool{}
+		for _, ch := range delta.Changed {
+			changed[ch.New.ID()] = true
+		}
+		for _, it := range current {
+			id := it.ID()
+			if status[id] == store.StatusSuspicious && it.Kind != baseline.KindFinding && !changed[id] && baseMap[id].Key != "" {
+				addDrift(it, nil, store.StatusSuspicious)
+			}
+		}
+		for _, it := range delta.Removed {
+			if status[it.ID()] == store.StatusAccepted && !quietKinds[it.Kind] {
+				p.removed = append(p.removed, it)
+				p.ops = append(p.ops, store.ItemOp{Op: store.OpDelete, Kind: it.Kind, Key: it.Key})
+			}
+		}
+	}
+
+	type pair struct {
+		f         checks.Finding
+		kind, key string
+	}
+	var pairs []pair
+	for _, f := range pf {
+		pr := pair{f: f}
+		pr.f.BaselineStatus = store.FindingNew
+		if f.Key != "" {
+			pr.kind, pr.key = baseline.KindFinding, baseline.FindingItemKey(f)
+			pr.f.BaselineStatus = findingStatus(status[baseline.Item{Kind: pr.kind, Key: pr.key}.ID()])
+		}
+		pairs = append(pairs, pr)
+	}
+	for i, f := range drift {
+		pairs = append(pairs, pair{f, driftItems[i].Kind, driftItems[i].Key})
+	}
+	sort.SliceStable(pairs, func(i, j int) bool {
+		a, b := pairs[i].f, pairs[j].f
+		if ra, rb := a.Severity.Rank(), b.Severity.Rank(); ra != rb {
+			return ra > rb
+		}
+		if a.CheckID != b.CheckID {
+			return a.CheckID < b.CheckID
+		}
+		return a.Key < b.Key
+	})
+	for _, pr := range pairs {
+		f := pr.f
+		p.findings = append(p.findings, f)
+		p.stored = append(p.stored, store.Finding{
+			CheckID: f.CheckID, Technique: f.Technique, Severity: string(f.Severity), Title: f.Title, Detail: f.Detail,
+			Evidence: f.Evidence, Key: f.Key, BaselineStatus: f.BaselineStatus, ItemKind: pr.kind, ItemKey: pr.key,
+		})
+	}
+	return p
+}
+
+func findingStatus(itemStatus string) string {
+	switch itemStatus {
+	case store.StatusAccepted:
+		return store.FindingBaselined
+	case store.StatusSuspicious:
+		return store.FindingSuspect
+	}
+	return store.FindingNew
+}
+
+func mustJSON(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+// RecordFailure stores a scan that failed before it produced facts, such as
+// a refused connection, so the host's history shows it. It returns the new
+// scan id, or 0 if nothing could be stored.
+func RecordFailure(ctx context.Context, st *store.Store, target string, started time.Time, cause error) int64 {
+	if st == nil || cause == nil {
+		return 0
+	}
+	id, err := st.RecordError(ctx, target, started, time.Since(started).Milliseconds(), cause.Error())
+	if err != nil {
+		return 0
+	}
+	return id
+}
+
+// Load rebuilds the Result of a stored scan: facts, findings and the
+// baseline numbers it had. Facts removed by retention come back empty with
+// FactsPruned set.
+func Load(ctx context.Context, st *store.Store, id int64) (*Result, store.ScanRecord, error) {
+	rec, fs, raw, err := st.GetScan(ctx, id)
+	if err != nil {
+		return nil, rec, err
+	}
+	if rec.Status != store.ScanOK {
+		return nil, rec, nil
+	}
+	var facts collect.Facts
+	if raw != nil {
+		if err := json.Unmarshal(raw, &facts); err != nil {
+			return nil, rec, err
+		}
+	}
+	findings := make([]checks.Finding, 0, len(fs))
+	for _, f := range fs {
+		findings = append(findings, checks.Finding{
+			CheckID: f.CheckID, Technique: f.Technique, Severity: checks.Severity(f.Severity), Title: f.Title,
+			Detail: f.Detail, Evidence: f.Evidence, Key: f.Key, BaselineStatus: f.BaselineStatus,
+		})
+	}
+	res := NewResult(facts, nil, findings)
+	res.Errors = rec.Errors
+	if res.Errors == nil {
+		res.Errors = []string{}
+	}
+	var sum summary
+	_ = json.Unmarshal(rec.Summary, &sum)
+	_ = json.Unmarshal(rec.Counts, &res.Counts)
+	res.Target, res.User, res.Addr, res.NewHostKey = rec.Target, sum.User, sum.Addr, sum.NewHostKey
+	res.StartedAt, res.DurationMS = rec.StartedAt, rec.DurationMS
+	if res.Hostname == "" {
+		res.Hostname = rec.Hostname
+	}
+	res.ScanID, res.Mode, res.ItemsAdded = rec.ID, rec.Mode, sum.ItemsAdded
+	res.Removed = sum.Removed
+	if res.Removed == nil {
+		res.Removed = []baseline.Item{}
+	}
+	res.FactsPruned = raw == nil
+	if c, err := st.BaselineCounts(ctx, rec.HostID); err == nil {
+		res.Baseline = c
+	}
+	return res, rec, nil
+}
+
+// AcceptLatest accepts every item of the host's latest successful scan and
+// every pending item. It returns how many items changed.
+func AcceptLatest(ctx context.Context, st *store.Store, target string) (int, error) {
+	host, err := st.HostByTarget(ctx, target)
+	if err != nil {
+		return 0, fmt.Errorf("no scans of %q yet: run `driftkey scan %s` first", target, target)
+	}
+	id, err := st.LatestScanID(ctx, host.ID)
+	if err != nil {
+		return 0, fmt.Errorf("no successful scan of %q yet", target)
+	}
+	_, fs, raw, err := st.GetScan(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	if raw == nil {
+		return 0, errors.New("the latest scan's details were removed by store.retention; scan again first")
+	}
+	var facts collect.Facts
+	if err := json.Unmarshal(raw, &facts); err != nil {
+		return 0, err
+	}
+	var pf []checks.Finding
+	for _, f := range fs {
+		if f.ItemKind == baseline.KindFinding {
+			pf = append(pf, checks.Finding{CheckID: f.CheckID, Severity: checks.Severity(f.Severity), Title: f.Title, Key: f.Key})
+		}
+	}
+	var ops []store.ItemOp
+	for _, it := range baseline.Derive(facts, pf) {
+		ops = append(ops, store.ItemOp{Op: store.OpInsert, Kind: it.Kind, Key: it.Key, Label: it.Label, Data: mustJSON(it.Data)})
+	}
+	return st.AcceptAll(ctx, host.ID, ops)
+}

@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -25,8 +26,10 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/config"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
+	"github.com/BenedettoLabs/driftkey/internal/store"
 	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
@@ -46,6 +49,9 @@ type Options struct {
 	Config     *config.Config
 	SSHConfigs []string // extra ssh config files, searched first
 	Version    string
+	// Store keeps scans, baselines and triage decisions. When nil the server
+	// keeps a short in-memory history only and has no baseline views.
+	Store *store.Store
 	// Scan runs one scan; tests replace it. Defaults to scan.Run.
 	Scan func(ctx context.Context, cfg *config.Config, dest string, o scan.Options) (*scan.Result, error)
 }
@@ -58,6 +64,7 @@ type Scan struct {
 	Error   string       `json:"error,omitempty"`
 	Started time.Time    `json:"started_at"`
 	Result  *scan.Result `json:"result,omitempty"`
+	Mode    string       `json:"mode,omitempty"`
 }
 
 // Summary is a history entry without the full results.
@@ -70,6 +77,7 @@ type Summary struct {
 	Hostname     string    `json:"hostname,omitempty"`
 	DurationMS   int64     `json:"duration_ms"`
 	ProcessCount int       `json:"process_count"`
+	Mode         string    `json:"mode,omitempty"`
 }
 
 // Server is the local web UI.
@@ -112,6 +120,8 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("GET /api/scans", s.api(s.handleListScans))
 	mux.HandleFunc("POST /api/scans", s.api(s.handleScan))
 	mux.HandleFunc("GET /api/scans/{id}", s.api(s.handleGetScan))
+	mux.HandleFunc("GET /api/hosts/{target}/baseline", s.api(s.handleBaseline))
+	mux.HandleFunc("POST /api/hosts/{target}/baseline/decisions", s.api(s.handleDecisions))
 	return s.guard(addr, mux)
 }
 
@@ -158,7 +168,7 @@ func (s *Server) handleInfo(*http.Request) (int, any) {
 	}
 }
 
-func (s *Server) handleHosts(*http.Request) (int, any) {
+func (s *Server) handleHosts(r *http.Request) (int, any) {
 	hosts, err := transport.ListHosts(s.sshConfigs())
 	if err != nil {
 		return http.StatusInternalServerError, apiError(err.Error())
@@ -166,10 +176,31 @@ func (s *Server) handleHosts(*http.Request) (int, any) {
 	if hosts == nil {
 		hosts = []transport.HostEntry{}
 	}
-	return http.StatusOK, map[string]any{"hosts": hosts}
+	// "hosts" is the ssh config; "known" are the hosts in the store, with
+	// their latest numbers.
+	known := []store.HostSummary{}
+	if s.opts.Store != nil {
+		k, err := s.opts.Store.Hosts(r.Context())
+		if err != nil {
+			return http.StatusInternalServerError, apiError("read hosts: " + err.Error())
+		}
+		known = append(known, k...)
+	}
+	return http.StatusOK, map[string]any{"hosts": hosts, "known": known}
 }
 
-func (s *Server) handleListScans(*http.Request) (int, any) {
+func (s *Server) handleListScans(r *http.Request) (int, any) {
+	if s.opts.Store != nil {
+		recs, err := s.opts.Store.ListScans(r.Context(), maxHistory)
+		if err != nil {
+			return http.StatusInternalServerError, apiError("read scans: " + err.Error())
+		}
+		out := make([]Summary, 0, len(recs))
+		for _, rec := range recs {
+			out = append(out, summarizeRecord(rec))
+		}
+		return http.StatusOK, map[string]any{"scans": out}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]Summary, 0, len(s.scans))
@@ -183,6 +214,16 @@ func (s *Server) handleGetScan(r *http.Request) (int, any) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
 		return http.StatusNotFound, apiError("no such scan")
+	}
+	if s.opts.Store != nil {
+		sc, err := s.storedScan(r.Context(), int64(id))
+		if errors.Is(err, store.ErrNotFound) {
+			return http.StatusNotFound, apiError("no such scan")
+		}
+		if err != nil {
+			return http.StatusInternalServerError, apiError("read scan: " + err.Error())
+		}
+		return http.StatusOK, sc
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -215,11 +256,16 @@ func (s *Server) handleScan(r *http.Request) (int, any) {
 	}
 
 	sc := &Scan{Target: target, Started: time.Now()}
-	res, err := s.opts.Scan(r.Context(), s.opts.Config, target, scan.Options{SSHConfigs: s.opts.SSHConfigs})
+	res, err := s.opts.Scan(r.Context(), s.opts.Config, target, scan.Options{SSHConfigs: s.opts.SSHConfigs, Store: s.opts.Store})
 	if err != nil {
 		sc.Status, sc.Error = "error", err.Error()
+		sc.ID = int(scan.RecordFailure(r.Context(), s.opts.Store, target, sc.Started, err))
 	} else {
 		sc.Status, sc.Result = "ok", res
+		sc.ID, sc.Mode = int(res.ScanID), res.Mode
+	}
+	if s.opts.Store != nil {
+		return http.StatusOK, sc
 	}
 
 	s.mu.Lock()
@@ -235,6 +281,26 @@ func (s *Server) handleScan(r *http.Request) (int, any) {
 
 func (s *Server) sshConfigs() []string {
 	return append(append([]string{}, s.opts.SSHConfigs...), s.opts.Config.SSH.ConfigFiles...)
+}
+
+// storedScan loads a scan from the store in the shape the API returns.
+func (s *Server) storedScan(ctx context.Context, id int64) (*Scan, error) {
+	res, rec, err := scan.Load(ctx, s.opts.Store, id)
+	if err != nil {
+		return nil, err
+	}
+	sc := &Scan{ID: int(rec.ID), Target: rec.Target, Status: rec.Status, Error: rec.Error, Started: rec.StartedAt, Result: res, Mode: rec.Mode}
+	return sc, nil
+}
+
+func summarizeRecord(rec store.ScanRecord) Summary {
+	out := Summary{ID: int(rec.ID), Target: rec.Target, Status: rec.Status, Error: rec.Error, Started: rec.StartedAt,
+		Hostname: rec.Hostname, DurationMS: rec.DurationMS, Mode: rec.Mode}
+	var c scan.Counts
+	if json.Unmarshal(rec.Counts, &c) == nil {
+		out.ProcessCount = c.Processes
+	}
+	return out
 }
 
 func summarize(sc *Scan) Summary {
@@ -285,4 +351,132 @@ func IsLoopback(addr string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// baselineItem is a baseline item as the API returns it.
+type baselineItem struct {
+	store.Item
+	Question string `json:"question"`
+}
+
+func (s *Server) hostFor(r *http.Request) (store.Host, int, any) {
+	if s.opts.Store == nil {
+		return store.Host{}, http.StatusServiceUnavailable, apiError("the store is disabled")
+	}
+	target := r.PathValue("target")
+	if err := validTarget(target); err != nil {
+		return store.Host{}, http.StatusBadRequest, apiError(err.Error())
+	}
+	h, err := s.opts.Store.HostByTarget(r.Context(), target)
+	if errors.Is(err, store.ErrNotFound) {
+		return h, http.StatusNotFound, apiError("no such host: scan it first")
+	}
+	if err != nil {
+		return h, http.StatusInternalServerError, apiError(err.Error())
+	}
+	return h, 0, nil
+}
+
+// handleBaseline lists a host's baseline items. ?status= is pending,
+// accepted, suspicious, review (pending plus unreviewed suspicious) or empty
+// for all; ?kind= narrows to one kind.
+func (s *Server) handleBaseline(r *http.Request) (int, any) {
+	h, code, body := s.hostFor(r)
+	if body != nil {
+		return code, body
+	}
+	status, kind := r.URL.Query().Get("status"), r.URL.Query().Get("kind")
+	switch status {
+	case "", "pending", "accepted", "suspicious", "review":
+	default:
+		return http.StatusBadRequest, apiError("status must be pending, accepted, suspicious or review")
+	}
+	if kind != "" && !baseline.ValidKind(kind) {
+		return http.StatusBadRequest, apiError("unknown kind")
+	}
+	var items []store.Item
+	var err error
+	if status == "review" {
+		items, err = s.opts.Store.ReviewItems(r.Context(), h.ID)
+		if kind != "" {
+			kept := items[:0]
+			for _, it := range items {
+				if it.Kind == kind {
+					kept = append(kept, it)
+				}
+			}
+			items = kept
+		}
+	} else {
+		items, err = s.opts.Store.Baseline(r.Context(), h.ID, status, kind)
+	}
+	if err != nil {
+		return http.StatusInternalServerError, apiError(err.Error())
+	}
+	counts, err := s.opts.Store.BaselineCounts(r.Context(), h.ID)
+	if err != nil {
+		return http.StatusInternalServerError, apiError(err.Error())
+	}
+	out := make([]baselineItem, 0, len(items))
+	for _, it := range items {
+		bi := baseline.Item{Kind: it.Kind, Key: it.Key, Label: it.Label}
+		_ = json.Unmarshal(it.Data, &bi.Data)
+		out = append(out, baselineItem{Item: it, Question: baseline.Question(bi)})
+	}
+	return http.StatusOK, map[string]any{"target": h.Target, "counts": counts, "items": out}
+}
+
+const (
+	maxDecisionBody  = 1 << 20
+	maxDecisionCount = 20000
+)
+
+// handleDecisions records triage decisions: [{kind, key, status}] with
+// status accepted or suspicious. All or none are applied.
+func (s *Server) handleDecisions(r *http.Request) (int, any) {
+	h, code, body := s.hostFor(r)
+	if body != nil {
+		return code, body
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxDecisionBody))
+	dec.DisallowUnknownFields()
+	var req []struct {
+		Kind   string `json:"kind"`
+		Key    string `json:"key"`
+		Status string `json:"status"`
+	}
+	if err := dec.Decode(&req); err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			return http.StatusRequestEntityTooLarge, apiError("request body is larger than 1 MiB")
+		}
+		return http.StatusBadRequest, apiError("body must be a JSON array like [{\"kind\":\"listener\",\"key\":\"...\",\"status\":\"accepted\"}]: " + err.Error())
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return http.StatusBadRequest, apiError("unexpected data after the JSON array")
+	}
+	if len(req) == 0 || len(req) > maxDecisionCount {
+		return http.StatusBadRequest, apiError(fmt.Sprintf("send between 1 and %d decisions", maxDecisionCount))
+	}
+	ds := make([]store.Decision, 0, len(req))
+	for i, d := range req {
+		switch {
+		case !baseline.ValidKind(d.Kind):
+			return http.StatusBadRequest, apiError(fmt.Sprintf("decision %d: unknown kind", i))
+		case d.Status != store.StatusAccepted && d.Status != store.StatusSuspicious:
+			return http.StatusBadRequest, apiError(fmt.Sprintf("decision %d: status must be accepted or suspicious", i))
+		case d.Key == "" || len(d.Key) > 4096:
+			return http.StatusBadRequest, apiError(fmt.Sprintf("decision %d: missing or too long key", i))
+		}
+		ds = append(ds, store.Decision{Kind: d.Kind, Key: d.Key, Status: d.Status})
+	}
+	if err := s.opts.Store.Decide(r.Context(), h.ID, ds); err != nil {
+		var unk store.ErrUnknownItem
+		if errors.As(err, &unk) {
+			return http.StatusBadRequest, apiError(err.Error())
+		}
+		return http.StatusInternalServerError, apiError(err.Error())
+	}
+	counts, _ := s.opts.Store.BaselineCounts(r.Context(), h.ID)
+	return http.StatusOK, map[string]any{"updated": len(ds), "counts": counts}
 }

@@ -7,8 +7,10 @@
 #   lab/lab.sh scenarios       list attack scenarios (lab/scenarios/<name>/)
 #   lab/lab.sh attack <scenario> [vm]    plant an attack in a VM (default vm: web)
 #   lab/lab.sh cleanup <scenario> [vm]   remove a planted attack
-#   lab/lab.sh test [vm]       scan the clean VM, then plant, scan and clean up every
-#                              scenario; PASS/FAIL per scenario, non-zero exit on any FAIL
+#   lab/lab.sh test [vm]       scan the clean VM (a deep first scan into a temporary
+#                              store), accept it as the baseline, then plant, scan and
+#                              clean up every scenario; PASS/FAIL per scenario,
+#                              non-zero exit on any FAIL
 #   lab/lab.sh ui ...          build driftkey and open the web UI with the lab VMs listed
 #   lab/lab.sh ssh <vm>        open a shell on a lab VM
 #   lab/lab.sh reset <vm>      destroy and rebuild one VM from scratch
@@ -68,10 +70,13 @@ build() {
   make -C "$ROOT" -s build
 }
 
+# driftkey_target <vm>: the ssh target name of a lab VM.
+driftkey_target() { echo "lima-$(name "$1")"; }
+
 # driftkey_scan <vm> [driftkey scan flags]: scan a lab VM with the built binary.
 driftkey_scan() {
   local vm="$1"; shift
-  "$ROOT/bin/driftkey" scan --ssh-config "$LIMA_HOME/$(name "$vm")/ssh.config" "lima-$(name "$vm")" "$@"
+  "$ROOT/bin/driftkey" scan --ssh-config "$LIMA_HOME/$(name "$vm")/ssh.config" "$(driftkey_target "$vm")" "$@"
 }
 
 SCENARIOS="$ROOT/lab/scenarios"
@@ -200,19 +205,27 @@ case "$cmd" in
     need limactl lima
     vm="${1:-web}"; valid_vm "$vm"
     build
+    # Use a throwaway store so the lab never touches (or depends on) the
+    # analyst's real baselines.
+    store_dir="$(mktemp -d)"
+    trap 'rm -rf "$store_dir"' EXIT
+    export DRIFTKEY_STORE="$store_dir/lab.db"
     # Start from a known state: remove leftovers from an interrupted run.
     for sc in $(scenario_names); do cleanup "$vm" "$sc" >/dev/null 2>&1 || true; done
 
-    echo "==> Scanning clean $vm"
+    echo "==> Scanning clean $vm (deep first scan)"
     clean_json="$(driftkey_scan "$vm" --format json)" || die "scan of clean $vm failed"
-    if [[ -n "$(finding_ids "$clean_json")" ]]; then
-      echo "WARN  clean $vm has findings (false positives): $(finding_ids "$clean_json")" >&2
+    clean_p="$(finding_ids "$clean_json" | tr ' ' '\n' | grep -E '^P' | tr '\n' ' ' || true)"
+    if [[ -n "$clean_p" ]]; then
+      echo "WARN  clean $vm has P findings (false positives): $clean_p" >&2
       if command -v jq >/dev/null 2>&1; then
-        jq -r '.findings[] | "      \(.check_id) \(.title)"' <<<"$clean_json" >&2
+        jq -r '.findings[] | select(.check_id | startswith("P")) | "      \(.check_id) \(.title)"' <<<"$clean_json" >&2
       fi
     else
-      echo "OK    clean $vm has no findings"
+      echo "OK    clean $vm has no P findings"
     fi
+    echo "==> Accepting the clean $vm as its baseline"
+    "$ROOT/bin/driftkey" baseline accept "$(driftkey_target "$vm")" || die "baseline accept failed"
 
     failed=0
     for sc in $(scenario_names); do
@@ -224,8 +237,7 @@ case "$cmd" in
     echo "All scenarios passed"
     ;;
   *)
-    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
     [[ -z "$cmd" ]] || exit 1
     ;;
 esac

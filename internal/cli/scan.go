@@ -13,14 +13,17 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
+	"github.com/BenedettoLabs/driftkey/internal/store"
 )
 
 type scanOpts struct {
 	noAI       bool
 	format     string
 	sshConfigs []string
+	noStore    bool
 }
 
 func newScanCmd(g *globalOpts) *cobra.Command {
@@ -39,6 +42,7 @@ func newScanCmd(g *globalOpts) *cobra.Command {
 	cmd.Flags().BoolVar(&o.noAI, "no-ai", false, "run checks only, without AI analysis (no AI yet, so this changes nothing)")
 	cmd.Flags().StringVar(&o.format, "format", "text", "output format: text or json")
 	cmd.Flags().StringArrayVar(&o.sshConfigs, "ssh-config", nil, "extra OpenSSH client config file (repeatable, globs allowed)")
+	cmd.Flags().BoolVar(&o.noStore, "no-store", false, "do not read or write the database (no baseline, no history)")
 	return cmd
 }
 
@@ -50,13 +54,23 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 	if err != nil {
 		return err
 	}
+	var st *store.Store
+	if !o.noStore {
+		if st, err = openStore(ctx, cfg); err != nil {
+			return err
+		}
+		defer st.Close()
+	}
+	started := time.Now()
 	res, err := scan.Run(ctx, cfg, dest, scan.Options{
+		Store:      st,
 		SSHConfigs: o.sshConfigs,
 		OnNewHostKey: func(host string, key ssh.PublicKey) {
 			fmt.Fprintf(os.Stderr, "Pinned new host key for %s: %s\n", host, ssh.FingerprintSHA256(key))
 		},
 	})
 	if err != nil {
+		scan.RecordFailure(ctx, st, dest, started, err)
 		return err
 	}
 
@@ -78,26 +92,52 @@ type HostInfo struct {
 	User     string `json:"user"`
 }
 
-// report is the result of one scan, as printed.
+// report is the result of one scan, as printed. Findings holds the active
+// findings; ones the analyst already accepted are in KnownFindings.
 type report struct {
-	Host        HostInfo         `json:"host"`
-	CollectedAt time.Time        `json:"collected_at"`
-	Counts      scan.Counts      `json:"counts"`
-	Errors      []string         `json:"errors"`
-	Findings    []checks.Finding `json:"findings"`
-	took        time.Duration
+	Host          HostInfo            `json:"host"`
+	CollectedAt   time.Time           `json:"collected_at"`
+	Counts        scan.Counts         `json:"counts"`
+	Errors        []string            `json:"errors"`
+	Findings      []checks.Finding    `json:"findings"`
+	KnownFindings []checks.Finding    `json:"known_findings"`
+	Mode          string              `json:"mode"`
+	ScanID        int64               `json:"scan_id"`
+	Baseline      scan.BaselineCounts `json:"baseline"`
+	ItemsAdded    int                 `json:"items_added"`
+	Removed       []baseline.Item     `json:"removed"`
+	target        string
+	took          time.Duration
 }
 
 func newReport(res *scan.Result) report {
-	return report{
+	r := report{
 		Host: HostInfo{Hostname: res.Hostname, Kernel: res.Kernel, Release: res.Release,
 			Address: res.Addr, User: res.User},
-		CollectedAt: res.CollectedAt,
-		Counts:      res.Counts,
-		Errors:      res.Errors,
-		Findings:    res.Findings,
-		took:        time.Duration(res.DurationMS) * time.Millisecond,
+		CollectedAt:   res.CollectedAt,
+		Counts:        res.Counts,
+		Errors:        res.Errors,
+		Findings:      []checks.Finding{},
+		KnownFindings: []checks.Finding{},
+		Mode:          res.Mode,
+		ScanID:        res.ScanID,
+		Baseline:      res.Baseline,
+		ItemsAdded:    res.ItemsAdded,
+		Removed:       res.Removed,
+		target:        res.Target,
+		took:          time.Duration(res.DurationMS) * time.Millisecond,
 	}
+	if r.Removed == nil {
+		r.Removed = []baseline.Item{}
+	}
+	for _, f := range res.Findings {
+		if f.BaselineStatus == store.FindingBaselined {
+			r.KnownFindings = append(r.KnownFindings, f)
+		} else {
+			r.Findings = append(r.Findings, f)
+		}
+	}
+	return r
 }
 
 func (r report) writeText(w io.Writer) error {
@@ -113,8 +153,17 @@ func (r report) writeText(w io.Writer) error {
 	}
 	b.WriteString("\n")
 
+	switch r.Mode {
+	case scan.ModeDeep:
+		fmt.Fprintf(&b, "Deep first scan: %d items added to the baseline for review. Run: driftkey triage %s\n\n", r.ItemsAdded, r.target)
+	case scan.ModeNormal:
+		if n := r.Baseline.Pending; n > 0 {
+			fmt.Fprintf(&b, "Compared with the baseline. %d item(s) still wait for review: driftkey triage %s\n\n", n, r.target)
+		}
+	}
 	if len(r.Findings) == 0 {
 		b.WriteString("No findings.\n")
+		r.writeTail(&b)
 		_, err := io.WriteString(w, b.String())
 		return err
 	}
@@ -138,6 +187,23 @@ func (r report) writeText(w io.Writer) error {
 			fmt.Fprintf(&b, "    %-14s %s\n", k+":", f.Evidence[k])
 		}
 	}
+	r.writeTail(&b)
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// writeTail prints the known findings and the removed items.
+func (r report) writeTail(b *strings.Builder) {
+	if n := len(r.KnownFindings); n > 0 {
+		fmt.Fprintf(b, "\nKnown/accepted: %d finding(s) already in the baseline (not counted above)\n", n)
+		for _, f := range r.KnownFindings {
+			fmt.Fprintf(b, "  [%s] %s\n", f.CheckID, f.Title)
+		}
+	}
+	if len(r.Removed) > 0 {
+		fmt.Fprintf(b, "\nRemoved since the baseline: %d item(s) are gone\n", len(r.Removed))
+		for _, it := range r.Removed {
+			fmt.Fprintf(b, "  - %s: %s\n", it.Kind, it.Label)
+		}
+	}
 }

@@ -74,16 +74,16 @@ func TestJSONShape(t *testing.T) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"host", "collected_at", "counts", "errors", "findings"} {
+	for _, k := range []string{"host", "collected_at", "counts", "errors", "findings", "known_findings", "mode", "scan_id", "baseline", "removed", "items_added"} {
 		if _, ok := m[k]; !ok {
 			t.Errorf("missing key %q in %s", k, data)
 		}
 	}
-	if len(m) != 5 {
+	if len(m) != 11 {
 		t.Errorf("unexpected keys: %s", data)
 	}
 	// Empty lists must be [] and not null so consumers can iterate them.
-	if string(m["findings"]) != "[]" || string(m["errors"]) != "[]" {
+	if string(m["findings"]) != "[]" || string(m["errors"]) != "[]" || string(m["removed"]) != "[]" || string(m["known_findings"]) != "[]" {
 		t.Errorf("findings = %s errors = %s", m["findings"], m["errors"])
 	}
 	if string(m["collected_at"]) != `"2026-12-13T10:00:00Z"` {

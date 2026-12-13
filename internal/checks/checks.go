@@ -52,6 +52,10 @@ type Finding struct {
 	// Key is a stable identity without pids, such as "P1:/tmp/.x", so a
 	// baseline can recognize the same finding on a later scan.
 	Key string `json:"key"`
+	// BaselineStatus is set when a scan is stored: "new" (not yet decided),
+	// "suspicious" (the analyst marked it) or "baselined" (known and
+	// accepted). It is empty for scans without a store.
+	BaselineStatus string `json:"baseline_status,omitempty"`
 }
 
 // Check is one detection.
