@@ -19,8 +19,8 @@ type harnessAI struct{}
 func (harnessAI) Complete(context.Context, ai.Request) (string, error) {
 	time.Sleep(500 * time.Millisecond)
 	return `{"summary":"A program is running from /tmp and listening on port 4444. Treat this host as possibly compromised and investigate the process first.",
-"findings":[{"id":"F1","verdict":"likely_malicious","explanation":"A shell connected to a network socket is a classic reverse shell.","next_steps":["Run ps -fp 9 to see who started it","Check ss -tnp for the remote address"]},{"id":"F2","verdict":"suspicious","explanation":"Programs in /tmp are rarely legitimate."}],
-"review":[{"id":"R1","recommendation":"unsure","reason":"Confirm you created the deploy account."},{"id":"R2","recommendation":"suspicious","reason":"Port 4444 is commonly used by attack tools."}]}`, nil
+"findings":[{"id":"F1","name":"P2 Process is running from an unusual location: /tmp/.x","verdict":"likely_malicious","explanation":"A shell connected to a network socket is a classic reverse shell.","next_steps":["Run ps -fp 9 to see who started it","Check ss -tnp for the remote address"]},{"id":"F2","name":"nope","verdict":"suspicious","explanation":"x"}],
+"review":[{"id":"R4","name":"account deploy","recommendation":"unsure","reason":"Confirm you created the deploy account."},{"id":"R2","name":"tcp 0.0.0.0:4444","recommendation":"suspicious","reason":"Port 4444 is commonly used by attack tools."}]}`, nil
 }
 func (harnessAI) Name() string { return "fake/harness" }
 

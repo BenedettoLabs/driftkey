@@ -40,10 +40,11 @@ func Explain(ctx context.Context, st *store.Store, p ai.Provider, scanID int64, 
 		review = append(review, b)
 	}
 	rep, err := agent.Analyze(ctx, p, agent.Input{
-		Host:     agent.Host{Target: rec.Target, Hostname: res.Hostname, Kernel: res.Kernel, Release: res.Release},
-		Findings: active,
-		Review:   review,
-		Redact:   redact,
+		Host:      agent.Host{Target: rec.Target, Hostname: res.Hostname, Kernel: res.Kernel, Release: res.Release},
+		Findings:  active,
+		Review:    review,
+		Redact:    redact,
+		FirstScan: rec.Mode == store.ModeDeep,
 	})
 	if err != nil {
 		return nil, err

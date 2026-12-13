@@ -121,8 +121,10 @@ Driftkey pins each host's SSH key on first contact in
 Driftkey can ask an AI model to explain a scan in plain English and suggest an answer for
 each item waiting for review. Run `driftkey init` to pick one and test it:
 
-- **Ollama** on your own computer: free and private (`ollama pull llama3.1:8b`).
-- **Claude**: the best results. Sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`.
+- **Ollama** on your own computer: free and private (`ollama pull llama3.1:8b`). Small local
+  models are fine for a first look but can be vague or get details wrong; treat their advice
+  loosely.
+- **Claude**: the most reliable explanations. Sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`.
 - **OpenAI** or any OpenAI-compatible server (LM Studio, vLLM, OpenRouter...).
 
 After that, `driftkey scan` adds an AI section to its output, `driftkey explain <host>` asks again,

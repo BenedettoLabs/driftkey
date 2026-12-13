@@ -18,7 +18,7 @@ func (f fakeAI) Name() string                                         { return "
 func TestExplainAndTriageHints(t *testing.T) {
 	ctx := context.Background()
 	st, res := triageStore(t)
-	p := fakeAI{reply: `{"summary":"One program runs from /tmp.","findings":[{"id":"F1","verdict":"suspicious","explanation":"runs from /tmp","next_steps":["ls -l /tmp/.x"]}],"review":[{"id":"R1","recommendation":"normal","reason":"standard account"}]}`}
+	p := fakeAI{reply: `{"summary":"One program runs from /tmp.","findings":[{"id":"F1","name":"P2 Process is running from an unusual location: /tmp/.x","verdict":"suspicious","explanation":"runs from /tmp","next_steps":["ls -l /tmp/.x"]}],"review":[{"id":"R1","name":"detection P2","recommendation":"normal","reason":"standard account"}]}`}
 	rep, err := scan.Explain(ctx, st, p, res.ScanID, true)
 	if err != nil {
 		t.Fatal(err)

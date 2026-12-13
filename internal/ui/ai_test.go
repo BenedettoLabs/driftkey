@@ -12,7 +12,7 @@ import (
 type fakeAI struct{}
 
 func (fakeAI) Complete(context.Context, ai.Request) (string, error) {
-	return `{"summary":"Looks like a normal web server.","review":[{"id":"R1","recommendation":"normal","reason":"SSH server"}]}`, nil
+	return `{"summary":"Looks like a normal web server.","review":[{"id":"R1","name":"tcp 0.0.0.0:22","recommendation":"normal","reason":"SSH server"}]}`, nil
 }
 func (fakeAI) Name() string { return "fake/m" }
 

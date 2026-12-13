@@ -42,12 +42,12 @@ func input() Input {
 
 func TestAnalyze(t *testing.T) {
 	p := &fake{reply: "Here you go:\n```json\n" + `{"summary":"A reverse shell is running.",
-	 "findings":[{"id":"F1","verdict":"likely_malicious","explanation":"nc with -e","next_steps":["ps -fp PID"," ",""]},
-	             {"id":"F2","verdict":"definitely fine","explanation":"x"},
-	             {"id":"F9","verdict":"suspicious","explanation":"made up"},
-	             {"id":"F1","verdict":"likely_benign","explanation":"duplicate"}],
-	 "review":[{"id":"R1","recommendation":"suspicious","reason":"downloads and runs a script"},
-	           {"id":"R2","recommendation":"approve","reason":"?"}]}` + "\n```"}
+	 "findings":[{"id":"F1","name":"P5 Possible reverse shell","verdict":"likely_malicious","explanation":"nc with -e","next_steps":["ps -fp PID"," ",""]},
+	             {"id":"F2","name":"x1  new PROGRAM","verdict":"definitely fine","explanation":"x"},
+	             {"id":"F9","name":"made up","verdict":"suspicious","explanation":"made up"},
+	             {"id":"F1","name":"P5 Possible reverse shell","verdict":"likely_benign","explanation":"duplicate"}],
+	 "review":[{"id":"R1","name":"cron /etc/cron.d/x","recommendation":"suspicious","reason":"downloads and runs a script"},
+	           {"id":"R2","name":"account deploy","recommendation":"approve","reason":"?"}]}` + "\n```"}
 	in := input()
 	in.Findings[1].Evidence = map[string]string{"cmdline": "app --password hunter22"}
 	rep, err := Analyze(context.Background(), p, in)
@@ -111,5 +111,33 @@ func TestLimits(t *testing.T) {
 	}
 	if strings.Contains(p.req.User, strings.Repeat("a", maxValue+1)) {
 		t.Error("value not truncated")
+	}
+}
+
+func TestMismatchedNamesDropped(t *testing.T) {
+	// The model answered about the account under the cron job's id.
+	p := &fake{reply: `{"summary":"s","review":[{"id":"R1","name":"account deploy","recommendation":"normal","reason":"wrong item"},
+	 {"id":"R2","name":"account deploy","recommendation":"unsure","reason":"right item"}],
+	 "findings":[{"id":"F2","name":"","verdict":"likely_benign","explanation":"no name","next_steps":["x"]}]}`}
+	rep, err := Analyze(context.Background(), p, input())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Review) != 1 || rep.Review[0].Key != "u1" || rep.Review[0].Reason != "right item" {
+		t.Errorf("review = %+v", rep.Review)
+	}
+	if len(rep.Findings) != 0 {
+		t.Errorf("finding without name kept: %+v", rep.Findings)
+	}
+}
+
+func TestBenignHasNoSteps(t *testing.T) {
+	p := &fake{reply: `{"summary":"s","findings":[{"id":"F2","name":"X1 New program","verdict":"likely_benign","explanation":"e","next_steps":["isolate the host"]}]}`}
+	rep, err := Analyze(context.Background(), p, input())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Findings) != 1 || len(rep.Findings[0].NextSteps) != 0 {
+		t.Errorf("findings = %+v", rep.Findings)
 	}
 }
