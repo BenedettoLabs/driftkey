@@ -40,7 +40,7 @@ func storeServer(t *testing.T) (*Server, http.Handler, *store.Store) {
 			if dest == "down" {
 				return nil, context.DeadlineExceeded
 			}
-			return scan.Process(ctx, o.Store, scan.Meta{Target: dest, StartedAt: time.Now()}, facts, nil)
+			return scan.Process(ctx, o.Store, scan.Meta{Target: dest, StartedAt: time.Now(), ReviewAll: true}, facts, nil)
 		},
 	})
 	if err != nil {

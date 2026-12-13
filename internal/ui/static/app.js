@@ -375,18 +375,13 @@
     }));
   }
 
-  function deepBanner(target, total) {
+  function deepBanner(target, review) {
     return el('div', { class: 'card deep-banner', role: 'status' },
       el('div', null,
         el('strong', { text: 'First scan of this host' }),
-        el('p', { text: 'Driftkey found ' + total + (total === 1 ? ' thing' : ' things') +
-          ' that are on the machine right now. Tell Driftkey which are normal so future scans only flag changes.' })),
+        el('p', { text: 'Driftkey recorded what is on the machine right now and accepted the ordinary, low-risk things on its own. ' +
+          plural(review, 'item') + ' looked risky and need your decision, so future scans know whether they are normal.' })),
       el('button', { class: 'btn btn-primary', type: 'button', text: 'Review now', onclick: function () { go(triageHref(target)); } }));
-  }
-
-  function baselineTotal(c) {
-    c = c || {};
-    return (c.pending || 0) + (c.accepted || 0) + (c.suspicious || 0);
   }
 
   function pageHost(m, target, cur) {
@@ -427,7 +422,7 @@
           el('div', { class: 'muted small', text: 'Baseline: ' + (sum.accepted || 0) + ' normal, ' + (sum.pending || 0) +
             ' waiting for review, ' + (sum.suspicious || 0) + ' suspicious' }),
           latestOk ? el('div', null, el('a', { href: scanHref(latestOk.id), text: 'Open the latest scan result' })) : null));
-        if (latestOk && latestOk.mode === 'deep' && sum.needs_review > 0) top.insertBefore(deepBanner(target, baselineTotal(sum)), top.firstChild);
+        if (latestOk && latestOk.mode === 'deep' && sum.needs_review > 0) top.insertBefore(deepBanner(target, sum.needs_review), top.firstChild);
       }
       hist.appendChild(historyList(scans, null));
     });
@@ -951,7 +946,8 @@
       el('p', { class: 'changes-mode' },
         el('span', { class: 'pill pill-mode', text: modeLabel(r.mode) }), ' ',
         r.mode === 'deep'
-          ? 'This is the first look at this host (or it has no reviewed baseline yet), so everything found is listed for you to review instead of being flagged.'
+          ? 'This is the first look at this host, so what it found became the baseline instead of being flagged.' +
+            (r.auto_accepted ? ' ' + plural(r.auto_accepted, 'low-risk item') + ' were accepted automatically; the rest wait for your review.' : '')
           : 'Only changes from the baseline are flagged. New items appear above as findings.'),
       el('p', { class: 'muted', text: 'Baseline: ' + (b.accepted || 0) + ' normal · ' + (b.pending || 0) + ' waiting for review · ' +
         (b.suspicious || 0) + ' suspicious' + (r.items_added ? ' · ' + plural(r.items_added, 'new item') + ' added by this scan' : '') }));
@@ -1164,7 +1160,7 @@
           el('button', { class: 'btn', type: 'button', text: 'Export JSON', onclick: function () { exportJSON(scan); } }))),
       r.new_host_key ? el('div', { class: 'info-banner', role: 'status',
         text: 'First connection to this host: Driftkey pinned its SSH key (' + r.new_host_key + '). Future scans will refuse to connect if this key changes.' }) : null,
-      (r.mode === 'deep' && ((r.baseline || {}).pending || (r.baseline || {}).suspicious)) ? deepBanner(scan.target, baselineTotal(r.baseline)) : null,
+      (r.mode === 'deep' && ((r.baseline || {}).pending || (r.baseline || {}).suspicious)) ? deepBanner(scan.target, ((r.baseline || {}).pending || 0) + ((r.baseline || {}).suspicious || 0)) : null,
       renderFindings(scan, r, findings),
       renderChanges(scan, r),
       el('div', { class: 'tiles' },

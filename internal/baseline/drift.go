@@ -40,6 +40,19 @@ func DriftCheckID(kind string) string {
 
 var riskyDirs = []string{"/tmp/", "/dev/shm/", "/var/tmp/"}
 
+// LowRisk reports whether a deep first scan may accept the item into the
+// baseline without asking: anything but a detection, or a listener or
+// program that runs from a temporary or deleted file.
+func LowRisk(it Item) bool {
+	switch it.Kind {
+	case KindFinding:
+		return false
+	case KindListener, KindProcessExe:
+		return !riskyExe(it.Data["exe"])
+	}
+	return true
+}
+
 func riskyExe(exe string) bool {
 	if strings.HasSuffix(exe, " (deleted)") {
 		return true

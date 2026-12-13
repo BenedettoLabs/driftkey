@@ -56,14 +56,20 @@ summaries and findings are kept.
 
 1. **Deep first scan.** The first scan of a host has no baseline, so everything it sees
    (listening ports, accounts, cron jobs, systemd units, SSH keys, running programs and its
-   findings) is stored as `pending`. High and critical findings start as `suspicious`.
-   Nothing is accepted automatically.
+   findings) becomes the baseline. Ordinary, low-risk items are accepted automatically so you
+   don't have to approve hundreds of things. Findings, and listeners or programs running from
+   temporary or deleted files, wait for review as `pending`; high and critical findings start
+   as `suspicious`. Add `--review-all` to review every item yourself instead.
 2. **Triage.** `driftkey triage <host>` asks, in plain English, whether each pending item is
    expected: yes, no (suspicious), skip, or accept all remaining of that kind. Decisions are
    saved as you go. `--list` prints what is pending; `--accept-all` accepts everything
-   except high and critical findings, which you must answer one by one.
+   except high-risk items (high and critical findings, and anything flagged suspicious),
+   which you must answer one by one.
 3. **Normal scans.** Once a host has accepted items, later scans are compared with the
-   baseline. New items become `pending` and raise N1, S1-S3, A1 or X1. Items you marked
+   baseline. New items raise N1, S1-S3, A1 or X1 and wait for review; high-risk ones (a new
+   cron job, account, SSH key or system service) start `suspicious` and are reported on every
+   scan until you mark them normal or they are gone. Undecided items that disappear leave the
+   review list. Items you marked
    suspicious keep being reported. Findings you accepted are shown apart as
    "Known/accepted" and are not counted. Accepted items that disappeared are listed as
    removed (informational) and leave the baseline.

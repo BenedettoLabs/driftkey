@@ -31,15 +31,19 @@ type Meta struct {
 	Addr       string
 	NewHostKey string
 	StartedAt  time.Time
+	// ReviewAll makes a deep first scan leave every item for review
+	// instead of accepting the low-risk ones itself.
+	ReviewAll bool
 }
 
 // summary is what a scan keeps beside its row, for showing it again later.
 type summary struct {
-	ItemsAdded int             `json:"items_added"`
-	Removed    []baseline.Item `json:"removed"`
-	NewHostKey string          `json:"new_host_key,omitempty"`
-	User       string          `json:"user,omitempty"`
-	Addr       string          `json:"addr,omitempty"`
+	ItemsAdded   int             `json:"items_added"`
+	AutoAccepted int             `json:"auto_accepted,omitempty"`
+	Removed      []baseline.Item `json:"removed"`
+	NewHostKey   string          `json:"new_host_key,omitempty"`
+	User         string          `json:"user,omitempty"`
+	Addr         string          `json:"addr,omitempty"`
 }
 
 // Process turns collected facts into a Result. Without a store it only runs
@@ -72,7 +76,7 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 	var all []checks.Finding
 	var sf []store.Finding
 	var removed []baseline.Item
-	var added int
+	var added, auto int
 	var mode string
 
 	saved, err := st.ApplyScan(ctx, store.ScanInput{
@@ -81,9 +85,9 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 		StartedAt: m.StartedAt, DurationMS: out.DurationMS,
 		Counts: countsJSON, Errors: out.Errors, Facts: factsJSON,
 	}, func(base []store.Item) (store.Plan, error) {
-		p := planScan(base, current, pf)
-		all, sf, removed, added, mode = p.findings, p.stored, p.removed, p.added, p.mode
-		sum, _ := json.Marshal(summary{ItemsAdded: added, Removed: removed, NewHostKey: m.NewHostKey, User: m.User, Addr: m.Addr})
+		p := planScan(base, current, pf, !m.ReviewAll)
+		all, sf, removed, added, auto, mode = p.findings, p.stored, p.removed, p.added, p.autoAccepted, p.mode
+		sum, _ := json.Marshal(summary{ItemsAdded: added, AutoAccepted: auto, Removed: removed, NewHostKey: m.NewHostKey, User: m.User, Addr: m.Addr})
 		return store.Plan{Mode: p.mode, Findings: sf, Items: p.ops, Summary: sum}, nil
 	})
 	if err != nil {
@@ -94,6 +98,7 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 	out.Mode = mode
 	out.Baseline = saved.Baseline
 	out.ItemsAdded = added
+	out.AutoAccepted = auto
 	out.Removed = removed
 	if out.Findings == nil {
 		out.Findings = []checks.Finding{}
@@ -116,12 +121,14 @@ type planned struct {
 	ops      []store.ItemOp
 	removed  []baseline.Item
 	added    int
+	// autoAccepted counts the added items a deep scan accepted on its own.
+	autoAccepted int
 }
 
 // kinds whose disappearance is not worth reporting.
 var quietKinds = map[string]bool{baseline.KindFinding: true, baseline.KindProcessExe: true}
 
-func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding) planned {
+func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, autoAccept bool) planned {
 	p := planned{mode: ModeNormal}
 	status := map[string]string{}
 	baseMap := map[string]baseline.Item{}
@@ -170,6 +177,13 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding) p
 
 	for _, it := range delta.Added {
 		st := initial(it)
+		// The first scan accepts low-risk items itself so nobody has to
+		// approve hundreds of ordinary things; detections and items running
+		// from temporary or deleted files wait for review.
+		if deep && autoAccept && st == store.StatusPending && baseline.LowRisk(it) {
+			st = store.StatusAccepted
+			p.autoAccepted++
+		}
 		// A high or critical drift (a new cron job, account, SSH key...)
 		// starts suspicious so no bulk accept can wave it into the baseline.
 		if f, ok := baseline.DriftFinding(it, nil); ok && !deep && f.Severity.Rank() >= checks.High.Rank() {
@@ -346,7 +360,7 @@ func Load(ctx context.Context, st *store.Store, id int64) (*Result, store.ScanRe
 	if res.Hostname == "" {
 		res.Hostname = rec.Hostname
 	}
-	res.ScanID, res.Mode, res.ItemsAdded = rec.ID, rec.Mode, sum.ItemsAdded
+	res.ScanID, res.Mode, res.ItemsAdded, res.AutoAccepted = rec.ID, rec.Mode, sum.ItemsAdded, sum.AutoAccepted
 	res.Removed = sum.Removed
 	if res.Removed == nil {
 		res.Removed = []baseline.Item{}

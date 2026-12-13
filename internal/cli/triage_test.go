@@ -32,7 +32,7 @@ func triageStore(t *testing.T) (*store.Store, *scan.Result) {
 		},
 		Processes: []collect.Process{{PID: 9, Exe: "/tmp/.x", Comm: ".x", User: "nobody", Cmdline: "/tmp/.x"}},
 	}
-	res, err := scan.Process(ctx, st, scan.Meta{Target: "web", StartedAt: time.Now()}, f, nil)
+	res, err := scan.Process(ctx, st, scan.Meta{Target: "web", StartedAt: time.Now(), ReviewAll: true}, f, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestReportTextModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := b.String()
-	if !strings.Contains(out, "Deep first scan: ") || !strings.Contains(out, "items added to the baseline for review. Run: driftkey triage web") {
+	if !strings.Contains(out, "Deep first scan: ") || !strings.Contains(out, "need your review: driftkey triage web") {
 		t.Errorf("deep text:\n%s", out)
 	}
 	// Known findings are listed apart and not counted as active.

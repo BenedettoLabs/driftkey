@@ -26,6 +26,8 @@ type Options struct {
 	// Store, when set, keeps the scan and compares it with the host's
 	// baseline. Without it the scan only runs the checks.
 	Store *store.Store
+	// ReviewAll leaves every item of a deep first scan for review.
+	ReviewAll bool
 }
 
 // Counts summarizes how much was collected.
@@ -65,12 +67,13 @@ type Result struct {
 	// Set when a store is used. Mode is "deep" for a host's first scan and
 	// "normal" once it has a baseline. Findings carry baseline_status;
 	// Removed lists accepted items that are gone.
-	ScanID      int64           `json:"scan_id,omitempty"`
-	Mode        string          `json:"mode,omitempty"`
-	Baseline    BaselineCounts  `json:"baseline"`
-	ItemsAdded  int             `json:"items_added"`
-	Removed     []baseline.Item `json:"removed"`
-	FactsPruned bool            `json:"facts_pruned,omitempty"`
+	ScanID       int64           `json:"scan_id,omitempty"`
+	Mode         string          `json:"mode,omitempty"`
+	Baseline     BaselineCounts  `json:"baseline"`
+	ItemsAdded   int             `json:"items_added"`
+	AutoAccepted int             `json:"auto_accepted"`
+	Removed      []baseline.Item `json:"removed"`
+	FactsPruned  bool            `json:"facts_pruned,omitempty"`
 }
 
 // NewResult builds a Result from collected facts, normalizing nil lists to
@@ -146,5 +149,6 @@ func Run(ctx context.Context, cfg *config.Config, dest string, o Options) (*Resu
 	facts, errs := collect.All(ctx, t)
 	return Process(ctx, o.Store, Meta{
 		Target: res.Target, User: res.User, Addr: res.Addr, NewHostKey: res.NewHostKey, StartedAt: res.StartedAt,
+		ReviewAll: o.ReviewAll,
 	}, facts, errs)
 }

@@ -24,6 +24,7 @@ type scanOpts struct {
 	format     string
 	sshConfigs []string
 	noStore    bool
+	reviewAll  bool
 }
 
 func newScanCmd(g *globalOpts) *cobra.Command {
@@ -42,6 +43,7 @@ func newScanCmd(g *globalOpts) *cobra.Command {
 	cmd.Flags().BoolVar(&o.noAI, "no-ai", false, "run checks only, without AI analysis (no AI yet, so this changes nothing)")
 	cmd.Flags().StringVar(&o.format, "format", "text", "output format: text or json")
 	cmd.Flags().StringArrayVar(&o.sshConfigs, "ssh-config", nil, "extra OpenSSH client config file (repeatable, globs allowed)")
+	cmd.Flags().BoolVar(&o.reviewAll, "review-all", false, "on a first scan, leave every item for review instead of accepting low-risk ones automatically")
 	cmd.Flags().BoolVar(&o.noStore, "no-store", false, "do not read or write the database (no baseline, no history)")
 	return cmd
 }
@@ -65,6 +67,7 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 	res, err := scan.Run(ctx, cfg, dest, scan.Options{
 		Store:      st,
 		SSHConfigs: o.sshConfigs,
+		ReviewAll:  o.reviewAll,
 		OnNewHostKey: func(host string, key ssh.PublicKey) {
 			fmt.Fprintf(os.Stderr, "Pinned new host key for %s: %s\n", host, ssh.FingerprintSHA256(key))
 		},
@@ -116,6 +119,7 @@ type report struct {
 	ScanID        int64               `json:"scan_id"`
 	Baseline      scan.BaselineCounts `json:"baseline"`
 	ItemsAdded    int                 `json:"items_added"`
+	AutoAccepted  int                 `json:"auto_accepted"`
 	Removed       []baseline.Item     `json:"removed"`
 	target        string
 	took          time.Duration
@@ -134,6 +138,7 @@ func newReport(res *scan.Result) report {
 		ScanID:        res.ScanID,
 		Baseline:      res.Baseline,
 		ItemsAdded:    res.ItemsAdded,
+		AutoAccepted:  res.AutoAccepted,
 		Removed:       res.Removed,
 		target:        res.Target,
 		took:          time.Duration(res.DurationMS) * time.Millisecond,
@@ -166,7 +171,11 @@ func (r report) writeText(w io.Writer) error {
 
 	switch r.Mode {
 	case scan.ModeDeep:
-		fmt.Fprintf(&b, "Deep first scan: %d items added to the baseline for review. Run: driftkey triage %s\n\n", r.ItemsAdded, r.target)
+		fmt.Fprintf(&b, "Deep first scan: recorded %d items as this host's baseline; %d low-risk ones were accepted automatically.\n", r.ItemsAdded, r.AutoAccepted)
+		if n := r.Baseline.Pending + r.Baseline.Suspicious; n > 0 {
+			fmt.Fprintf(&b, "%d item(s) need your review: driftkey triage %s\n", n, r.target)
+		}
+		b.WriteString("\n")
 	case scan.ModeNormal:
 		if n := r.Baseline.Pending; n > 0 {
 			fmt.Fprintf(&b, "Compared with the baseline. %d item(s) still wait for review: driftkey triage %s\n\n", n, r.target)

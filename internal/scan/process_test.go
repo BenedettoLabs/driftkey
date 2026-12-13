@@ -47,7 +47,7 @@ func cleanFacts() collect.Facts {
 
 func run(t *testing.T, st *store.Store, f collect.Facts) *Result {
 	t.Helper()
-	res, err := Process(context.Background(), st, Meta{Target: "web", User: "root", Addr: "1.2.3.4:22", StartedAt: time.Now()}, f, nil)
+	res, err := Process(context.Background(), st, Meta{Target: "web", User: "root", Addr: "1.2.3.4:22", StartedAt: time.Now(), ReviewAll: true}, f, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,5 +310,40 @@ func TestRecordFailureAndLoad(t *testing.T) {
 	b, _ := json.Marshal(loaded.Findings)
 	if string(a) != string(b) {
 		t.Errorf("findings differ:\n%s\n%s", a, b)
+	}
+}
+
+func TestDeepScanAcceptsLowRisk(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	f := cleanFacts()
+	f.Processes = append(f.Processes, collect.Process{PID: 300, Exe: "/tmp/.x", Comm: ".x", User: "nobody", Cmdline: "/tmp/.x"})
+	res, err := Process(ctx, st, Meta{Target: "web", StartedAt: time.Now()}, f, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Mode != ModeDeep || res.AutoAccepted == 0 || res.AutoAccepted >= res.ItemsAdded {
+		t.Fatalf("mode %s added %d auto %d", res.Mode, res.ItemsAdded, res.AutoAccepted)
+	}
+	host, _ := st.HostByTarget(ctx, "web")
+	left, err := st.ReviewItems(ctx, host.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != res.ItemsAdded-res.AutoAccepted {
+		t.Errorf("review %d, want %d", len(left), res.ItemsAdded-res.AutoAccepted)
+	}
+	for _, it := range left {
+		if baseline.LowRisk(baseline.Item{Kind: it.Kind, Key: it.Key, Data: map[string]string{}}) && it.Kind != baseline.KindProcessExe {
+			t.Errorf("low-risk item left for review: %+v", it)
+		}
+	}
+	// The next scan is normal: the auto-accepted items form the baseline.
+	res2, err := Process(ctx, st, Meta{Target: "web", StartedAt: time.Now()}, f, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.Mode != ModeNormal {
+		t.Errorf("second scan mode = %s", res2.Mode)
 	}
 }
