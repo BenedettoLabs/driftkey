@@ -380,7 +380,7 @@
       el('div', null,
         el('strong', { text: 'First scan of this host' }),
         el('p', { text: 'Driftkey recorded what is on the machine right now and accepted the ordinary, low-risk things on its own. ' +
-          plural(review, 'item') + ' looked risky and need your decision, so future scans know whether they are normal.' })),
+          plural(review, 'item') + (review === 1 ? ' looks risky and needs' : ' look risky and need') + ' your decision, so future scans know whether ' + (review === 1 ? 'it is' : 'they are') + ' normal.' })),
       el('button', { class: 'btn btn-primary', type: 'button', text: 'Review now', onclick: function () { go(triageHref(target)); } }));
   }
 
@@ -707,12 +707,12 @@
           el('span', { class: 'pill', text: String(list.length) }),
           severeN ? el('span', { class: 'pill pill-warn', text: severeN + ' high/critical' }) : null));
       det.appendChild(el('div', { class: 'section-bar' },
-        el('button', { class: 'btn btn-small', type: 'button', disabled: !eligible.length || T.busy > 0,
+        !eligible.length ? null : el('button', { class: 'btn btn-small', type: 'button', disabled: T.busy > 0,
           text: 'Mark all normal (' + eligible.length + ')',
           'aria-label': 'Mark all ' + (KIND_LABELS[kind] || kind) + ' normal (' + eligible.length + ')',
           onclick: function () { submit(eligible, 'accepted', null); } }),
         eligible.length < list.length ? el('span', { class: 'muted small', text: (list.length - eligible.length) +
-          ' need an individual click (high/critical findings or items flagged suspicious).' }) : null));
+          ((list.length - eligible.length) === 1 ? ' needs' : ' need') + ' an individual decision (high-risk or flagged suspicious).' }) : null));
       list.forEach(function (it, i) { det.appendChild(itemCard(it, list, i)); });
       return det;
     }
@@ -732,7 +732,7 @@
             el('button', { class: 'btn btn-small', type: 'button', text: 'Reload', onclick: function () { T.error = ''; load(); } }),
             el('button', { class: 'btn btn-small', type: 'button', text: 'Dismiss', onclick: function () { T.error = ''; draw(); } }))));
       }
-      if (vis.length) {
+      if (eligible.length) {
         if (!T.confirm) {
           card.appendChild(el('div', { class: 'item-actions' },
             el('button', { class: 'btn btn-primary', type: 'button', disabled: !eligible.length || T.busy > 0,

@@ -2,6 +2,7 @@ package baseline
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/BenedettoLabs/driftkey/internal/checks"
@@ -41,16 +42,84 @@ func DriftCheckID(kind string) string {
 var riskyDirs = []string{"/tmp/", "/dev/shm/", "/var/tmp/"}
 
 // LowRisk reports whether a deep first scan may accept the item into the
-// baseline without asking: anything but a detection, or a listener or
-// program that runs from a temporary or deleted file.
+// baseline without asking. A first scan may run on a host that is already
+// compromised, so the places attackers use to stay on a machine are always
+// asked about: admin-added cron jobs and system units, SSH keys, login
+// accounts, ports open to the network, and anything running from a
+// temporary or deleted file. Detections are never low risk.
 func LowRisk(it Item) bool {
+	d := it.Data
 	switch it.Kind {
-	case KindFinding:
+	case KindFinding, KindSSHKey:
 		return false
-	case KindListener, KindProcessExe:
-		return !riskyExe(it.Data["exe"])
+	case KindProcessExe:
+		return !riskyExe(d["exe"])
+	case KindListener:
+		return !riskyExe(d["exe"]) && (loopback(d["addr"]) || commonPorts[d["port"]])
+	case KindCron:
+		// The stock /etc/crontab lines run the cron.hourly/daily/... folders.
+		return d["source"] == "/etc/crontab" && strings.Contains(d["command"], "run-parts")
+	case KindUnit:
+		p := d["path"]
+		if isUserUnitPath(p) || riskyExe(strings.TrimLeft(firstWord(d["exec_start"]), "-@:+!")) {
+			return false
+		}
+		if rest, ok := strings.CutPrefix(p, "/etc/systemd/system/"); ok {
+			// Units placed directly in /etc/systemd/system are admin-made;
+			// ones linked into a .wants folder normally point at a packaged
+			// unit, so they pass when their program is a system one.
+			return strings.Contains(rest, "/") && systemProgram(firstWord(d["exec_start"]))
+		}
+		return true
+	case KindUser:
+		uid, err := strconv.Atoi(d["uid"])
+		if err != nil {
+			return false
+		}
+		if d["name"] == "root" && uid == 0 {
+			return true
+		}
+		return uid != 0 && (uid < 1000 || uid == 65534) && !loginShell(d["shell"])
 	}
 	return true
+}
+
+// commonPorts are system services that listen on the network on a stock
+// Linux server: SSH, DNS, DHCP client, chrony and mDNS.
+var commonPorts = map[string]bool{"22": true, "53": true, "68": true, "323": true, "546": true, "5353": true}
+
+func loopback(addr string) bool {
+	return strings.HasPrefix(addr, "127.") || addr == "::1" || addr == "[::1]" || addr == "localhost"
+}
+
+func loginShell(sh string) bool {
+	if sh == "" {
+		return false
+	}
+	for _, s := range []string{"nologin", "false", "/sync", "/halt", "/shutdown"} {
+		if strings.HasSuffix(sh, s) {
+			return false
+		}
+	}
+	return true
+}
+
+func systemProgram(p string) bool {
+	p = strings.TrimLeft(p, "-@:+!")
+	for _, d := range []string{"/usr/", "/bin/", "/sbin/", "/lib/", "/snap/"} {
+		if strings.HasPrefix(p, d) {
+			return true
+		}
+	}
+	return false
+}
+
+func firstWord(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexAny(s, " \t"); i >= 0 {
+		return s[:i]
+	}
+	return s
 }
 
 func riskyExe(exe string) bool {

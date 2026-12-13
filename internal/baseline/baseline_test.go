@@ -218,3 +218,49 @@ func TestQuestion(t *testing.T) {
 		}
 	}
 }
+
+func TestLowRisk(t *testing.T) {
+	m := func(kv ...string) map[string]string {
+		d := map[string]string{}
+		for i := 0; i+1 < len(kv); i += 2 {
+			d[kv[i]] = kv[i+1]
+		}
+		return d
+	}
+	cases := []struct {
+		name string
+		it   Item
+		want bool
+	}{
+		{"finding", Item{Kind: KindFinding, Data: m("severity", "low")}, false},
+		{"ssh key", Item{Kind: KindSSHKey, Data: m("user", "deploy")}, false},
+		{"system program", Item{Kind: KindProcessExe, Data: m("exe", "/usr/sbin/cron")}, true},
+		{"program in tmp", Item{Kind: KindProcessExe, Data: m("exe", "/tmp/.x")}, false},
+		{"deleted program", Item{Kind: KindProcessExe, Data: m("exe", "/usr/bin/x (deleted)")}, false},
+		{"sshd", Item{Kind: KindListener, Data: m("addr", "0.0.0.0", "port", "22", "exe", "/usr/sbin/sshd")}, true},
+		{"loopback db", Item{Kind: KindListener, Data: m("addr", "127.0.0.1", "port", "5432")}, true},
+		{"open odd port", Item{Kind: KindListener, Data: m("addr", "0.0.0.0", "port", "4444")}, false},
+		{"loopback from tmp", Item{Kind: KindListener, Data: m("addr", "127.0.0.1", "port", "9000", "exe", "/dev/shm/x")}, false},
+		{"stock crontab", Item{Kind: KindCron, Data: m("source", "/etc/crontab", "command", "cd / && run-parts --report /etc/cron.hourly")}, true},
+		{"cron.d job", Item{Kind: KindCron, Data: m("source", "/etc/cron.d/x", "command", "/tmp/a")}, false},
+		{"user crontab", Item{Kind: KindCron, Data: m("source", "/var/spool/cron/crontabs/deploy", "command", "/home/deploy/x")}, false},
+		{"packaged unit", Item{Kind: KindUnit, Data: m("path", "/lib/systemd/system/ssh.service", "exec_start", "/usr/sbin/sshd -D")}, true},
+		{"admin unit", Item{Kind: KindUnit, Data: m("path", "/etc/systemd/system/x.service", "exec_start", "/usr/bin/x")}, false},
+		{"wants link", Item{Kind: KindUnit, Data: m("path", "/etc/systemd/system/multi-user.target.wants/nginx.service", "exec_start", "/usr/sbin/nginx")}, true},
+		{"wants with local program", Item{Kind: KindUnit, Data: m("path", "/etc/systemd/system/multi-user.target.wants/x.service", "exec_start", "/opt/x/run")}, false},
+		{"packaged unit from tmp", Item{Kind: KindUnit, Data: m("path", "/lib/systemd/system/x.service", "exec_start", "-/tmp/x")}, false},
+		{"user unit", Item{Kind: KindUnit, Data: m("path", "/home/a/.config/systemd/user/x.service", "exec_start", "/usr/bin/x")}, false},
+		{"root", Item{Kind: KindUser, Data: m("name", "root", "uid", "0", "shell", "/bin/bash")}, true},
+		{"daemon", Item{Kind: KindUser, Data: m("name", "daemon", "uid", "1", "shell", "/usr/sbin/nologin")}, true},
+		{"nobody", Item{Kind: KindUser, Data: m("name", "nobody", "uid", "65534", "shell", "/usr/sbin/nologin")}, true},
+		{"system uid with shell", Item{Kind: KindUser, Data: m("name", "svc-backup", "uid", "999", "shell", "/bin/bash")}, false},
+		{"human", Item{Kind: KindUser, Data: m("name", "nick", "uid", "1000", "shell", "/usr/sbin/nologin")}, false},
+		{"second uid 0", Item{Kind: KindUser, Data: m("name", "toor", "uid", "0", "shell", "/usr/sbin/nologin")}, false},
+		{"bad uid", Item{Kind: KindUser, Data: m("name", "x", "uid", "?")}, false},
+	}
+	for _, c := range cases {
+		if got := LowRisk(c.it); got != c.want {
+			t.Errorf("%s: LowRisk = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
