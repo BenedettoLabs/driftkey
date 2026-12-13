@@ -28,11 +28,14 @@ const (
 	KindUnit       = "unit"
 	KindSSHKey     = "sshkey"
 	KindProcessExe = "process_exe"
+	KindFile       = "file"
+	KindModule     = "module"
+	KindSUID       = "suid"
 	KindFinding    = "finding"
 )
 
 // Kinds lists every kind, in the order triage walks them.
-var Kinds = []string{KindListener, KindUser, KindCron, KindUnit, KindSSHKey, KindProcessExe, KindFinding}
+var Kinds = []string{KindListener, KindUser, KindCron, KindUnit, KindSSHKey, KindFile, KindSUID, KindModule, KindProcessExe, KindFinding}
 
 // ValidKind reports whether k is a known kind.
 func ValidKind(k string) bool {
@@ -171,6 +174,30 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 		})
 	}
 
+	for _, wf := range f.Files {
+		add(Item{
+			// The content is data, so an edited file shows up as changed.
+			Kind:  KindFile,
+			Key:   part(wf.Path),
+			Label: wf.Path,
+			Data: map[string]string{"path": wf.Path, "sha256": wf.SHA256, "size": strconv.FormatInt(wf.Size, 10),
+				"owner": wf.Owner, "mode": wf.Mode, "content": fileContent(wf.Lines)},
+		})
+	}
+
+	for _, m := range f.Modules {
+		l := m.Name
+		if m.Taint != "" {
+			l += " (" + m.Taint + ")"
+		}
+		add(Item{Kind: KindModule, Key: part(m.Name), Label: l, Data: map[string]string{"name": m.Name, "taint": m.Taint}})
+	}
+
+	for _, s := range f.SUID {
+		add(Item{Kind: KindSUID, Key: part(s.Path), Label: fmt.Sprintf("%s (%s, mode %s)", s.Path, s.Owner, s.Mode),
+			Data: map[string]string{"path": s.Path, "owner": s.Owner, "mode": s.Mode}})
+	}
+
 	// Programs whose file was deleted are findings, never baseline.
 	for _, p := range f.Processes {
 		if p.Exe == "" || strings.HasSuffix(p.Exe, " (deleted)") {
@@ -207,6 +234,15 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 		return out[i].Key < out[j].Key
 	})
 	return out
+}
+
+// fileContent joins a watched file's lines for display, capped.
+func fileContent(lines []string) string {
+	s := strings.Join(lines, "\n")
+	if r := []rune(s); len(r) > 2000 {
+		s = string(r[:2000]) + "\n..."
+	}
+	return s
 }
 
 func kindOrder(k string) int {

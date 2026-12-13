@@ -55,6 +55,9 @@ var kindTitles = map[string]string{
 	baseline.KindCron:       "Scheduled jobs",
 	baseline.KindUnit:       "Systemd units",
 	baseline.KindSSHKey:     "SSH keys",
+	baseline.KindFile:       "Startup files and sudo rules",
+	baseline.KindSUID:       "Programs that run with their owner's rights",
+	baseline.KindModule:     "Kernel modules",
 	baseline.KindProcessExe: "Programs",
 	baseline.KindFinding:    "Detections",
 }
@@ -68,7 +71,7 @@ func toItem(it store.Item) baseline.Item {
 
 // persistKinds are the item kinds attackers use to keep access, plus
 // ports open to the network; a bulk accept names the ones it takes.
-var persistKinds = map[string]bool{baseline.KindCron: true, baseline.KindUnit: true, baseline.KindSSHKey: true, baseline.KindUser: true, baseline.KindListener: true}
+var persistKinds = map[string]bool{baseline.KindCron: true, baseline.KindUnit: true, baseline.KindSSHKey: true, baseline.KindUser: true, baseline.KindListener: true, baseline.KindFile: true, baseline.KindSUID: true, baseline.KindModule: true}
 
 // protected reports whether an item must be reviewed one by one: a high or
 // critical detection is never accepted in bulk.

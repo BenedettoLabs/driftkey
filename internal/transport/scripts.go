@@ -115,3 +115,34 @@ while IFS=: read -r u x uid gid gecos home shell; do
 done < /etc/passwd
 exit 0
 `
+
+// watchedFilesScript prints the shell startup files, the dynamic loader's
+// preload list and the sudo rules, each under a "<nonce> FILE <path>"
+// header. The first line after a header is "#DK <sha256> <bytes>
+// <owner>:<mode>", written by the script; then come the file's lines that
+// are not blank or comments, at most 60, each cut to 512 bytes.
+const watchedFilesScript = prelude + `
+for f in /etc/ld.so.preload /etc/sudoers /etc/sudoers.d/* /etc/profile /etc/profile.d/* /etc/bash.bashrc /etc/environment /etc/zsh/zshrc /etc/zsh/zshenv /root/.bashrc /root/.profile /root/.bash_profile /root/.bash_login /root/.zshrc /home/*/.bashrc /home/*/.profile /home/*/.bash_profile /home/*/.bash_login /home/*/.zshrc; do
+  [ -f "$f" ] || continue
+  v=$f; c
+  printf "%s FILE %s\n" "$M" "$v"
+  h=$(sha256sum "$f" 2>/dev/null); h=${h%% *}
+  s=$(wc -c < "$f" 2>/dev/null)
+  v=$(stat -c %U:%a "$f" 2>/dev/null); c
+  printf "#DK %s %s %s\n" "$h" "$s" "$v"
+  grep -v "^[[:space:]]*#" "$f" 2>/dev/null | grep -v "^[[:space:]]*$" | head -n 60 | cut -c1-512
+done
+exit 0
+`
+
+// suidScript prints one "<path><TAB><owner>:<mode>" line per set-user-id or
+// set-group-id file on the local file systems of the usual program and data
+// directories, then "#END". Container image layers are skipped.
+const suidScript = cfunc + `
+find /usr /bin /sbin /opt /srv /home /root /tmp /var /dev/shm -xdev \( -path /var/lib/docker -o -path /var/lib/containers -o -path /var/lib/lxcfs \) -prune -o -type f \( -perm -4000 -o -perm -2000 \) -print 2>/dev/null | head -n 2000 | while IFS= read -r f; do
+  v=$f; c; p=$v
+  v=$(stat -c %U:%a "$f" 2>/dev/null); c
+  printf "%s\t%s\n" "$p" "$v"
+done
+printf "#END\n"
+`

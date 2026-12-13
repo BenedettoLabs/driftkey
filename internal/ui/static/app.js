@@ -123,12 +123,14 @@
 
   var KIND_LABELS = {
     listener: 'Listening ports', user: 'Accounts', cron: 'Scheduled jobs', unit: 'Services',
-    sshkey: 'SSH keys', process_exe: 'Programs running', finding: 'Findings'
+    sshkey: 'SSH keys', file: 'Startup files and sudo rules', suid: 'Programs with owner rights', module: 'Kernel modules',
+    process_exe: 'Programs running', finding: 'Findings'
   };
-  var KIND_ORDER = ['listener', 'user', 'cron', 'unit', 'sshkey', 'process_exe', 'finding'];
+  var KIND_ORDER = ['listener', 'user', 'cron', 'unit', 'sshkey', 'file', 'suid', 'module', 'process_exe', 'finding'];
   var KIND_SINGULAR = {
     listener: 'listening port', user: 'account', cron: 'scheduled job', unit: 'service',
-    sshkey: 'SSH key', process_exe: 'program', finding: 'finding'
+    sshkey: 'SSH key', file: 'startup file', suid: 'owner-rights program', module: 'kernel module',
+    process_exe: 'program', finding: 'finding'
   };
 
   function isRunning(target) { return state.running[target] === true; }

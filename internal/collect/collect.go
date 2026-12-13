@@ -31,14 +31,17 @@ type Host struct {
 
 // Facts is everything collected from one host.
 type Facts struct {
-	Host        Host        `json:"host"`
-	CollectedAt time.Time   `json:"collected_at"`
-	Processes   []Process   `json:"processes"`
-	Sockets     []Socket    `json:"sockets"`
-	Users       []User      `json:"users"`
-	Cron        []CronEntry `json:"cron"`
-	Units       []Unit      `json:"units"`
-	Keys        []AuthKey   `json:"keys"`
+	Host        Host          `json:"host"`
+	CollectedAt time.Time     `json:"collected_at"`
+	Processes   []Process     `json:"processes"`
+	Sockets     []Socket      `json:"sockets"`
+	Users       []User        `json:"users"`
+	Cron        []CronEntry   `json:"cron"`
+	Units       []Unit        `json:"units"`
+	Keys        []AuthKey     `json:"keys"`
+	Files       []WatchedFile `json:"files"`
+	Modules     []Module      `json:"modules"`
+	SUID        []SUIDFile    `json:"suid"`
 }
 
 // All runs every collector against t. A collector that fails is recorded in
@@ -74,6 +77,9 @@ func All(ctx context.Context, t transport.Transport) (Facts, []error) {
 	step("cron", func() (err error) { f.Cron, err = Cron(ctx, t); return })
 	step("systemd", func() (err error) { f.Units, err = Units(ctx, t); return })
 	step("authorized_keys", func() (err error) { f.Keys, err = AuthorizedKeys(ctx, t); return })
+	step("files", func() (err error) { f.Files, err = WatchedFiles(ctx, t); return })
+	step("modules", func() (err error) { f.Modules, err = Modules(ctx, t); return })
+	step("suid", func() (err error) { f.SUID, err = SUID(ctx, t); return })
 	return f, errs
 }
 

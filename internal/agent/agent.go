@@ -229,6 +229,12 @@ func itemName(it baseline.Item) string {
 		return "key " + d["fingerprint"]
 	case baseline.KindProcessExe:
 		return "program " + d["exe"]
+	case baseline.KindFile:
+		return "file " + d["path"]
+	case baseline.KindModule:
+		return "module " + d["name"]
+	case baseline.KindSUID:
+		return "setuid " + d["path"]
 	case baseline.KindFinding:
 		return "detection " + d["check_id"]
 	}

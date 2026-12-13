@@ -84,6 +84,22 @@ func AuthorizedKeys() Command {
 	return script("authorized-keys", authorizedKeysScript, true)
 }
 
+// WatchedFiles prints shell startup files, /etc/ld.so.preload and the sudo
+// rules with their hash, size, owner and mode.
+func WatchedFiles() Command {
+	return script("watched-files", watchedFilesScript, true)
+}
+
+// KernelModules reads the loaded kernel modules.
+func KernelModules() Command {
+	return Command{id: "modules", argv: []string{"cat", "/proc/modules"}}
+}
+
+// SUIDFiles lists set-user-id and set-group-id files.
+func SUIDFiles() Command {
+	return script("suid", suidScript, true)
+}
+
 // KernelRelease returns the kernel release, e.g. "6.14.0-27-generic".
 func KernelRelease() Command {
 	return Command{id: "uname-r", argv: []string{"uname", "-r"}}

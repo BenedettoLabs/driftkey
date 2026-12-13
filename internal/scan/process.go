@@ -199,7 +199,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	for _, ch := range delta.Changed {
 		id := ch.New.ID()
 		op := store.OpUpdate
-		if ch.New.Kind == baseline.KindUnit && !deep && unitMoved(ch.Old, ch.New) {
+		if !deep && contentMoved(ch.Old, ch.New) {
 			if status[id] != store.StatusSuspicious {
 				op = store.OpRepend
 				status[id] = store.StatusPending
@@ -283,6 +283,18 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 // unitMoved reports whether a unit now runs something else: its program
 // changed, or the symlink points elsewhere. A link recorded for the first
 // time (baselines taken before links were collected) is not a change.
+// contentMoved reports a change that matters: a unit that runs something
+// else, or a watched file whose content changed.
+func contentMoved(old, cur baseline.Item) bool {
+	switch cur.Kind {
+	case baseline.KindUnit:
+		return unitMoved(old, cur)
+	case baseline.KindFile:
+		return old.Data["sha256"] != cur.Data["sha256"]
+	}
+	return false
+}
+
 func unitMoved(old, cur baseline.Item) bool {
 	if old.Data["exec_hash"] != cur.Data["exec_hash"] {
 		return true

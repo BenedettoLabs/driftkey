@@ -30,7 +30,7 @@ func runCheck(t *testing.T, id string, f collect.Facts) []Finding {
 }
 
 func TestChecksMetadata(t *testing.T) {
-	want := map[string]string{"P1": "T1070.004", "P2": "T1105", "P3": "T1505.003", "P4": "T1036.004", "P5": "T1059.004"}
+	want := map[string]string{"P1": "T1070.004", "P2": "T1105", "P3": "T1505.003", "P4": "T1036.004", "P5": "T1059.004", "S5": "T1574.006", "A3": "T1548.001"}
 	got := map[string]string{}
 	for _, c := range All() {
 		got[c.ID()] = c.Technique()
@@ -319,5 +319,39 @@ func TestSeverityRank(t *testing.T) {
 	}
 	if Severity("bogus").Rank() != 0 {
 		t.Error("unknown severity should rank 0")
+	}
+}
+
+func TestS5Preload(t *testing.T) {
+	f := collect.Facts{Files: []collect.WatchedFile{
+		{Path: "/etc/ld.so.preload", SHA256: "ab", Lines: []string{"/usr/lib/libx.so"}},
+		{Path: "/etc/profile", SHA256: "cd", Lines: []string{"/usr/lib/libx.so"}},
+	}}
+	got := preload{}.Run(f)
+	if len(got) != 1 || got[0].Severity != Critical || got[0].Key != "S5:ab" {
+		t.Errorf("findings = %+v", got)
+	}
+	f.Files[0].Lines = nil
+	if got := (preload{}).Run(f); len(got) != 0 {
+		t.Errorf("empty preload flagged: %+v", got)
+	}
+}
+
+func TestA3RiskySUID(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{"/usr/bin/sudo", false},
+		{"/tmp/.x", true},
+		{"/home/deploy/sh", true},
+		{"/usr/lib/.hidden/su", true},
+		{"/var/www/html/x", true},
+		{"/opt/app/bin/helper", false},
+	} {
+		got := riskySUID{}.Run(collect.Facts{SUID: []collect.SUIDFile{{Path: tc.path, Owner: "root", Mode: "4755"}}})
+		if (len(got) == 1) != tc.want {
+			t.Errorf("%s: %+v", tc.path, got)
+		}
 	}
 }

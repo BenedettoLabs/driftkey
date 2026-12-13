@@ -1,0 +1,8 @@
+/usr/bin/sudo	root:4755
+/usr/bin/passwd	root:4755
+/usr/lib/dbus-1.0/dbus-daemon-launch-helper	root:4754
+/usr/sbin/unix_chkpwd	root:2755
+/tmp/.x	root:4755
+relative/path	root:4755
+/usr/bin/odd	root:47x5
+#END

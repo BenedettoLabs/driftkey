@@ -327,3 +327,49 @@ func TestAllStopsWhenContextEnds(t *testing.T) {
 		t.Errorf("errs = %v procs = %d", errs, len(f.Processes))
 	}
 }
+
+func TestParseWatchedFiles(t *testing.T) {
+	files := ParseWatchedFiles(fixture(t, "files_ubuntu.txt"))
+	var paths []string
+	for _, f := range files {
+		paths = append(paths, f.Path)
+	}
+	want := "/etc/sudoers /etc/sudoers.d/90-cloud-init-users /etc/profile.d/bash_completion.sh /etc/profile.d/evil.sh /etc/ld.so.preload"
+	if got := strings.Join(paths, " "); got != want {
+		t.Fatalf("paths = %s", got)
+	}
+	s := files[0]
+	if s.Owner != "root" || s.Mode != "440" || s.Size != 1831 || len(s.Lines) != 5 || s.Lines[2] != "root ALL=(ALL:ALL) ALL" {
+		t.Errorf("sudoers = %+v", s)
+	}
+	evil := files[3]
+	if len(evil.Lines) != 2 || !strings.Contains(evil.Lines[1], "/dev/tcp/") {
+		t.Errorf("forged header split the file: %+v", evil)
+	}
+	if p := files[4]; p.Size != 0 || len(p.Lines) != 0 {
+		t.Errorf("empty preload = %+v", p)
+	}
+}
+
+func TestParseSUID(t *testing.T) {
+	files, complete := ParseSUID(fixture(t, "suid_ubuntu.txt"))
+	if !complete || len(files) != 6 {
+		t.Fatalf("complete=%v files=%+v", complete, files)
+	}
+	if f := files[4]; f.Path != "/tmp/.x" || f.Owner != "root" || f.Mode != "4755" {
+		t.Errorf("tmp = %+v", f)
+	}
+	if f := files[5]; f.Path != "/usr/bin/odd" || f.Mode != "" {
+		t.Errorf("bad mode kept: %+v", f)
+	}
+	if _, complete := ParseSUID([]byte("/usr/bin/sudo\troot:4755\n")); complete {
+		t.Error("cut-off output reported complete")
+	}
+}
+
+func TestParseModules(t *testing.T) {
+	mods := ParseModules(fixture(t, "modules_ubuntu.txt"))
+	if len(mods) != 3 || mods[2].Name != "vboxguest" || mods[2].Taint != "OE" || mods[0].Taint != "" {
+		t.Errorf("modules = %+v", mods)
+	}
+}

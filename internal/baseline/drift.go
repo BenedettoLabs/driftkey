@@ -18,6 +18,10 @@ const (
 	CheckSSHKey   = "S3"
 	CheckAccount  = "A1"
 	CheckProgram  = "X1"
+	CheckProfile  = "S4"
+	CheckModule   = "S6"
+	CheckSudoers  = "A2"
+	CheckSUID     = "A3"
 )
 
 // DriftCheckID returns the drift check that reports a new item of the kind,
@@ -36,9 +40,46 @@ func DriftCheckID(kind string) string {
 		return CheckAccount
 	case KindProcessExe:
 		return CheckProgram
+	case KindFile:
+		return CheckProfile
+	case KindModule:
+		return CheckModule
+	case KindSUID:
+		return CheckSUID
 	}
 	return ""
 }
+
+// driftID is the drift check for an item, "" when it has none. Items that
+// a direct check already reports (the preload list, set-user-id files in
+// odd places) get no second finding.
+func driftID(it Item) string {
+	switch it.Kind {
+	case KindFile:
+		p := it.Data["path"]
+		if p == checks.PreloadPath {
+			return ""
+		}
+		if isSudoers(p) {
+			return CheckSudoers
+		}
+	case KindSUID:
+		if checks.RiskySUIDDir(it.Data["path"]) {
+			return ""
+		}
+	}
+	return DriftCheckID(it.Kind)
+}
+
+func isSudoers(p string) bool { return p == "/etc/sudoers" || strings.HasPrefix(p, "/etc/sudoers.d/") }
+
+// riskyContent matches shell startup or sudo lines that attackers write:
+// downloads piped to a shell, network redirections, decoders, programs in
+// temporary folders, preloads, and command hooks.
+var riskyContent = regexp.MustCompile(`(?i)((curl|wget)\b[^|]*\|\s*(ba|z|da)?sh\b|/dev/(tcp|udp)/|\bnc(at)?\s+-[a-z]*e\b|\bsocat\b|base64\s+(-d|--decode)|/tmp/|/dev/shm/|/var/tmp/|LD_PRELOAD|PROMPT_COMMAND|trap\s+.*\bDEBUG\b|\balias\s+(sudo|su|ssh|passwd)=)`)
+
+// RiskyFileContent reports a watched file whose lines look like an attacker's.
+func RiskyFileContent(content string) bool { return riskyContent.MatchString(content) }
 
 var riskyDirs = []string{"/tmp/", "/dev/shm/", "/var/tmp/"}
 
@@ -76,6 +117,21 @@ func LowRisk(it Item) bool {
 			return strings.Contains(rest, "/") && systemProgram(firstWord(d["exec_start"]))
 		}
 		return true
+	case KindFile:
+		if d["path"] == checks.PreloadPath {
+			return d["size"] == "0" || d["content"] == ""
+		}
+		if RiskyFileContent(d["content"]) {
+			return false
+		}
+		// A sudo rule that needs no password is worth a look on a first scan.
+		return !(isSudoers(d["path"]) && strings.Contains(strings.ToUpper(d["content"]), "NOPASSWD"))
+	case KindModule:
+		// Out-of-tree or unsigned modules are rare on a plain server.
+		return !strings.ContainsAny(d["taint"], "OE")
+	case KindSUID:
+		p := d["path"]
+		return !checks.RiskySUIDDir(p) && (strings.HasPrefix(p, "/usr/") || strings.HasPrefix(p, "/bin/") || strings.HasPrefix(p, "/sbin/") || strings.HasPrefix(p, "/snap/"))
 	case KindUser:
 		uid, err := strconv.Atoi(d["uid"])
 		if err != nil {
@@ -166,7 +222,7 @@ func riskyExe(exe string) bool {
 // when old is not nil, a unit that changed. ok is false for kinds without a
 // drift check. The finding's Key is "<check id>:<item key>".
 func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
-	id := DriftCheckID(it.Kind)
+	id := driftID(it)
 	if id == "" {
 		return f, false
 	}
@@ -221,6 +277,45 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 			f.Severity = checks.Critical
 			f.Detail += " This account has user id 0, which means it has full administrator (root) powers."
 		}
+	case KindFile:
+		delete(f.Evidence, "content")
+		if d["content"] != "" {
+			f.Evidence["lines"] = d["content"]
+		}
+		verb := "New"
+		if old != nil {
+			verb = "Changed"
+			f.Evidence["previous_sha256"] = old.Data["sha256"]
+		}
+		if id == CheckSudoers {
+			f.Technique, f.Severity = "T1548.003", checks.High
+			f.Title = fmt.Sprintf("%s sudo rules: %s", verb, d["path"])
+			f.Detail = "The rules that decide who may run commands as root are different from the baseline. Attackers add rules (often with NOPASSWD) so an account they control can become root at any time. " +
+				"If you or your configuration tools changed this file, mark it as expected."
+		} else {
+			f.Technique, f.Severity = "T1546.004", checks.Medium
+			f.Title = fmt.Sprintf("%s shell startup file: %s", verb, d["path"])
+			f.Detail = "This file runs every time someone logs in or opens a shell, and it is different from the baseline. Attackers hide commands here so they run again and again. " +
+				"Editing your own .bashrc is common and harmless; check that the lines are yours."
+		}
+		if RiskyFileContent(d["content"]) {
+			f.Severity = checks.High
+			f.Detail += " Its lines include a pattern attackers use (a download piped to a shell, a network redirection, a decoder, a temporary folder or a command hook)."
+		}
+	case KindModule:
+		f.Technique, f.Severity = "T1547.006", checks.Medium
+		f.Title = "New kernel module loaded: " + d["name"]
+		f.Detail = "A kernel module that was not loaded in the baseline is running inside the kernel, with full control of the machine. " +
+			"New hardware, drivers and software updates load modules too; rootkits do the same to hide."
+		if strings.ContainsAny(d["taint"], "OE") {
+			f.Severity = checks.High
+			f.Detail += " The kernel marks this one as built outside the kernel tree or unsigned (" + d["taint"] + "), which ordinary distribution modules are not."
+		}
+	case KindSUID:
+		f.Technique, f.Severity = "T1548.001", checks.High
+		f.Title = "New program that runs with " + orUnknown(d["owner"]) + " rights: " + d["path"]
+		f.Detail = "This file has the set-user-id or set-group-id bit, so anyone who runs it gets its owner's rights, and it was not in the baseline. " +
+			"Package updates sometimes add one; attackers add them to get root back. Check that a package owns it (dpkg -S or rpm -qf)."
 	case KindProcessExe:
 		f.Technique, f.Severity = "T1036", checks.Low
 		f.Title = fmt.Sprintf("Program running for the first time: %s", d["exe"])
@@ -257,6 +352,15 @@ func Question(it Item) string {
 		return fmt.Sprintf("SSH key %s may log in as %s (from %s). Do you recognize it?", d["fingerprint"], d["user"], d["file"])
 	case KindProcessExe:
 		return fmt.Sprintf("Program %s was running. Is it expected on this host?", d["exe"])
+	case KindFile:
+		if isSudoers(d["path"]) {
+			return fmt.Sprintf("Sudo rules in %s (owner %s). Are these rules expected?", d["path"], d["owner"])
+		}
+		return fmt.Sprintf("Startup file %s (owner %s). Are its commands yours?", d["path"], d["owner"])
+	case KindModule:
+		return fmt.Sprintf("Kernel module %s is loaded. Is it expected on this host?", d["name"])
+	case KindSUID:
+		return fmt.Sprintf("%s runs with %s rights for anyone (mode %s). Is it expected?", d["path"], orUnknown(d["owner"]), d["mode"])
 	case KindFinding:
 		return fmt.Sprintf("Detection %s: %s. Is this known and harmless?", d["check_id"], it.Label)
 	}
