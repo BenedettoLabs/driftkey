@@ -106,6 +106,7 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 	if out.Removed == nil {
 		out.Removed = []baseline.Item{}
 	}
+	out.fillFixes()
 	return out, nil
 }
 

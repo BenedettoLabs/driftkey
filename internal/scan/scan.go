@@ -12,6 +12,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/collect"
 	"github.com/BenedettoLabs/driftkey/internal/config"
+	"github.com/BenedettoLabs/driftkey/internal/remedy"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
@@ -80,6 +81,23 @@ type Result struct {
 	AutoAccepted int             `json:"auto_accepted"`
 	Removed      []baseline.Item `json:"removed"`
 	FactsPruned  bool            `json:"facts_pruned,omitempty"`
+	// Fixes holds a response guide per finding, by finding key (or
+	// "<check>:<title>" for findings without one).
+	Fixes map[string]*remedy.Guide `json:"fixes"`
+}
+
+// fillFixes writes the response guide of every finding.
+func (r *Result) fillFixes() {
+	r.Fixes = map[string]*remedy.Guide{}
+	for _, f := range r.Findings {
+		if g := remedy.For(f); g != nil {
+			k := f.Key
+			if k == "" {
+				k = f.CheckID + ":" + f.Title
+			}
+			r.Fixes[k] = g
+		}
+	}
 }
 
 // NewResult builds a Result from collected facts, normalizing nil lists to
@@ -129,6 +147,7 @@ func NewResult(f collect.Facts, errs []error, findings []checks.Finding) *Result
 		r.SUID = []collect.SUIDFile{}
 	}
 	r.Removed = []baseline.Item{}
+	r.fillFixes()
 	return r
 }
 

@@ -424,6 +424,7 @@
           keys.length ? el('dl', { class: 'evidence' }, keys.map(function (k) {
             return [el('dt', { text: k }), el('dd', { class: 'mono', text: String(ev[k]) })];
           })) : null,
+          renderFix(a.fix),
           el('div', { class: 'item-actions' },
             el('a', { class: 'btn btn-small', href: scanHref(a.scan_id), text: 'Open scan' }),
             canDecide ? el('button', { class: 'btn btn-small btn-ok', type: 'button', disabled: !!busy[id], text: 'Expected, stop alerting',
@@ -1019,7 +1020,33 @@
       st === 'suspicious' ? 'You marked this as suspicious' : 'Not reviewed yet', text: STATUS_LABEL[st] });
   }
 
-  function renderFinding(f) {
+  // renderFix shows a finding's response guide, folded.
+  function renderFix(g) {
+    if (!g || typeof g !== 'object') return null;
+    function steps(list) {
+      return el('ol', { class: 'fix-steps' }, (list || []).map(function (st) {
+        var cmd = st && st.command ? String(st.command) : '';
+        return el('li', null, el('span', { text: String((st && st.text) || '') }),
+          cmd ? el('div', { class: 'fix-cmd' },
+            el('code', { class: 'mono', text: cmd }),
+            el('button', { class: 'btn btn-small', type: 'button', text: 'Copy', 'aria-label': 'Copy command',
+              onclick: function (e) {
+                var b = e.currentTarget;
+                if (navigator.clipboard) navigator.clipboard.writeText(cmd).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); });
+              } })) : null);
+      }));
+    }
+    return el('details', { class: 'details fix' },
+      el('summary', { text: 'How to respond' }),
+      g.note ? el('p', { class: 'fix-note', text: String(g.note) }) : null,
+      el('h4', { text: '1. Check what it is (read-only)' }), steps(g.investigate),
+      el('h4', { text: '2. Contain it (these change the host)' }), steps(g.contain),
+      g.verify ? el('h4', { text: '3. Confirm' }) : null,
+      g.verify ? el('p', { text: String(g.verify) }) : null,
+      el('p', { class: 'muted small', text: 'Driftkey never runs these for you. Review each command before running it on the host.' }));
+  }
+
+  function renderFinding(f, fixes) {
     var ev = f.evidence || {};
     var keys = Object.keys(ev).filter(function (k) { return String(ev[k]) !== ''; }).sort();
     var sev = sevClass(f.severity);
@@ -1034,7 +1061,8 @@
       el('p', { class: 'finding-detail', text: String(f.detail || '') }),
       keys.length ? el('dl', { class: 'evidence' }, keys.map(function (k) {
         return [el('dt', { text: k }), el('dd', { class: 'mono', text: String(ev[k]) })];
-      })) : null);
+      })) : null,
+      f.baseline_status !== 'baselined' && fixes ? renderFix(fixes[findingKey(f)]) : null);
   }
 
   var dismissedWarnings = {};  // scan id -> true
@@ -1057,11 +1085,11 @@
         }));
       box.appendChild(warn);
     }
-    active.forEach(function (f) { box.appendChild(renderFinding(f)); });
+    active.forEach(function (f) { box.appendChild(renderFinding(f, r.fixes || {})); });
     if (known.length) {
       box.appendChild(el('details', { class: 'details known-findings' },
         el('summary', { text: 'Known findings (' + known.length + '): accepted in the baseline' }),
-        known.map(renderFinding)));
+        known.map(function (f) { return renderFinding(f, null); })));
     }
     return box;
   }

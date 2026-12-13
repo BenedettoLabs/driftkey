@@ -33,6 +33,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/config"
+	"github.com/BenedettoLabs/driftkey/internal/remedy"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 	"github.com/BenedettoLabs/driftkey/internal/transport"
@@ -252,6 +253,8 @@ type alert struct {
 	store.Alert
 	// AI is the AI's note on the finding from the same scan, if any.
 	AI *agent.FindingNote `json:"ai,omitempty"`
+	// Fix is the response guide.
+	Fix *remedy.Guide `json:"fix,omitempty"`
 }
 
 // handleAlerts lists the active findings of every host's latest scan, worst
@@ -277,7 +280,7 @@ func (s *Server) handleAlerts(r *http.Request) (int, any) {
 			}
 			notes[a.ScanID] = m
 		}
-		row := alert{Alert: a}
+		row := alert{Alert: a, Fix: remedy.For(checks.Finding{CheckID: a.CheckID, Evidence: a.Evidence})}
 		if n, ok := m[agent.FindingID(checks.Finding{Key: a.Key, CheckID: a.CheckID, Title: a.Title})]; ok {
 			row.AI = &n
 		}

@@ -456,3 +456,12 @@ tr.flagged td:first-child { box-shadow: inset 3px 0 0 var(--sev-critical); }
 tr.row-new td { background: var(--warn-soft); }
 .pre-text { white-space: pre-wrap; }
 .data-table td { vertical-align: top; }
+
+/* response guide */
+.fix { margin-top: 10px; }
+.fix h4 { font-size: 13px; margin: 10px 0 4px; }
+.fix-steps { margin: 0 0 4px 18px; padding: 0; }
+.fix-steps li { margin: 6px 0; }
+.fix-cmd { display: flex; align-items: flex-start; gap: 8px; margin-top: 4px; }
+.fix-cmd code { flex: 1; display: block; padding: 6px 8px; background: var(--surface-2); border-radius: 6px; font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.fix-note { padding: 8px 10px; background: var(--warn-soft); color: var(--warn); border-radius: 6px; }
