@@ -409,3 +409,17 @@ tr.flagged td:first-child { box-shadow: inset 3px 0 0 var(--sev-critical); }
   .triage-item { margin-left: 8px; margin-right: 8px; }
   .evidence { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* AI triage */
+.ai-card h2 { margin-top: 0; }
+.ai-summary { font-size: 15px; line-height: 1.5; }
+.ai-note { border-top: 1px solid var(--border, #ddd); padding: 10px 0; }
+.ai-note p { margin: 6px 0; }
+.ai-note-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.ai-steps { margin: 4px 0 0; padding-left: 20px; }
+.ai-steps li { margin: 2px 0; }
+.ai-hint { margin: 6px 0; padding: 6px 10px; border-left: 3px solid var(--border, #ccc); font-size: 13.5px; }
+.ai-hint.ai-normal { border-left-color: var(--ok, #2f855a); }
+.ai-hint.ai-suspicious { border-left-color: var(--bad, #c53030); }
+.ai-hint.ai-unsure { border-left-color: var(--warn); }
+.spinner-inline { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; }

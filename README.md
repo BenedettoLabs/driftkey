@@ -116,6 +116,25 @@ and `POST /api/hosts/{target}/baseline/decisions` (all or none are applied).
 Driftkey pins each host's SSH key on first contact in
 `~/.local/share/driftkey/known_hosts` and refuses to connect if it changes.
 
+## AI triage
+
+Driftkey can ask an AI model to explain a scan in plain English and suggest an answer for
+each item waiting for review. Run `driftkey init` to pick one and test it:
+
+- **Ollama** on your own computer: free and private (`ollama pull llama3.1:8b`).
+- **Claude**: the best results. Sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`.
+- **OpenAI** or any OpenAI-compatible server (LM Studio, vLLM, OpenRouter...).
+
+After that, `driftkey scan` adds an AI section to its output, `driftkey explain <host>` asks again,
+`driftkey triage` shows the AI's suggestion next to each question, and the dashboard has an
+**Explain with AI** button. `--no-ai` skips it. Keys are never written to the config: it names the
+environment variable that holds the key.
+
+The AI only advises. Findings always come from Driftkey's own checks, nothing is accepted for
+you, and everything collected from a host is sent as untrusted data (an attacker can write text
+into process names or cron jobs). With `ai.redact: true` (the default), passwords, tokens and
+private keys are masked before anything leaves your machine.
+
 ## Test lab (macOS)
 
 The lab runs Ubuntu target VMs on your Mac with [Lima](https://lima-vm.io/):

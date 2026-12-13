@@ -1,0 +1,61 @@
+package ui
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/BenedettoLabs/driftkey/internal/ai"
+	"github.com/BenedettoLabs/driftkey/internal/collect"
+	"github.com/BenedettoLabs/driftkey/internal/config"
+	"github.com/BenedettoLabs/driftkey/internal/scan"
+	"github.com/BenedettoLabs/driftkey/internal/store"
+)
+
+type harnessAI struct{}
+
+func (harnessAI) Complete(context.Context, ai.Request) (string, error) {
+	time.Sleep(500 * time.Millisecond)
+	return `{"summary":"A program is running from /tmp and listening on port 4444. Treat this host as possibly compromised and investigate the process first.",
+"findings":[{"id":"F1","verdict":"likely_malicious","explanation":"A shell connected to a network socket is a classic reverse shell.","next_steps":["Run ps -fp 9 to see who started it","Check ss -tnp for the remote address"]},{"id":"F2","verdict":"suspicious","explanation":"Programs in /tmp are rarely legitimate."}],
+"review":[{"id":"R1","recommendation":"unsure","reason":"Confirm you created the deploy account."},{"id":"R2","recommendation":"suspicious","reason":"Port 4444 is commonly used by attack tools."}]}`, nil
+}
+func (harnessAI) Name() string { return "fake/harness" }
+
+// TestHarness serves a demo dashboard for manual or browser checks:
+// DK_UI_HARNESS=127.0.0.1:8799 go test ./internal/ui -run TestHarness -timeout 0
+func TestHarness(t *testing.T) {
+	addr := os.Getenv("DK_UI_HARNESS")
+	if addr == "" {
+		t.Skip("set DK_UI_HARNESS to serve the demo dashboard")
+	}
+	st, err := store.Open(context.Background(), t.TempDir()+"/dk.db", "90d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.SSH.ConfigFiles = nil
+	cfg.AI.Provider = "openai"
+	facts := collect.Facts{
+		Host:  collect.Host{Hostname: "web", Kernel: "Linux"},
+		Users: []collect.User{{Name: "root", UID: 0, Shell: "/bin/bash"}, {Name: "deploy", UID: 1000, Shell: "/bin/bash"}},
+		Sockets: []collect.Socket{
+			{Proto: "tcp", State: "LISTEN", LocalAddr: "0.0.0.0", LocalPort: 22, Procs: []collect.SocketProc{{Name: "sshd", PID: 1}}},
+			{Proto: "tcp", State: "LISTEN", LocalAddr: "0.0.0.0", LocalPort: 4444, Procs: []collect.SocketProc{{Name: ".x", PID: 9}}},
+		},
+		Processes: []collect.Process{{PID: 1, Exe: "/usr/sbin/sshd", Comm: "sshd", User: "root"}, {PID: 9, Exe: "/tmp/.x", Comm: ".x", User: "nobody", Cmdline: "/tmp/.x -l 4444"}},
+	}
+	s, err := New(Options{Config: cfg, Store: st, Version: "harness",
+		Scan: func(ctx context.Context, _ *config.Config, dest string, o scan.Options) (*scan.Result, error) {
+			return scan.Process(ctx, o.Store, scan.Meta{Target: dest, StartedAt: time.Now()}, facts, nil)
+		},
+		Provider: func(config.AI) (ai.Provider, error) { return harnessAI{}, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(os.Getenv("DK_UI_TOKEN_FILE"), []byte(s.Token()), 0o600)
+	t.Log(http.ListenAndServe(addr, s.Handler(addr)))
+}

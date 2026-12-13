@@ -584,7 +584,8 @@
         T.items = (d.items || []).map(function (it) {
           var data = it.data && typeof it.data === 'object' ? it.data : {};
           return { uid: ++uidCounter, kind: String(it.kind), key: String(it.key), label: String(it.label || ''),
-            question: String(it.question || it.label || ''), data: data, status: String(it.status), optimistic: null };
+            question: String(it.question || it.label || ''), data: data, status: String(it.status), optimistic: null,
+            ai: it.ai && typeof it.ai === 'object' ? { recommendation: String(it.ai.recommendation || ''), reason: String(it.ai.reason || '') } : null };
         });
         T.loaded = true;
         draw();
@@ -683,6 +684,8 @@
           severe ? el('span', { class: 'pill pill-warn', text: 'Needs your individual decision' }) : null,
           flagged ? el('span', { class: 'pill pill-bad', text: 'Flagged as suspicious by the first scan' }) : null),
         el('p', { class: 'item-question', text: it.question }),
+        it.ai ? el('p', { class: 'ai-hint ai-' + (RECS[it.ai.recommendation] ? it.ai.recommendation : 'unsure') },
+          el('strong', { text: 'AI: ' + (RECS[it.ai.recommendation] || RECS.unsure) + '. ' }), it.ai.reason) : null,
         el('div', { class: 'item-label mono', title: it.label, text: it.label }),
         keys.length ? el('dl', { class: 'evidence' }, keys.map(function (k) {
           var v = String(it.data[k]);
@@ -934,6 +937,88 @@
     return box;
   }
 
+  var VERDICTS = {
+    likely_malicious: ['likely malicious', 'pill pill-bad'],
+    suspicious: ['suspicious', 'pill pill-warn'],
+    likely_benign: ['likely harmless', 'pill pill-ok'],
+    unclear: ['unclear', 'pill']
+  };
+  var RECS = { normal: 'looks normal', suspicious: 'looks suspicious', unsure: 'needs your confirmation' };
+
+  function findingKey(f) { return f.key ? String(f.key) : String(f.check_id || '') + ':' + String(f.title || ''); }
+
+  // The AI triage card: the saved report, a button to ask for one, or a
+  // note on how to turn AI on. Everything from the model is inserted as text.
+  function renderAI(scan, findings) {
+    var r = scan.result || {};
+    var aiInfo = (state.info && state.info.ai) || {};
+    var b = r.baseline || {};
+    var hasWork = findings.some(function (f) { return f.baseline_status !== 'baselined'; }) || (b.pending || 0) + (b.suspicious || 0) > 0;
+    var box = el('section', { class: 'card ai-card', 'aria-label': 'AI triage' });
+    var busy = false;
+    var errText = '';
+
+    function ask() {
+      busy = true; errText = ''; draw();
+      api('/api/scans/' + encodeURIComponent(scan.id) + '/ai', { method: 'POST' }).then(function (d) {
+        busy = false;
+        if (d && d.report) scan.ai = d.report; else errText = (d && d.message) || 'The AI returned nothing.';
+        draw();
+      }, function (err) {
+        busy = false;
+        if (err.status === 401) { showAuthScreen(); return; }
+        errText = err.message; draw();
+      });
+    }
+
+    function draw() {
+      clear(box);
+      var rep = scan.ai;
+      box.appendChild(el('h2', { text: 'AI triage' }));
+      if (busy) {
+        box.appendChild(el('p', { class: 'muted', role: 'status' }, el('span', { class: 'spinner spinner-inline' }), ' Asking ' + String(aiInfo.model || 'the AI') + '. This can take a minute…'));
+        return;
+      }
+      if (errText) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: errText }));
+      if (!rep) {
+        if (aiInfo.configured) {
+          box.appendChild(el('p', { class: 'muted', text: 'Have ' + String(aiInfo.model) + ' explain these results in plain English and suggest answers for the items waiting for review. Secrets are masked before anything is sent.' }));
+          box.appendChild(el('button', { class: 'btn btn-primary', type: 'button', text: 'Explain with AI', onclick: ask }));
+        } else {
+          box.appendChild(el('p', { class: 'muted', text: aiInfo.error ? 'AI is set up but not working: ' + aiInfo.error :
+            'AI explanations are off. To turn them on, add an "ai:" section to ~/.config/driftkey/config.yaml (a local Ollama model, Claude or OpenAI; see the README), then restart the dashboard.' }));
+        }
+        return;
+      }
+      box.appendChild(el('p', { class: 'muted small', text: 'From ' + String(rep.model || 'the AI') + '. The AI only advises: findings come from Driftkey\'s own checks, and nothing is changed for you.' }));
+      if (rep.summary) box.appendChild(el('p', { class: 'ai-summary', text: String(rep.summary) }));
+      var byKey = {};
+      findings.forEach(function (f) { byKey[findingKey(f)] = f; });
+      (rep.findings || []).forEach(function (n) {
+        var f = byKey[String(n.key)] || {};
+        var v = VERDICTS[n.verdict] || VERDICTS.unclear;
+        box.appendChild(el('div', { class: 'ai-note' },
+          el('div', { class: 'ai-note-head' },
+            el('span', { class: v[1], text: v[0] }), ' ',
+            el('strong', { text: String(f.title || n.key) })),
+          n.explanation ? el('p', { text: String(n.explanation) }) : null,
+          (n.next_steps || []).length ? el('ul', { class: 'ai-steps' }, n.next_steps.map(function (st) { return el('li', { text: String(st) }); })) : null));
+      });
+      var rv = rep.review || [];
+      if (rv.length) {
+        var c = { normal: 0, suspicious: 0, unsure: 0 };
+        rv.forEach(function (x) { if (c[x.recommendation] !== undefined) c[x.recommendation]++; });
+        box.appendChild(el('p', null, 'Suggestions for the items waiting for review: ' + c.normal + (c.normal === 1 ? ' looks' : ' look') + ' normal, ' + c.suspicious + (c.suspicious === 1 ? ' looks' : ' look') + ' suspicious, ' + c.unsure + (c.unsure === 1 ? ' needs' : ' need') + ' your confirmation. ',
+          el('a', { href: triageHref(scan.target), text: 'See them in Triage' })));
+      }
+      if (aiInfo.configured) box.appendChild(el('div', { class: 'item-actions' }, el('button', { class: 'btn btn-small', type: 'button', text: 'Ask again', onclick: ask })));
+    }
+
+    if (!scan.ai && !hasWork) return null;
+    draw();
+    return box;
+  }
+
   function kindName(k) { return KIND_SINGULAR[k] || String(k); }
 
   // "Changes since baseline": mode, baseline numbers, and removed items.
@@ -1162,6 +1247,7 @@
         text: 'First connection to this host: Driftkey pinned its SSH key (' + r.new_host_key + '). Future scans will refuse to connect if this key changes.' }) : null,
       (r.mode === 'deep' && ((r.baseline || {}).pending || (r.baseline || {}).suspicious)) ? deepBanner(scan.target, ((r.baseline || {}).pending || 0) + ((r.baseline || {}).suspicious || 0)) : null,
       renderFindings(scan, r, findings),
+      renderAI(scan, findings),
       renderChanges(scan, r),
       el('div', { class: 'tiles' },
         tile(countOr(counts.processes, items.length), 'Processes'),
@@ -1200,6 +1286,10 @@
   function init() {
     initToken();
     if (!token) { showAuthScreen(); return; }
+    window.addEventListener('hashchange', function () {
+      // A fresh private link pasted into an open tab: take its token.
+      if (/(?:^#|&)token=/.test(location.hash || '')) { initToken(); location.reload(); }
+    });
     window.addEventListener('hashchange', route);
     api('/api/info').then(function (d) {
       state.info = d;

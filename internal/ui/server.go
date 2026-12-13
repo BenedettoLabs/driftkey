@@ -23,9 +23,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
+	"github.com/BenedettoLabs/driftkey/internal/agent"
+	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/config"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
@@ -54,6 +57,8 @@ type Options struct {
 	Store *store.Store
 	// Scan runs one scan; tests replace it. Defaults to scan.Run.
 	Scan func(ctx context.Context, cfg *config.Config, dest string, o scan.Options) (*scan.Result, error)
+	// Provider builds the AI model client; tests replace it. Defaults to ai.New.
+	Provider func(config.AI) (ai.Provider, error)
 }
 
 // Scan is one entry in the scan history.
@@ -65,6 +70,8 @@ type Scan struct {
 	Started time.Time    `json:"started_at"`
 	Result  *scan.Result `json:"result,omitempty"`
 	Mode    string       `json:"mode,omitempty"`
+	// AI is the saved AI triage report, if one was made.
+	AI *agent.Report `json:"ai,omitempty"`
 }
 
 // Summary is a history entry without the full results.
@@ -88,6 +95,8 @@ type Server struct {
 	token string
 	slots chan struct{}
 
+	aiBusy atomic.Bool // one AI request at a time
+
 	mu     sync.Mutex
 	nextID int
 	scans  []*Scan // oldest first
@@ -100,6 +109,9 @@ func New(o Options) (*Server, error) {
 	}
 	if o.Scan == nil {
 		o.Scan = scan.Run
+	}
+	if o.Provider == nil {
+		o.Provider = ai.New
 	}
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -122,6 +134,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("GET /api/scans", s.api(s.handleListScans))
 	mux.HandleFunc("POST /api/scans", s.api(s.handleScan))
 	mux.HandleFunc("GET /api/scans/{id}", s.api(s.handleGetScan))
+	mux.HandleFunc("POST /api/scans/{id}/ai", s.api(s.handleExplain))
 	mux.HandleFunc("GET /api/hosts/{target}/scans", s.api(s.handleHostScans))
 	mux.HandleFunc("GET /api/hosts/{target}/baseline", s.api(s.handleBaseline))
 	mux.HandleFunc("POST /api/hosts/{target}/baseline/decisions", s.api(s.handleDecisions))
@@ -165,10 +178,49 @@ func (s *Server) api(fn func(*http.Request) (int, any)) http.HandlerFunc {
 }
 
 func (s *Server) handleInfo(*http.Request) (int, any) {
+	info := map[string]any{"configured": false}
+	if s.opts.Config.AI.Provider != "" && s.opts.Store != nil {
+		p, err := s.opts.Provider(s.opts.Config.AI)
+		if err != nil {
+			info["error"] = err.Error()
+		} else {
+			info["configured"], info["model"] = true, p.Name()
+		}
+	}
 	return http.StatusOK, map[string]any{
 		"version":     s.opts.Version,
 		"ssh_configs": s.sshConfigs(),
+		"ai":          info,
 	}
+}
+
+// handleExplain asks the AI about a stored scan and returns the report.
+func (s *Server) handleExplain(r *http.Request) (int, any) {
+	if s.opts.Store == nil {
+		return http.StatusNotFound, apiError("AI triage needs the database")
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return http.StatusNotFound, apiError("no such scan")
+	}
+	p, err := s.opts.Provider(s.opts.Config.AI)
+	if err != nil {
+		return http.StatusBadRequest, apiError(err.Error())
+	}
+	if !s.aiBusy.CompareAndSwap(false, true) {
+		return http.StatusConflict, apiError("the AI is already working on another request; try again in a moment")
+	}
+	defer s.aiBusy.Store(false)
+	rep, err := scan.Explain(r.Context(), s.opts.Store, p, id, s.opts.Config.AI.Redact)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return http.StatusNotFound, apiError("no such scan")
+	case errors.Is(err, agent.ErrNothing):
+		return http.StatusOK, map[string]any{"report": nil, "message": "Nothing to explain: no active findings and nothing waiting for review."}
+	case err != nil:
+		return http.StatusBadGateway, apiError("AI request failed: " + err.Error())
+	}
+	return http.StatusOK, map[string]any{"report": rep}
 }
 
 func (s *Server) handleHosts(r *http.Request) (int, any) {
@@ -293,6 +345,9 @@ func (s *Server) storedScan(ctx context.Context, id int64) (*Scan, error) {
 		return nil, err
 	}
 	sc := &Scan{ID: int(rec.ID), Target: rec.Target, Status: rec.Status, Error: rec.Error, Started: rec.StartedAt, Result: res, Mode: rec.Mode}
+	if sc.AI, err = scan.LoadExplanation(ctx, s.opts.Store, id); err != nil {
+		return nil, err
+	}
 	return sc, nil
 }
 
@@ -403,6 +458,8 @@ func IsLoopback(addr string) bool {
 type baselineItem struct {
 	store.Item
 	Question string `json:"question"`
+	// AI is the AI's suggestion from the host's latest scan, if any.
+	AI *agent.ReviewNote `json:"ai,omitempty"`
 }
 
 func (s *Server) hostFor(r *http.Request) (store.Host, int, any) {
@@ -463,11 +520,23 @@ func (s *Server) handleBaseline(r *http.Request) (int, any) {
 	if err != nil {
 		return http.StatusInternalServerError, apiError(err.Error())
 	}
+	hints := map[string]agent.ReviewNote{}
+	if latest, err := s.opts.Store.LatestScanID(r.Context(), h.ID); err == nil {
+		if rep, _ := scan.LoadExplanation(r.Context(), s.opts.Store, latest); rep != nil {
+			for _, n := range rep.Review {
+				hints[n.Kind+"\x00"+n.Key] = n
+			}
+		}
+	}
 	out := make([]baselineItem, 0, len(items))
 	for _, it := range items {
 		bi := baseline.Item{Kind: it.Kind, Key: it.Key, Label: it.Label}
 		_ = json.Unmarshal(it.Data, &bi.Data)
-		out = append(out, baselineItem{Item: it, Question: baseline.Question(bi)})
+		row := baselineItem{Item: it, Question: baseline.Question(bi)}
+		if n, ok := hints[it.Kind+"\x00"+it.Key]; ok {
+			row.AI = &n
+		}
+		out = append(out, row)
 	}
 	return http.StatusOK, map[string]any{"target": h.Target, "counts": counts, "items": out}
 }
