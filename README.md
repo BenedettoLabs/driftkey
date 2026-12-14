@@ -175,6 +175,18 @@ interface is running, and only scan hosts you have already scanned once by hand.
 Alpine (arm64). See the
 [coverage matrix](docs/COVERAGE.md) for other distributions and known gaps.
 
+### Incidents across hosts
+
+`driftkey incidents` (and the dashboard's **Incidents** page) links alerts and unreviewed
+changes that share a clue: the same SSH key, file hash, remote address, program or account,
+or that turned up on the same host at about the same time. One attacker's key on three hosts
+and the reverse shell started on one of them an hour later become one incident with a
+timeline. Driftkey does the linking itself, without AI. It leaves out what was already on a
+host at its first scan unless it is serious, and a change that appears on most of a fleet of
+10 or more hosts at once (usually a planned rollout) is listed instead of linked.
+With AI set up, `driftkey incidents --story <id>` or **Tell the story with AI** explains what
+most likely happened, how it spread and what to check first.
+
 ## AI triage
 
 Driftkey can ask an AI model to explain a scan in plain English and suggest an answer for

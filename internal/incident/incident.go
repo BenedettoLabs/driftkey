@@ -1,0 +1,622 @@
+// Package incident links alerts and unreviewed changes across hosts into
+// incidents, by the clues they share: the same file hash, SSH key, remote
+// address, program path or account. It is deterministic and needs no AI; an
+// AI may later tell the story of an incident, but never decides what is in
+// it.
+//
+// Everything here comes from scanned hosts and is attacker-controllable, so
+// clue values are capped and never trusted as anything but text.
+package incident
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"net"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Limits.
+const (
+	MaxSignals   = 50000 // signals read; the rest are ignored
+	MaxEvents    = 200   // events kept per incident
+	MaxIncidents = 200
+	maxClue      = 300 // characters per clue value
+	// Window is how close in time an unlinked alert on an involved host must
+	// be to join an incident.
+	Window = 24 * time.Hour
+)
+
+// Clue types, strongest first.
+const (
+	ClueSSHKey  = "ssh_key"
+	ClueSHA256  = "sha256"
+	ClueAddress = "address"
+	ClueProgram = "program"
+	ClueFile    = "file"
+	ClueAccount = "account"
+)
+
+var clueRank = map[string]int{ClueSSHKey: 0, ClueSHA256: 1, ClueAddress: 2, ClueProgram: 3, ClueFile: 4, ClueAccount: 5}
+
+// Signal is one alert or unreviewed change on one host.
+type Signal struct {
+	Target   string `json:"target"`
+	Hostname string `json:"hostname,omitempty"`
+	// Source is "finding" for a detection, "change" for a baseline item.
+	Source    string            `json:"source"`
+	Kind      string            `json:"kind"` // check ID, or item kind
+	Key       string            `json:"key"`
+	Title     string            `json:"title"`
+	Severity  string            `json:"severity"`
+	Technique string            `json:"technique,omitempty"`
+	Seen      time.Time         `json:"seen"`
+	Evidence  map[string]string `json:"evidence,omitempty"`
+	// Baseline marks a signal from the host's first scan: it was there
+	// before Driftkey looked, so its time says nothing about when it
+	// happened.
+	Baseline bool `json:"baseline,omitempty"`
+}
+
+// notable reports a signal that can start an incident: anything serious,
+// or a change that appeared after the baseline.
+func notable(s Signal) bool {
+	return Rank(s.Severity) >= Rank("high") || (!s.Baseline && Rank(s.Severity) >= Rank("medium"))
+}
+
+// Clue is a value two signals can share.
+type Clue struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+// Link is a clue that joins signals of an incident.
+type Link struct {
+	Clue
+	Hosts   int `json:"hosts"`
+	Signals int `json:"signals"`
+}
+
+// Event is a signal in an incident.
+type Event struct {
+	Signal
+	// Clues are the links this event shares with others. Empty means it
+	// joined because it is on an involved host at about the same time.
+	Clues []Clue `json:"clues,omitempty"`
+}
+
+// Incident is a set of linked signals.
+type Incident struct {
+	ID         string    `json:"id"`
+	Title      string    `json:"title"`
+	Severity   string    `json:"severity"`
+	Hosts      []string  `json:"hosts"`
+	Start      time.Time `json:"start"`
+	End        time.Time `json:"end"`
+	Techniques []string  `json:"techniques"`
+	Links      []Link    `json:"links"`
+	Events     []Event   `json:"events"`
+	// Omitted counts events left out past MaxEvents.
+	Omitted int `json:"omitted,omitempty"`
+}
+
+var sevRank = map[string]int{"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
+
+// Rank orders severities; unknown ones rank as info.
+func Rank(s string) int { return sevRank[s] }
+
+// ChangeSeverity is how much a new, unreviewed item of a kind matters when
+// it shows up together with others. Held marks one a scan held as
+// suspicious, or that the analyst marked.
+func ChangeSeverity(kind string, data map[string]string, held bool) string {
+	if held {
+		return "high"
+	}
+	switch kind {
+	case "sshkey", "cron", "module", "suid", "file":
+		return "medium"
+	case "user":
+		if sh := data["shell"]; sh != "" && !strings.HasSuffix(sh, "nologin") && !strings.HasSuffix(sh, "/false") {
+			return "medium"
+		}
+	}
+	return "low"
+}
+
+// systemDirs hold programs a package manager installs. A program path there
+// is shared by every host and says nothing.
+var systemDirs = []string{"/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/", "/opt/", "/snap/", "/nix/store/"}
+
+// oddPath reports a path in a place attackers favor: temporary or shared
+// memory directories, or with a hidden component.
+func oddPath(p string) bool {
+	if !strings.HasPrefix(p, "/") {
+		return false
+	}
+	for _, d := range []string{"/tmp/", "/var/tmp/", "/dev/shm/", "/run/user/", "/dev/"} {
+		if strings.HasPrefix(p, d) {
+			return true
+		}
+	}
+	for _, part := range strings.Split(p, "/") {
+		if strings.HasPrefix(part, ".") && part != "." && part != ".." && !usualDot[part] {
+			return true
+		}
+	}
+	return false
+}
+
+// usualDot are hidden names every home directory has; they say nothing.
+var usualDot = map[string]bool{
+	".ssh": true, ".config": true, ".cache": true, ".local": true, ".profile": true, ".bashrc": true,
+	".bash_profile": true, ".bash_login": true, ".bash_logout": true, ".zshrc": true, ".zprofile": true,
+	".gnupg": true, ".well-known": true, ".npm": true, ".git": true,
+}
+
+func systemPath(p string) bool {
+	for _, d := range systemDirs {
+		if strings.HasPrefix(p, d) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	ipv4Re = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
+	urlRe  = regexp.MustCompile(`(?i)\b(?:https?|ftp)://([a-z0-9.\-]{1,253})`)
+	pathRe = regexp.MustCompile(`(?:/tmp|/var/tmp|/dev/shm)/[^\s'";|&<>]+`)
+)
+
+// emptySHA is the hash of no bytes.
+const emptySHA = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+// Clues returns what a signal can be linked by.
+func Clues(s Signal) []Clue {
+	seen := map[Clue]bool{}
+	var out []Clue
+	add := func(t, v string) {
+		v = strings.TrimSpace(v)
+		if v == "" || len(v) > maxClue {
+			return
+		}
+		c := Clue{t, v}
+		if !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	addAddr := func(v string) {
+		ip := net.ParseIP(v)
+		if ip == nil {
+			// A host name from a URL.
+			if strings.Contains(v, ".") && v != "localhost" {
+				add(ClueAddress, strings.ToLower(v))
+			}
+			return
+		}
+		if ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() {
+			return
+		}
+		add(ClueAddress, ip.String())
+	}
+	text := func(v string) {
+		for _, m := range ipv4Re.FindAllString(v, 8) {
+			addAddr(m)
+		}
+		for _, m := range urlRe.FindAllStringSubmatch(v, 8) {
+			addAddr(m[1])
+		}
+		for _, m := range pathRe.FindAllString(v, 8) {
+			add(ClueFile, m)
+		}
+	}
+	program := func(p string) {
+		p = strings.TrimSuffix(p, " (deleted)")
+		switch {
+		case oddPath(p):
+			// The same path a cron line or a command names.
+			add(ClueFile, p)
+		case p != "" && !systemPath(p):
+			add(ClueProgram, p)
+		}
+	}
+	file := func(p string) {
+		if oddPath(p) {
+			add(ClueFile, p)
+		}
+	}
+	ev := s.Evidence
+	// Every host of a distribution has the same copy of its programs, so
+	// a hash of one links only when the finding is serious.
+	stock := systemPath(ev["exe"]) || systemPath(ev["path"]) || systemPath(ev["file"])
+	if h := strings.ToLower(ev["sha256"]); len(h) == 64 && h != emptySHA && (!stock || Rank(s.Severity) >= Rank("high")) {
+		add(ClueSHA256, h)
+	}
+	switch s.Source {
+	case "finding":
+		program(ev["exe"])
+		program(ev["parent_exe"])
+		file(ev["file"])
+		file(ev["path"])
+		file(ev["cwd"])
+		if c := ev["connection"]; c != "" {
+			if i := strings.Index(c, "-> "); i >= 0 {
+				peer := c[i+3:]
+				if j := strings.Index(peer, " "); j >= 0 {
+					peer = peer[:j]
+				}
+				if host, _, err := net.SplitHostPort(peer); err == nil {
+					addAddr(host)
+				}
+			}
+		}
+		text(ev["cmdline"])
+		text(ev["parent_cmdline"])
+		text(ev["entries"])
+	case "change":
+		switch s.Kind {
+		case "sshkey":
+			add(ClueSSHKey, ev["fingerprint"])
+		case "user":
+			add(ClueAccount, ev["name"])
+		case "cron":
+			text(ev["command"])
+		case "process_exe":
+			program(ev["exe"])
+		case "file", "suid":
+			file(ev["path"])
+		case "listener":
+			program(ev["exe"])
+		case "unit":
+			text(ev["exec_start"])
+			if f := strings.Fields(ev["exec_start"]); len(f) > 0 {
+				program(strings.TrimLeft(f[0], "-@!+:"))
+			}
+		}
+	}
+	return out
+}
+
+// Widespread reports whether a clue on hosts of a fleet of scanned hosts
+// is too common to link by: the same new account or key on most of a fleet
+// is almost always a planned rollout, and linking by it would make the
+// whole fleet one incident.
+func Widespread(hosts, fleet int) bool {
+	return fleet >= minFleet && hosts*2 > fleet
+}
+
+// minFleet is the smallest fleet where a clue can be too common to link by.
+const minFleet = 10
+
+// Build links signals into incidents, most serious first. Fleet is the
+// number of scanned hosts. It also returns the clues it did not link by
+// because they are on most of the fleet.
+func Build(signals []Signal, fleet int) ([]Incident, []Link) {
+	if len(signals) > MaxSignals {
+		signals = signals[:MaxSignals]
+	}
+	n := len(signals)
+	parent := make([]int, n)
+	for i := range parent {
+		parent[i] = i
+	}
+	var find func(int) int
+	find = func(i int) int {
+		for parent[i] != i {
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		}
+		return i
+	}
+	union := func(a, b int) {
+		if ra, rb := find(a), find(b); ra != rb {
+			parent[rb] = ra
+		}
+	}
+	clues := make([][]Clue, n)
+	byClue := map[Clue][]int{}
+	for i, s := range signals {
+		clues[i] = Clues(s)
+		for _, c := range clues[i] {
+			byClue[c] = append(byClue[c], i)
+		}
+	}
+	shared := map[Clue]bool{}
+	var common []Link
+	for c, idx := range byClue {
+		if len(idx) < 2 {
+			continue
+		}
+		hosts := map[string]bool{}
+		for _, i := range idx {
+			hosts[signals[i].Target] = true
+		}
+		if Widespread(len(hosts), fleet) {
+			common = append(common, Link{Clue: c, Hosts: len(hosts), Signals: len(idx)})
+			continue
+		}
+		shared[c] = true
+		for _, j := range idx[1:] {
+			union(idx[0], j)
+		}
+	}
+	sort.Slice(common, func(a, b int) bool {
+		if common[a].Hosts != common[b].Hosts {
+			return common[a].Hosts > common[b].Hosts
+		}
+		return common[a].Value < common[b].Value
+	})
+	comps := map[int][]int{}
+	for i := range signals {
+		if len(clues[i]) > 0 {
+			comps[find(i)] = append(comps[find(i)], i)
+		}
+	}
+	// Linked components, at least two signals and something worth a look.
+	var roots []int
+	for r, idx := range comps {
+		if len(idx) < 2 {
+			continue
+		}
+		for _, i := range idx {
+			if notable(signals[i]) {
+				roots = append(roots, r)
+				break
+			}
+		}
+	}
+	sort.Slice(roots, func(a, b int) bool { return roots[a] < roots[b] })
+	// Linked groups that touch the same host at about the same time are one
+	// incident: the attacker's key on three hosts and the reverse shell
+	// started on one of them an hour later.
+	spans := map[int]span{}
+	onHost := map[string][]int{}
+	for _, r := range roots {
+		sp, ok := timeSpan(signals, comps[r])
+		if !ok {
+			continue
+		}
+		spans[r] = sp
+		hs := map[string]bool{}
+		for _, i := range comps[r] {
+			hs[signals[i].Target] = true
+		}
+		for h := range hs {
+			onHost[h] = append(onHost[h], r)
+		}
+	}
+	for _, rs := range onHost {
+		for a := 0; a < len(rs); a++ {
+			for b := a + 1; b < len(rs); b++ {
+				x, y := spans[rs[a]], spans[rs[b]]
+				if !x.start.After(y.end.Add(Window)) && !y.start.After(x.end.Add(Window)) {
+					union(rs[a], rs[b])
+				}
+			}
+		}
+	}
+	merged := map[int][]int{}
+	for _, r := range roots {
+		merged[find(r)] = append(merged[find(r)], comps[r]...)
+	}
+	roots = roots[:0]
+	for r := range merged {
+		roots = append(roots, r)
+	}
+	comps = merged
+	sort.Slice(roots, func(a, b int) bool { return roots[a] < roots[b] })
+	inInc := map[int]bool{}
+	for _, r := range roots {
+		for _, i := range comps[r] {
+			inInc[i] = true
+		}
+	}
+	// Unlinked alerts on an involved host, close in time, join the first
+	// incident that wants them.
+	// A change on most of the fleet, like a package update, is not part of
+	// an attack because it happened at the same time.
+	same := map[[3]string]map[string]bool{}
+	for _, s := range signals {
+		k := [3]string{s.Source, s.Kind, s.Key}
+		if same[k] == nil {
+			same[k] = map[string]bool{}
+		}
+		same[k][s.Target] = true
+	}
+	byHost := map[string][]int{}
+	for i, s := range signals {
+		if Widespread(len(same[[3]string{s.Source, s.Kind, s.Key}]), fleet) {
+			continue
+		}
+		if !inInc[i] && !s.Baseline && Rank(s.Severity) >= Rank("medium") {
+			byHost[s.Target] = append(byHost[s.Target], i)
+		}
+	}
+	var out []Incident
+	for _, r := range roots {
+		idx := append([]int(nil), comps[r]...)
+		sp, ok := timeSpan(signals, idx)
+		start, end := sp.start, sp.end
+		hosts := map[string]bool{}
+		for _, i := range idx {
+			hosts[signals[i].Target] = true
+		}
+		for h := range hosts {
+			if !ok {
+				break
+			}
+			for _, i := range byHost[h] {
+				t := signals[i].Seen
+				if !inInc[i] && !t.Before(start.Add(-Window)) && !t.After(end.Add(Window)) {
+					inInc[i] = true
+					idx = append(idx, i)
+				}
+			}
+		}
+		out = append(out, assemble(signals, idx, clues, shared))
+	}
+	sort.SliceStable(out, func(a, b int) bool {
+		x, y := out[a], out[b]
+		if len(x.Hosts) != len(y.Hosts) {
+			return len(x.Hosts) > len(y.Hosts)
+		}
+		if Rank(x.Severity) != Rank(y.Severity) {
+			return Rank(x.Severity) > Rank(y.Severity)
+		}
+		return x.End.After(y.End)
+	})
+	if len(out) > MaxIncidents {
+		out = out[:MaxIncidents]
+	}
+	return out, common
+}
+
+func assemble(signals []Signal, idx []int, clues [][]Clue, shared map[Clue]bool) Incident {
+	sort.SliceStable(idx, func(a, b int) bool {
+		x, y := signals[idx[a]], signals[idx[b]]
+		if !x.Seen.Equal(y.Seen) {
+			return x.Seen.Before(y.Seen)
+		}
+		if x.Target != y.Target {
+			return x.Target < y.Target
+		}
+		return Rank(x.Severity) > Rank(y.Severity)
+	})
+	inc := Incident{Severity: "info"}
+	hostSet, techSet := map[string]bool{}, map[string]bool{}
+	type stat struct {
+		hosts map[string]bool
+		n     int
+	}
+	links := map[Clue]*stat{}
+	h := sha256.New()
+	for k, i := range idx {
+		s := signals[i]
+		if k == 0 || s.Seen.Before(inc.Start) {
+			inc.Start = s.Seen
+		}
+		if s.Seen.After(inc.End) {
+			inc.End = s.Seen
+		}
+		if Rank(s.Severity) > Rank(inc.Severity) {
+			inc.Severity = s.Severity
+		}
+		if !hostSet[s.Target] {
+			hostSet[s.Target] = true
+			inc.Hosts = append(inc.Hosts, s.Target)
+		}
+		if s.Technique != "" && !techSet[s.Technique] {
+			techSet[s.Technique] = true
+			inc.Techniques = append(inc.Techniques, s.Technique)
+		}
+		ev := Event{Signal: s}
+		for _, c := range clues[i] {
+			if !shared[c] {
+				continue
+			}
+			ev.Clues = append(ev.Clues, c)
+			st := links[c]
+			if st == nil {
+				st = &stat{hosts: map[string]bool{}}
+				links[c] = st
+			}
+			st.hosts[s.Target] = true
+			st.n++
+		}
+		if len(inc.Events) < MaxEvents {
+			inc.Events = append(inc.Events, ev)
+		} else {
+			inc.Omitted++
+		}
+		h.Write([]byte(s.Target + "\x00" + s.Source + "\x00" + s.Kind + "\x00" + s.Key + "\x00"))
+	}
+	sum := h.Sum(nil)
+	inc.ID = hex.EncodeToString(sum[:12])
+	for c, st := range links {
+		if st.n >= 2 {
+			inc.Links = append(inc.Links, Link{Clue: c, Hosts: len(st.hosts), Signals: st.n})
+		}
+	}
+	sort.Slice(inc.Links, func(a, b int) bool {
+		x, y := inc.Links[a], inc.Links[b]
+		if x.Hosts != y.Hosts {
+			return x.Hosts > y.Hosts
+		}
+		if clueRank[x.Type] != clueRank[y.Type] {
+			return clueRank[x.Type] < clueRank[y.Type]
+		}
+		return x.Value < y.Value
+	})
+	sort.Strings(inc.Techniques)
+	inc.Title = title(inc)
+	return inc
+}
+
+// title names an incident by its strongest link.
+func title(inc Incident) string {
+	hosts := len(inc.Hosts)
+	if len(inc.Links) == 0 {
+		return strconv.Itoa(len(inc.Events)) + " linked alerts on " + inc.Hosts[0]
+	}
+	l := inc.Links[0]
+	where := "on " + inc.Hosts[0]
+	if hosts > 1 {
+		where = "on " + strconv.Itoa(hosts) + " hosts"
+	}
+	v := l.Value
+	if len(v) > 60 {
+		v = v[:57] + "..."
+	}
+	switch l.Type {
+	case ClueSSHKey:
+		return "The same SSH key was added " + where
+	case ClueSHA256:
+		return "The same file content " + where + " (" + v[:12] + ")"
+	case ClueAddress:
+		return "Activity involving " + v + " " + where
+	case ClueProgram:
+		return "The program " + v + " " + where
+	case ClueFile:
+		return "The file " + v + " " + where
+	case ClueAccount:
+		return "The account " + v + " appeared " + where
+	}
+	return "Linked alerts " + where
+}
+
+type span struct{ start, end time.Time }
+
+// timeSpan is when the signals that happened after a baseline were seen.
+func timeSpan(signals []Signal, idx []int) (span, bool) {
+	var sp span
+	ok := false
+	for _, i := range idx {
+		s := signals[i]
+		if s.Baseline {
+			continue
+		}
+		if !ok {
+			sp, ok = span{s.Seen, s.Seen}, true
+		}
+		sp.start, sp.end = minTime(sp.start, s.Seen), maxTime(sp.end, s.Seen)
+	}
+	return sp, ok
+}
+
+func minTime(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}

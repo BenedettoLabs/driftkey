@@ -545,3 +545,28 @@ details.fleet-hosts { display: block; }
 .member-scroll { max-height: 320px; overflow: auto; }
 .details > .input-search { margin: 8px 0 0; }
 .host-table col.c-pill { width: 195px; }
+
+/* ---------- incidents ---------- */
+.page-lede { margin: -4px 0 16px; max-width: 760px; }
+.incident-list { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.incident-row .alert-body h3 { font-size: 14px; margin: 18px 0 6px; }
+.incident-links { margin-bottom: 8px; }
+.incident-links .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.incident-story { margin-top: 14px; padding: 12px 14px; background: var(--info-soft); border: 1px solid var(--info-border); border-radius: 8px; }
+.incident-story h3 { margin-top: 0 !important; }
+.story-facts { display: grid; gap: 6px; margin: 8px 0; }
+.story-facts dt { font-size: 12px; color: var(--muted); }
+.story-facts dd { margin: 0; }
+.timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--border); }
+.timeline-item { position: relative; padding: 6px 0 10px 12px; }
+.timeline-item::before { content: ""; position: absolute; left: -21px; top: 11px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--sev-info); border: 2px solid var(--surface); }
+.timeline-item.sev-critical::before { background: var(--sev-critical); }
+.timeline-item.sev-high::before { background: var(--sev-high); }
+.timeline-item.sev-medium::before { background: var(--sev-medium); }
+.timeline-item.sev-low::before { background: var(--sev-low); }
+.timeline-unrelated { opacity: 0.7; }
+.timeline-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.timeline-title { margin-top: 2px; overflow-wrap: anywhere; }
+.timeline-how { overflow-wrap: anywhere; }
+.incident-common { margin-top: 8px; }

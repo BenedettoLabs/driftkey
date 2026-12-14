@@ -109,4 +109,11 @@ var migrations = []string{
 		report_json TEXT NOT NULL DEFAULT '',
 		role        TEXT NOT NULL DEFAULT ''
 	);`,
+	// 6: the AI's story of an incident across hosts. The ID is a hash of
+	// the incident's events, so a story of an earlier version is not shown.
+	`CREATE TABLE incident_stories (
+		id          TEXT PRIMARY KEY,
+		report_json TEXT NOT NULL,
+		created_at  INTEGER NOT NULL
+	);`,
 }

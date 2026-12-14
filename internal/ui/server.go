@@ -105,6 +105,8 @@ type Server struct {
 	background  sync.WaitGroup
 	profiling   map[int64]bool // host id, guarded by mu
 	profileSlot chan struct{}
+	telling     map[string]bool   // incident ids, guarded by mu
+	tellFailed  map[string]string // incident id -> last error, guarded by mu
 	sched       *scheduler
 
 	mu     sync.Mutex
@@ -129,7 +131,7 @@ func New(o Options) (*Server, error) {
 	}
 	lifetime, stop := context.WithCancel(context.Background())
 	return &Server{opts: o, token: hex.EncodeToString(b), slots: make(chan struct{}, maxConcurrent), nextID: 1, sched: newScheduler(),
-		lifetime: lifetime, stop: stop, profiling: map[int64]bool{}, profileSlot: make(chan struct{}, 1)}, nil
+		lifetime: lifetime, stop: stop, profiling: map[int64]bool{}, telling: map[string]bool{}, tellFailed: map[string]string{}, profileSlot: make(chan struct{}, 1)}, nil
 }
 
 // Token is the per-run API token.
@@ -147,6 +149,8 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("POST /api/alerts/decisions", s.api(s.handleGroupDecision))
 	mux.HandleFunc("GET /api/review", s.api(s.handleFleetReview))
 	mux.HandleFunc("POST /api/review/decisions", s.api(s.handleFleetDecision))
+	mux.HandleFunc("GET /api/incidents", s.api(s.handleIncidents))
+	mux.HandleFunc("POST /api/incidents/{id}/story", s.api(s.handleTellIncident))
 	mux.HandleFunc("GET /api/groups", s.api(s.handleGroups))
 	mux.HandleFunc("POST /api/groups", s.api(s.handleCreateGroup))
 	mux.HandleFunc("PUT /api/groups/{id}/members", s.api(s.handleGroupMembers))

@@ -182,6 +182,7 @@
     if (page === 'triage') return { page: 'triage', target: arg };
     if (page === 'host' && arg) return { page: 'host', target: arg };
     if (page === 'hosts') return { page: 'hosts' };
+    if (page === 'incidents') return { page: 'incidents' };
     return { page: 'alerts' };
   }
 
@@ -195,7 +196,7 @@
 
   function renderNav() {
     var page = state.route.page === 'host' ? 'hosts' : state.route.page;
-    ['alerts', 'hosts', 'scans', 'triage'].forEach(function (p) {
+    ['alerts', 'incidents', 'hosts', 'scans', 'triage'].forEach(function (p) {
       var a = $('nav-' + p);
       if (p === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -219,12 +220,13 @@
     renderNav();
     var m = $('main');
     clear(m);
-    var titles = { alerts: 'Alerts', hosts: 'Hosts', host: 'Host', scans: 'Scan results', triage: 'Triage' };
+    var titles = { alerts: 'Alerts', incidents: 'Incidents', hosts: 'Hosts', host: 'Host', scans: 'Scan results', triage: 'Triage' };
     document.title = (titles[r.page] || 'Alerts') + ' · Driftkey';
     if (r.page === 'alerts') pageAlerts(m, cur);
     else if (r.page === 'host') pageHost(m, r.target, cur);
     else if (r.page === 'scans') pageScans(m, r.id, cur);
     else if (r.page === 'triage') pageTriage(m, r.target, cur);
+    else if (r.page === 'incidents') pageIncidents(m, cur);
     else pageHosts(m, cur);
   }
 
@@ -1912,6 +1914,215 @@
 
   function stat(n, label) {
     return el('div', { class: 'tile' }, el('div', { class: 'tile-value', text: String(n) }), el('div', { class: 'tile-label', text: label }));
+  }
+
+  // ---------- incidents ----------
+
+  var CLUE_NAMES = { ssh_key: 'SSH key', sha256: 'file content', address: 'address', program: 'program', file: 'file', account: 'account' };
+  var incidentOpen = {};
+
+  // pageIncidents shows alerts and new changes that Driftkey linked across
+  // hosts by a shared clue, with the AI's story of each when asked for.
+  function pageIncidents(m, cur) {
+    m.appendChild(el('h1', { class: 'page-title', text: 'Incidents' }));
+    m.appendChild(el('p', { class: 'muted page-lede', text: 'Alerts and new changes that share a clue, such as the same SSH key, file, remote address, program or account, ' +
+      'or that turned up on the same host at about the same time. Driftkey links them by itself; the AI can then tell the story.' }));
+    var tiles = el('div', { class: 'tiles' });
+    var list = el('div', { class: 'incident-list' });
+    m.appendChild(tiles);
+    m.appendChild(list);
+    list.appendChild(el('p', { class: 'muted', role: 'status', text: 'Linking alerts across hosts…' }));
+    var data = null;
+    var shown = {};
+    var errText = '';
+    var asking = {};
+    var timer = null;
+
+    function load() {
+      return api('/api/incidents').then(function (d) {
+        if (!cur()) return;
+        data = d || {};
+        var incs = data.incidents || [];
+        if (!Object.keys(incidentOpen).some(function (id) { return incs.some(function (i) { return i.id === id; }); }) && incs.length) incidentOpen[incs[0].id] = true;
+        draw();
+        if ((data.working || []).length && !timer) timer = setTimeout(function () { timer = null; if (cur()) load().catch(fail); }, 4000);
+      });
+    }
+
+    function fail(err) {
+      if (!cur()) return;
+      if (err.status === 401) { showAuthScreen(); return; }
+      errText = err.message; draw();
+    }
+
+    function tell(inc) {
+      asking[inc.id] = true; errText = ''; draw();
+      api('/api/incidents/' + encodeURIComponent(inc.id) + '/story', { method: 'POST' }).then(function () {
+        delete asking[inc.id];
+        return load();
+      }).catch(function (err) { delete asking[inc.id]; fail(err); });
+    }
+
+    function hostChips(hosts) {
+      var max = 24;
+      return el('ul', { class: 'chip-list' }, hosts.slice(0, max).map(function (t) {
+        return el('li', null, el('a', { class: 'chip mono', href: hostHref(t), text: String(t) }));
+      }), hosts.length > max ? el('li', { class: 'chip muted', text: '+' + (hosts.length - max) + ' more' }) : null);
+    }
+
+    function clueText(c) {
+      return (CLUE_NAMES[c.type] || String(c.type)) + ' ' + String(c.value);
+    }
+
+    function storyBox(inc) {
+      var story = (data.stories || {})[inc.id];
+      var working = asking[inc.id] || (data.working || []).indexOf(inc.id) >= 0;
+      var failed = (data.failed || {})[inc.id];
+      var box = el('div', { class: 'incident-story' }, el('h3', { text: 'What happened' }));
+      if (working) {
+        box.appendChild(el('p', { class: 'muted', role: 'status' }, el('span', { class: 'spinner spinner-inline' }), ' Asking ' + String((state.info && state.info.ai && state.info.ai.model) || 'the AI') + ' for the story. This can take a minute…'));
+        return box;
+      }
+      if (failed) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: 'The AI could not tell the story: ' + failed }));
+      if (!story) {
+        if (data.ai) {
+          box.appendChild(el('p', { class: 'muted', text: 'Have the AI read every event below and explain what most likely happened, how it spread and what to check first. Secrets are masked before anything is sent.' }));
+          box.appendChild(el('button', { class: 'btn btn-primary', type: 'button', text: failed ? 'Try again' : 'Tell the story with AI', onclick: function () { tell(inc); } }));
+        } else {
+          box.appendChild(el('p', { class: 'muted', text: 'AI stories are off. To turn them on, run driftkey init in a terminal (it sets up a free local Ollama model, Claude or OpenAI), then restart the dashboard.' }));
+        }
+        return box;
+      }
+      if (story.warning) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: String(story.warning) }));
+      box.appendChild(el('p', { class: 'ai-summary', text: String(story.summary || '') }));
+      var facts = el('dl', { class: 'story-facts' });
+      if (story.entry_point) facts.appendChild(el('div', null, el('dt', { text: 'How it started' }), el('dd', { text: String(story.entry_point) })));
+      if (story.spread) facts.appendChild(el('div', null, el('dt', { text: 'How it spread' }), el('dd', { text: String(story.spread) })));
+      if (facts.firstChild) box.appendChild(facts);
+      if ((story.next_steps || []).length) {
+        box.appendChild(el('div', { class: 'muted small', text: 'What to check first' }));
+        box.appendChild(el('ol', { class: 'ai-steps' }, story.next_steps.map(function (s) { return el('li', { text: String(s) }); })));
+      }
+      box.appendChild(el('p', { class: 'muted small' }, 'From ' + String(story.model || 'the AI') + ', ' + String(story.confidence || 'low') + ' confidence, ' + relTime(story.created_at) +
+        '. The AI only advises: Driftkey decided which events belong together, and nothing is changed for you. ',
+        data.ai ? el('button', { class: 'btn btn-small', type: 'button', text: 'Ask again', onclick: function () { tell(inc); } }) : null));
+      return box;
+    }
+
+    // timeline shows the events in time order, with the same event on
+    // several hosts as one line.
+    function timeline(inc) {
+      var story = (data.stories || {})[inc.id] || {};
+      var meaning = {};
+      (story.steps || []).forEach(function (s) { meaning[s.event] = s.meaning; });
+      var unrelated = {};
+      (story.unrelated || []).forEach(function (i) { unrelated[i] = true; });
+      var rows = [];
+      var byKey = {};
+      (inc.events || []).forEach(function (e, i) {
+        var k = [e.source, e.kind, e.key, e.title].join('\u0000');
+        var r = byKey[k];
+        // The AI names a repeated event by its first occurrence.
+        if (!r) { r = byKey[k] = { e: e, hosts: [], last: e.seen, meaning: meaning[i] || '', unrelated: !!unrelated[i] }; rows.push(r); }
+        if (r.hosts.indexOf(e.target) < 0) r.hosts.push(e.target);
+        r.last = e.seen;
+      });
+      var limit = shown[inc.id] ? rows.length : 25;
+      var ol = el('ol', { class: 'timeline' }, rows.slice(0, limit).map(function (r) {
+        var e = r.e;
+        var how = (e.clues || []).length ? 'Linked by ' + e.clues.map(clueText).join(', ') : 'Same host, around the same time';
+        var many = r.hosts.length > 1;
+        var when = fmtTime(e.seen) + (many && fmtTime(r.last) !== fmtTime(e.seen) ? ' to ' + fmtTime(r.last) : '');
+        return el('li', { class: 'timeline-item sev-' + sevClass(e.severity) + (r.unrelated ? ' timeline-unrelated' : '') },
+          el('div', { class: 'timeline-head' },
+            el('time', { class: 'muted small mono', datetime: String(e.seen || ''), text: when }),
+            many ? el('span', { class: 'small', title: r.hosts.join(', '), text: plural(r.hosts.length, 'host') }) : el('a', { class: 'mono small', href: hostHref(e.target), text: String(e.target) }),
+            sevBadge(e.severity),
+            el('span', { class: 'timeline-kind muted small', text: e.source === 'finding' ? 'detection' : 'new since baseline' })),
+          el('div', { class: 'timeline-title', text: String(e.title || '') }),
+          many ? el('div', { class: 'timeline-hosts small' }, r.hosts.slice(0, 8).map(function (t, j) {
+            return [j ? ', ' : 'On ', el('a', { class: 'mono', href: hostHref(t), text: String(t) })];
+          }), r.hosts.length > 8 ? ' and ' + (r.hosts.length - 8) + ' more' : '') : null,
+          el('div', { class: 'muted small timeline-how', text: how + (e.technique ? ' · ATT&CK ' + e.technique : '') }),
+          r.meaning ? el('p', { class: 'ai-hint', text: 'AI: ' + String(r.meaning) }) : null,
+          r.unrelated ? el('p', { class: 'ai-hint ai-unsure', text: 'The AI thinks this may not belong to the incident.' }) : null);
+      }));
+      var more = rows.length - limit;
+      return el('div', null, ol,
+        more > 0 ? el('button', { class: 'btn btn-small', type: 'button', text: 'Show ' + plural(more, 'more event'), onclick: function () { shown[inc.id] = true; draw(); } }) : null,
+        inc.omitted ? el('p', { class: 'muted small', text: plural(inc.omitted, 'later event') + ' left out of this view.' }) : null);
+    }
+
+    function row(inc) {
+      var isOpen = !!incidentOpen[inc.id];
+      var sev = sevClass(inc.severity);
+      var hosts = inc.hosts || [];
+      var n = (inc.events || []).length + (inc.omitted || 0);
+      return el('article', { class: 'alert-row incident-row sev-' + sev + (isOpen ? ' alert-open' : '') },
+        el('button', { class: 'alert-main', type: 'button', 'aria-expanded': isOpen ? 'true' : 'false',
+          onclick: function () { incidentOpen[inc.id] = !isOpen; draw(); } },
+          sevBadge(inc.severity),
+          el('span', { class: 'alert-title', text: String(inc.title || '') }),
+          el('span', { class: 'alert-host muted small', text: plural(hosts.length, 'host') + ' · ' + plural(n, 'event') }),
+          (data.stories || {})[inc.id] ? el('span', { class: 'chip', text: 'Story ready' }) : null,
+          el('span', { class: 'muted small alert-time', title: fmtTime(inc.start) + ' to ' + fmtTime(inc.end), text: 'since ' + relTime(inc.start) })),
+        isOpen ? el('div', { class: 'alert-body' },
+          el('div', { class: 'incident-links' },
+            el('div', { class: 'muted small', text: 'Linked by' }),
+            (inc.links || []).length ? el('ul', { class: 'chip-list' }, inc.links.map(function (l) {
+              return el('li', { class: 'chip', title: plural(l.signals, 'event') }, el('span', { text: (CLUE_NAMES[l.type] || l.type) + ' ' }),
+                el('span', { class: 'mono', text: String(l.value) }), el('span', { class: 'muted', text: ' · ' + plural(l.hosts, 'host') }));
+            })) : el('p', { class: 'muted small', text: 'Events on the same host, around the same time.' })),
+          (inc.techniques || []).length ? el('p', { class: 'muted small mono', text: 'ATT&CK ' + inc.techniques.join(', ') }) : null,
+          el('div', { class: 'muted small', text: 'Hosts' }),
+          hostChips(hosts),
+          storyBox(inc),
+          el('h3', { text: 'Timeline' }),
+          el('p', { class: 'muted small', text: 'Times are when a scan first saw each event, not when it happened.' }),
+          timeline(inc)) : null);
+    }
+
+    function draw() {
+      clear(tiles); clear(list);
+      if (errText) list.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: errText }));
+      if (!data) return;
+      var incs = data.incidents || [];
+      if (!incs.length) {
+        list.appendChild(el('div', { class: 'alerts-summary all-clear', text: 'No incidents. No alerts or new changes share a clue across your hosts.' }));
+        list.appendChild(el('p', { class: 'empty-note' }, 'Single alerts are on the ', el('a', { href: '#/alerts', text: 'Alerts' }), ' page.'));
+        commonNote();
+        return;
+      }
+      var hosts = {};
+      var worst = 'info';
+      var rank = { info: 0, low: 1, medium: 2, high: 3, critical: 4 };
+      incs.forEach(function (i) {
+        (i.hosts || []).forEach(function (h) { hosts[h] = true; });
+        if ((rank[i.severity] || 0) > (rank[worst] || 0)) worst = i.severity;
+      });
+      tiles.appendChild(stat(incs.length, incs.length === 1 ? 'incident' : 'incidents'));
+      tiles.appendChild(stat(Object.keys(hosts).length, 'hosts involved'));
+      tiles.appendChild(stat(incs.filter(function (i) { return (i.hosts || []).length > 1; }).length, 'across several hosts'));
+      tiles.appendChild(el('div', { class: 'tile' }, el('div', { class: 'tile-value' }, sevBadge(worst)), el('div', { class: 'tile-label', text: 'most serious' })));
+      incs.forEach(function (i) { list.appendChild(row(i)); });
+      commonNote();
+    }
+
+    // commonNote lists clues on most of the fleet, which link nothing.
+    function commonNote() {
+      var common = data.widespread || [];
+      if (!common.length) return;
+      list.appendChild(el('section', { class: 'card incident-common' },
+        el('h2', { text: 'Not used to link incidents' }),
+        el('p', { class: 'muted', text: 'These are new on most of your hosts at once, which usually means a planned rollout rather than an attack. Confirm them on the Triage page.' }),
+        el('ul', { class: 'chip-list' }, common.map(function (l) {
+          return el('li', { class: 'chip' }, el('span', { text: (CLUE_NAMES[l.type] || l.type) + ' ' }), el('span', { class: 'mono', text: String(l.value) }),
+            el('span', { class: 'muted', text: ' · ' + plural(l.hosts, 'host') }));
+        })),
+        el('a', { class: 'btn btn-small', href: '#/triage', text: 'Open Triage' })));
+    }
+
+    load().catch(fail);
   }
 
   // ---------- scan result view ----------
