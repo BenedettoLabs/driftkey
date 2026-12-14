@@ -3,7 +3,26 @@ package ui
 import (
 	"net/http"
 	"strconv"
+
+	"github.com/BenedettoLabs/driftkey/internal/mcpserver"
 )
+
+// handleThreads groups the latest assistant calls into topics, each with
+// the questions asked, the answers and the lookups made.
+func (s *Server) handleThreads(r *http.Request) (int, any) {
+	if s.opts.Store == nil {
+		return http.StatusServiceUnavailable, apiError("the store is disabled")
+	}
+	list, err := s.opts.Store.ActivitySince(r.Context(), 0, 500)
+	if err != nil {
+		return storeError(err)
+	}
+	last := int64(0)
+	if len(list) > 0 {
+		last = list[0].ID
+	}
+	return http.StatusOK, map[string]any{"threads": mcpserver.Threads(list), "last": last}
+}
 
 // handleActivity lists what AI assistants asked through `driftkey mcp`,
 // newest first; ?after=<id> returns only newer records.

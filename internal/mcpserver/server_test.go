@@ -81,11 +81,15 @@ func TestTools(t *testing.T) {
 	var names []string
 	for _, tl := range tools.Tools {
 		names = append(names, tl.Name)
-		if tl.Annotations == nil || !tl.Annotations.ReadOnlyHint {
+		if (tl.Annotations == nil || !tl.Annotations.ReadOnlyHint) && tl.Name != "save_answer" {
 			t.Errorf("%s is not marked read-only", tl.Name)
 		}
+		schema, _ := json.Marshal(tl.InputSchema)
+		if !strings.Contains(string(schema), `"question"`) || !strings.Contains(string(schema), `"thread"`) {
+			t.Errorf("%s does not take question and thread: %s", tl.Name, schema)
+		}
 	}
-	if strings.Join(names, ",") != "fleet_overview,get_host,get_incident,incident_report,list_hosts,list_incidents,search_fleet" {
+	if strings.Join(names, ",") != "fleet_overview,get_host,get_incident,incident_report,list_hosts,list_incidents,save_answer,search_fleet" {
 		t.Errorf("tools: %v", names)
 	}
 
@@ -104,7 +108,7 @@ func TestTools(t *testing.T) {
 	if text, isErr := call(t, cs, "get_host", map[string]any{"host": "nope"}); !isErr || !strings.Contains(text, "list_hosts") {
 		t.Errorf("unknown host: %v %s", isErr, text)
 	}
-	text, _ = call(t, cs, "search_fleet", map[string]any{"question": "who listens on 4444?", "kind": "listener",
+	text, _ = call(t, cs, "search_fleet", map[string]any{"question": "who listens on 4444?", "thread": "Port 4444", "kind": "listener",
 		"match": []map[string]string{{"field": "port", "op": "equals", "value": "4444"}}})
 	var sr struct {
 		Search string
@@ -133,15 +137,32 @@ func TestTools(t *testing.T) {
 		t.Error("short id accepted")
 	}
 
+	if _, isErr := call(t, cs, "save_answer", map[string]any{"question": "who listens on 4444?", "thread": "Port 4444", "answer": "web-1 and web-2."}); isErr {
+		t.Error("save_answer failed")
+	}
+	if _, isErr := call(t, cs, "save_answer", map[string]any{"answer": " "}); !isErr {
+		t.Error("empty answer saved")
+	}
+
 	// Every call was logged, newest first, with who and the cleaned client name.
 	acts, err := st.ActivitySince(ctx, 0, 100)
-	if err != nil || len(acts) != 10 {
+	if err != nil || len(acts) != 12 {
 		t.Fatalf("activity: %d %v", len(acts), err)
 	}
 	for _, a := range acts {
 		if a.Who != "nick" || a.Client != "test-client [31m 1.0" {
 			t.Errorf("who/client: %q %q", a.Who, a.Client)
 		}
+	}
+	th := Threads(acts)
+	var port *Thread
+	for _, x := range th {
+		if x.Title == "Port 4444" {
+			port = x
+		}
+	}
+	if port == nil || len(port.Asks) != 1 || port.Asks[0].Answer != "web-1 and web-2." || acts[0].Session == "" {
+		t.Errorf("threads: %+v", port)
 	}
 	var search *store.Activity
 	for _, a := range acts {

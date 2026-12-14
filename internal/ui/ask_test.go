@@ -75,6 +75,14 @@ func TestActivityAPI(t *testing.T) {
 			t.Errorf("%s = %d", path, rec.Code)
 		}
 	}
+	if _, err := st.LogActivity(context.Background(), store.Activity{Who: "nick", Session: "s", Thread: "Ports", Question: "q", Tool: "save_answer",
+		Input: json.RawMessage(`{"answer":"web-1."}`)}); err != nil {
+		t.Fatal(err)
+	}
+	rec = do(t, h, "GET", "/api/assistant", s.Token(), testAddr, "")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"title":"Ports"`) || !strings.Contains(rec.Body.String(), `"answer":"web-1."`) {
+		t.Errorf("threads: %d %s", rec.Code, rec.Body.String())
+	}
 	if rec := do(t, h, "GET", "/api/activity", "", testAddr, ""); rec.Code != 401 {
 		t.Errorf("no token = %d", rec.Code)
 	}

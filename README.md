@@ -235,8 +235,10 @@ structured search as Ask), `list_incidents`, `get_incident` and `incident_report
 runs on a host and nothing changes. With `ai.redact: true`, passwords, tokens and keys are
 masked in everything sent to the assistant.
 
-Every call is saved with who made it and which app, and shows up live on the dashboard's
-**Assistant** page, so you can see exactly what your assistant looked at.
+Every call is saved with who made it and which app. The dashboard's **Assistant** page
+groups them by topic: each question the person asked, the answer the assistant saved with
+`save_answer`, and the lookups it made, folded away. Assistants are asked to label calls
+with the question and a topic title; unlabeled calls are grouped by connection and time.
 
 ## AI triage
 

@@ -16,12 +16,18 @@ type Activity struct {
 	// single-user install.
 	Who string `json:"who"`
 	// Client is the assistant's app as it named itself (not verified).
-	Client  string          `json:"client"`
-	Tool    string          `json:"tool"`
-	Input   json.RawMessage `json:"input"`
-	Summary string          `json:"summary"`
-	Result  json.RawMessage `json:"result,omitempty"`
-	Error   string          `json:"error,omitempty"`
+	Client string `json:"client"`
+	// Session tells apart the connections calls came over.
+	Session string `json:"session,omitempty"`
+	// Thread is the topic title the assistant gave; Question the person's
+	// words. Both are optional and set by the assistant.
+	Thread   string          `json:"thread,omitempty"`
+	Question string          `json:"question,omitempty"`
+	Tool     string          `json:"tool"`
+	Input    json.RawMessage `json:"input"`
+	Summary  string          `json:"summary"`
+	Result   json.RawMessage `json:"result,omitempty"`
+	Error    string          `json:"error,omitempty"`
 }
 
 const (
@@ -54,8 +60,8 @@ func (s *Store) LogActivity(ctx context.Context, a Activity) (int64, error) {
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO activity(at, who, client, tool, input_json, summary, result_json, error) VALUES (?,?,?,?,?,?,?,?)`,
-		ms(a.At), a.Who, a.Client, a.Tool, string(a.Input), a.Summary, string(a.Result), a.Error)
+		`INSERT INTO activity(at, who, client, session, thread, question, tool, input_json, summary, result_json, error) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		ms(a.At), a.Who, a.Client, a.Session, a.Thread, a.Question, a.Tool, string(a.Input), a.Summary, string(a.Result), a.Error)
 	if err != nil {
 		return 0, err
 	}
@@ -76,7 +82,7 @@ func (s *Store) ActivitySince(ctx context.Context, after int64, limit int) ([]Ac
 		limit = 100
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, at, who, client, tool, input_json, summary, error FROM activity WHERE id > ? ORDER BY id DESC LIMIT ?`, after, limit)
+		`SELECT id, at, who, client, session, thread, question, tool, input_json, summary, error FROM activity WHERE id > ? ORDER BY id DESC LIMIT ?`, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +92,7 @@ func (s *Store) ActivitySince(ctx context.Context, after int64, limit int) ([]Ac
 		var a Activity
 		var at int64
 		var in string
-		if err := rows.Scan(&a.ID, &at, &a.Who, &a.Client, &a.Tool, &in, &a.Summary, &a.Error); err != nil {
+		if err := rows.Scan(&a.ID, &at, &a.Who, &a.Client, &a.Session, &a.Thread, &a.Question, &a.Tool, &in, &a.Summary, &a.Error); err != nil {
 			return nil, err
 		}
 		a.At, a.Input = fromMS(at), json.RawMessage(in)
@@ -101,8 +107,8 @@ func (s *Store) ActivityByID(ctx context.Context, id int64) (*Activity, error) {
 	var at int64
 	var in, res string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, at, who, client, tool, input_json, summary, result_json, error FROM activity WHERE id = ?`, id).
-		Scan(&a.ID, &at, &a.Who, &a.Client, &a.Tool, &in, &a.Summary, &res, &a.Error)
+		`SELECT id, at, who, client, session, thread, question, tool, input_json, summary, result_json, error FROM activity WHERE id = ?`, id).
+		Scan(&a.ID, &at, &a.Who, &a.Client, &a.Session, &a.Thread, &a.Question, &a.Tool, &in, &a.Summary, &res, &a.Error)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

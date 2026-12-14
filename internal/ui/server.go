@@ -164,6 +164,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("GET /api/investigations", s.api(s.handleInvestigation))
 	mux.HandleFunc("POST /api/investigations", s.api(s.handleStartInvestigation))
 	mux.HandleFunc("POST /api/investigations/{id}/run", s.api(s.handleRunInvestigation))
+	mux.HandleFunc("GET /api/assistant", s.api(s.handleThreads))
 	mux.HandleFunc("GET /api/activity", s.api(s.handleActivity))
 	mux.HandleFunc("GET /api/activity/{id}", s.api(s.handleActivityItem))
 	mux.HandleFunc("GET /api/ask", s.api(s.handleAskSchema))

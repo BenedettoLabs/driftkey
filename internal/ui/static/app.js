@@ -222,7 +222,7 @@
     renderNav();
     var m = $('main');
     clear(m);
-    var titles = { alerts: 'Alerts', incidents: 'Incidents', ask: 'Ask your fleet', assistant: 'Assistant activity', hosts: 'Hosts', host: 'Host', scans: 'Scan results', triage: 'Triage' };
+    var titles = { alerts: 'Alerts', incidents: 'Incidents', ask: 'Ask your fleet', assistant: 'Assistant', hosts: 'Hosts', host: 'Host', scans: 'Scan results', triage: 'Triage' };
     document.title = (titles[r.page] || 'Alerts') + ' · Driftkey';
     if (r.page === 'alerts') pageAlerts(m, cur);
     else if (r.page === 'host') pageHost(m, r.target, cur);
@@ -2198,35 +2198,34 @@
     draw();
   }
 
-  // pageAssistant shows, live, what AI assistants asked through
-  // `driftkey mcp`: who, with which app, which tool, and what came back.
+  // pageAssistant shows what AI assistants asked through `driftkey mcp`,
+  // grouped by topic: each question, the answer the assistant saved, and
+  // the lookups it made, folded away.
   var TOOL_NAMES = { fleet_overview: 'Fleet overview', list_hosts: 'Listed hosts', get_host: 'Looked at a host', search_fleet: 'Searched the fleet',
-    list_incidents: 'Listed incidents', get_incident: 'Looked at an incident', incident_report: 'Drafted an incident report' };
-  var assistantOpen = {};
+    list_incidents: 'Listed incidents', get_incident: 'Looked at an incident', incident_report: 'Drafted an incident report', save_answer: 'Saved an answer' };
+  var assistantUI = { topics: {}, lookups: {}, calls: {} };
 
   function pageAssistant(m, cur) {
-    m.appendChild(el('h1', { class: 'page-title', text: 'Assistant activity' }));
-    m.appendChild(el('p', { class: 'muted page-lede', text: 'What AI assistants asked Driftkey through MCP, as it happens. Assistants can only read ' +
-      'Driftkey\'s records: nothing runs on a host and nothing changes. Connect one with driftkey mcp --setup.' }));
-    var list = el('div', { class: 'activity-list', 'aria-live': 'polite' });
+    m.appendChild(el('h1', { class: 'page-title', text: 'Assistant' }));
+    m.appendChild(el('p', { class: 'muted page-lede', text: 'Questions AI assistants asked about your hosts through MCP, by topic, with their answers. ' +
+      'Assistants can only read Driftkey\'s records: nothing runs on a host and nothing changes. Connect one with driftkey mcp --setup.' }));
+    var list = el('div', { class: 'topic-list', 'aria-live': 'polite' });
     m.appendChild(list);
     list.appendChild(el('p', { class: 'muted', role: 'status', text: 'Loading…' }));
-    var items = [];
+    var threads = null;
+    var last = -1;
     var details = {};
-    var last = 0;
     var errText = '';
-    var drawn = false;
+    var ui = assistantUI;
 
     function poll() {
-      api('/api/activity?after=' + last).then(function (d) {
+      api('/api/assistant').then(function (d) {
         if (!cur()) return;
-        var fresh = (d && d.activity) || [];
-        var changed = !!fresh.length || !!errText || !drawn;
-        if (fresh.length) {
-          items = fresh.concat(items).slice(0, 300);
-          last = items[0].id;
-        }
+        var changed = threads === null || (d && d.last) !== last || !!errText;
+        threads = (d && d.threads) || [];
+        last = d && d.last;
         errText = '';
+        if (threads.length && ui.topics[threads[0].key] === undefined) ui.topics[threads[0].key] = true;
         if (changed) draw();
       }).catch(function (err) {
         if (!cur()) return;
@@ -2237,20 +2236,22 @@
       });
     }
 
-    function toggle(a) {
-      assistantOpen[a.id] = !assistantOpen[a.id];
-      if (assistantOpen[a.id] && !details[a.id]) {
-        api('/api/activity/' + a.id).then(function (full) { details[a.id] = full; if (cur()) draw(); })
-          .catch(function (err) { details[a.id] = { error: err.message }; if (cur()) draw(); });
+    function flip(map, key) { map[key] = !map[key]; draw(); }
+
+    function openCall(c) {
+      ui.calls[c.id] = !ui.calls[c.id];
+      if (ui.calls[c.id] && !details[c.id]) {
+        api('/api/activity/' + c.id).then(function (full) { details[c.id] = full; if (cur()) draw(); })
+          .catch(function (err) { details[c.id] = { error: err.message }; if (cur()) draw(); });
       }
       draw();
     }
 
-    function detailView(a, full) {
+    function detailView(tool, full) {
       if (!full) return el('p', { class: 'muted', text: 'Loading…' });
       if (full.error && !full.tool) return el('div', { class: 'warn-banner', text: full.error });
       var r = full.result;
-      if (a.tool === 'search_fleet' && r && r.result) return askResultView(r);
+      if (tool === 'search_fleet' && r && r.result) return askResultView(r);
       var box = el('div', { class: 'activity-detail' });
       if (r && r.host) box.appendChild(el('p', null, 'Host: ', el('a', { class: 'mono', href: hostHref(r.host), text: String(r.host) })));
       if (r && r.id && r.title) box.appendChild(el('p', null, 'Incident: ', el('a', { href: '#/incidents', text: String(r.title) })));
@@ -2265,29 +2266,61 @@
       return box;
     }
 
+    function askView(t, k, i) {
+      var key = t.key + ':' + i;
+      var calls = k.calls || [];
+      var refused = calls.filter(function (c) { return c.error; }).length;
+      var box = el('div', { class: 'topic-ask' },
+        el('p', { class: 'topic-question', text: k.question ? k.question : 'Lookups without a question' }));
+      if (k.answer) box.appendChild(el('p', { class: 'topic-answer', text: k.answer }));
+      else if (calls.length) {
+        var lastCall = calls[calls.length - 1];
+        box.appendChild(el('p', { class: 'muted topic-pending', text: 'No answer saved. Last lookup: ' + (lastCall.error ? 'refused' : String(lastCall.summary || TOOL_NAMES[lastCall.tool] || lastCall.tool)) }));
+      }
+      if (calls.length) {
+        var open = !!ui.lookups[key];
+        box.appendChild(el('button', { class: 'btn btn-small', type: 'button', 'aria-expanded': open ? 'true' : 'false', onclick: function () { flip(ui.lookups, key); } },
+          (open ? 'Hide ' : 'Show ') + calls.length + (calls.length === 1 ? ' lookup' : ' lookups') + (refused ? ' (' + refused + ' refused)' : '')));
+        if (open) box.appendChild(el('ul', { class: 'topic-calls' }, calls.map(function (c) {
+          var co = !!ui.calls[c.id];
+          return el('li', { class: c.error ? 'activity-error' : null },
+            el('button', { class: 'topic-call', type: 'button', 'aria-expanded': co ? 'true' : 'false', onclick: function () { openCall(c); } },
+              el('span', { class: 'activity-tool', text: TOOL_NAMES[c.tool] || String(c.tool) }),
+              el('span', { class: 'activity-summary', text: c.error ? 'Refused: ' + c.error : String(c.summary || '') }),
+              el('span', { class: 'activity-time muted', text: fmtTime(c.at) })),
+            co ? detailView(c.tool, details[c.id]) : null);
+        })));
+      }
+      return box;
+    }
+
+    function countText(nq, asks) {
+      if (nq) return nq === 1 ? '1 question' : nq + ' questions';
+      var n = 0;
+      asks.forEach(function (k) { n += (k.calls || []).length; });
+      return n === 1 ? '1 lookup' : n + ' lookups';
+    }
+
     function draw() {
-      drawn = true;
       clear(list);
       if (errText) list.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: errText }));
-      if (!items.length) {
-        list.appendChild(el('div', { class: 'card empty-state' },
+      if (!threads || !threads.length) {
+        list.appendChild(el('div', { class: 'card' },
           el('h2', { text: 'No assistant has asked anything yet' }),
           el('p', { class: 'muted', text: 'Any AI assistant that supports MCP can ask Driftkey about your hosts, whatever model it uses. ' +
-            'Run driftkey mcp --setup for the settings to paste into it. What it asks shows up here.' })));
+            'Run driftkey mcp --setup for the settings to paste into it. Its questions show up here.' })));
         return;
       }
-      items.forEach(function (a) {
-        var open = !!assistantOpen[a.id];
-        var head = el('button', { class: 'activity-head', type: 'button', 'aria-expanded': open ? 'true' : 'false', onclick: function () { toggle(a); } },
-          el('span', { class: 'activity-time muted', text: fmtTime(a.at) }),
-          el('span', { class: 'activity-tool', text: TOOL_NAMES[a.tool] || String(a.tool) }),
-          el('span', { class: 'activity-summary', text: a.error ? 'Refused: ' + a.error : String(a.summary || '') }),
-          el('span', { class: 'activity-who muted', text: String(a.who || '') + (a.client ? ' · ' + String(a.client) : '') }));
-        var q = a.input && a.input.question;
-        var row = el('div', { class: 'card activity-item' + (a.error ? ' activity-error' : '') }, head,
-          q ? el('p', { class: 'activity-question', text: '"' + String(q) + '"' }) : null,
-          open ? detailView(a, details[a.id]) : null);
-        list.appendChild(row);
+      threads.forEach(function (t) {
+        var open = !!ui.topics[t.key];
+        var asks = t.asks || [];
+        var nq = asks.filter(function (k) { return k.question; }).length;
+        var span = fmtTime(t.start) === fmtTime(t.end) ? fmtTime(t.end) : fmtTime(t.start) + ' – ' + fmtTime(t.end);
+        var head = el('button', { class: 'topic-head', type: 'button', 'aria-expanded': open ? 'true' : 'false', onclick: function () { flip(ui.topics, t.key); } },
+          el('span', { class: 'topic-title', text: t.title ? String(t.title) : 'Lookups without a question' }),
+          el('span', { class: 'muted topic-meta', text: countText(nq, asks) + ' · ' + String(t.who || '') + (t.client ? ' · ' + String(t.client) : '') + ' · ' + span }));
+        list.appendChild(el('section', { class: 'card topic' }, head,
+          open ? el('div', { class: 'topic-body' }, asks.map(function (k, i) { return askView(t, k, i); })) : null));
       });
     }
 

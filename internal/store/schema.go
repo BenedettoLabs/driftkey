@@ -138,4 +138,10 @@ var migrations = []string{
 		result_json TEXT NOT NULL DEFAULT 'null',
 		error       TEXT NOT NULL DEFAULT ''
 	);`,
+	// 9: group assistant calls into asks and topics: the connection a call
+	// came over, the topic title and the person's question the assistant
+	// gave.
+	`ALTER TABLE activity ADD COLUMN session TEXT NOT NULL DEFAULT '';
+	ALTER TABLE activity ADD COLUMN thread TEXT NOT NULL DEFAULT '';
+	ALTER TABLE activity ADD COLUMN question TEXT NOT NULL DEFAULT '';`,
 }
