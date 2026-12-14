@@ -4,14 +4,20 @@
 # new local account. Runs as root inside the VM. Expect: S1 S2 S3 A1.
 set -euo pipefail
 
-# Cron: a job in /etc/cron.d.
-cat > /etc/cron.d/driftkey-test <<'CRON'
+# Cron: a job in /etc/cron.d, or in root's crontab where cron reads no cron.d
+# (BusyBox).
+if [ -d /etc/cron.d ]; then
+  cat > /etc/cron.d/driftkey-test <<'CRON'
 * * * * * root /bin/true # driftkey lab persistence test
 CRON
-chmod 644 /etc/cron.d/driftkey-test
+  chmod 644 /etc/cron.d/driftkey-test
+else
+  echo '* * * * * /bin/true # driftkey lab persistence test' >> /etc/crontabs/root
+fi
 
-# systemd: a service file, loaded but not started.
-cat > /etc/systemd/system/driftkey-test.service <<'UNIT'
+# A service file that is never started: a systemd unit, or an init script.
+if [ -d /run/systemd/system ]; then
+  cat > /etc/systemd/system/driftkey-test.service <<'UNIT'
 [Unit]
 Description=Driftkey lab persistence test (never started)
 
@@ -21,7 +27,11 @@ ExecStart=/bin/true
 [Install]
 WantedBy=multi-user.target
 UNIT
-systemctl daemon-reload
+  systemctl daemon-reload
+else
+  printf '#!/bin/sh\n# driftkey lab persistence test (never started)\nexit 0\n' > /etc/init.d/driftkey-test
+  chmod 755 /etc/init.d/driftkey-test
+fi
 
 # SSH: an authorized key for user deploy (the lab provisions this user).
 id deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash deploy

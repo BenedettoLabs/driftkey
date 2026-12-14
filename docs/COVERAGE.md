@@ -1,47 +1,55 @@
 # Driftkey coverage
 
 What Driftkey has been run against, what it is written to handle, and what it
-misses. Last updated 2026-12-13.
+misses. Last updated 2026-12-14.
 
 ## Distributions
 
-**Tested** means the lab attack scenarios passed on a live system. **Not
-tested** means Driftkey has code for that family's paths and tools but has not
-been run there, so treat results with caution.
+**Tested** means a clean first scan ran with no collector errors and all eleven
+lab attack scenarios were detected, on a minimal cloud image. **Not tested**
+means Driftkey has code for that family's paths and tools but has not been run
+there, so treat results with caution. Every test so far was on arm64.
 
-| Distribution | Architecture | Status |
+| Distribution | Kernel tested | Status |
 |---|---|---|
-| Ubuntu 26.04 LTS | arm64 | **Tested** |
-| Ubuntu 20.04, 22.04, 24.04 | any | Not tested |
-| Debian 11, 12, 13 | any | Not tested |
-| RHEL, AlmaLinux, Rocky, Oracle Linux 8, 9, 10 | any | Not tested |
-| Fedora | any | Not tested |
-| openSUSE and SLES 15, 16 | any | Not tested |
-| Alpine 3.x | any | Not tested |
-| Arch Linux | any | Not tested |
-| CentOS 6 and 7, Ubuntu 18.04 and older | any | Not tested, see old systems below |
-| Any distribution on x86_64 | x86_64 | Not tested |
+| Ubuntu 26.04 LTS | 7.0 | **Tested** |
+| Ubuntu 20.04 LTS | 5.4 | **Tested** |
+| Rocky Linux 9.9 | 5.14 | **Tested** |
+| Fedora 45 | 7.2 | **Tested** |
+| openSUSE Leap 15.6 | 6.4 | **Tested** |
+| Alpine 3.24 (no systemd, no `ss`) | 6.18 | **Tested** |
+| Ubuntu 22.04, 24.04 | | Not tested |
+| Debian 11 | | Not tested: the image did not boot on the test machine |
+| Debian 12, 13 | | Not tested |
+| RHEL, AlmaLinux, Oracle Linux 8 | | Not tested: AlmaLinux 8 did not boot on the test machine |
+| RHEL, AlmaLinux, Oracle Linux 9, 10 | | Not tested (Rocky 9 is closely related) |
+| SLES 15, 16 | | Not tested (openSUSE Leap 15.6 is closely related) |
+| Arch Linux | | Not tested |
+| CentOS 6 and 7, Ubuntu 18.04 and older | | Not tested, see old systems below |
+| Any distribution on x86_64 | | Not tested |
 
 FreeBSD, macOS and Windows targets are not supported.
 
 ## What is collected, by family
 
-"Yes" is tested. "Code" means handled but not tested. "No" is a gap.
+"Yes" is tested. "Code" means handled but not tested. "n/a" does not apply.
 
-| Data | Ubuntu 26.04 | Debian | RHEL family and Fedora | SUSE | Alpine | No systemd (SysV, OpenRC) |
-|---|---|---|---|---|---|---|
-| Processes (`/proc`) | Yes | Code | Code | Code | Code | Code |
-| Network sockets (`ss`) | Yes | Code | Code | Code | Code | Code |
-| Network sockets (`netstat`, when there is no `ss`) | Code | Code | Code | Code | Code | Code |
-| Accounts in `/etc/passwd` | Yes | Code | Code | Code | Code | Code |
-| System cron (`/etc/crontab`, `/etc/cron.d`) | Yes | Code | Code | Code | Code | Code |
-| User crontabs | Code | Code | Code | Code | Code | Code |
-| systemd services and timers | Yes | Code | Code | Code | n/a | n/a |
-| Init scripts (`/etc/init.d`, content hash only) | n/a | Code | Code | Code | Code | Code |
-| SSH `authorized_keys` | Yes | Code | Code | Code | Code | Code |
-| Startup files and sudo rules | Yes | Code | Code | Code | Code | Code |
-| Kernel modules | Yes | Code | Code | Code | Code | Code |
-| Set-user-ID programs | Yes | Code | Code | Code | Code | Code |
+| Data | Ubuntu | Rocky, Fedora | openSUSE | Alpine | Debian, Arch, SysV |
+|---|---|---|---|---|---|
+| Processes (`/proc`) | Yes | Yes | Yes | Yes | Code |
+| Network sockets (`ss`) | Yes | Yes | Yes | n/a | Code |
+| Network sockets (`netstat`, when there is no `ss`) | Code | Code | Code | Yes | Code |
+| Accounts in `/etc/passwd` | Yes | Yes | Yes | Yes | Code |
+| System cron (`/etc/crontab`, `/etc/cron.d`) | Yes | Yes | Yes | n/a | Code |
+| User crontabs | Yes | Yes | Yes | Yes | Code |
+| systemd services and timers | Yes | Yes | Yes | n/a | Code |
+| Init scripts (`/etc/init.d`, content hash only) | n/a | n/a | n/a | Yes | Code |
+| SSH `authorized_keys` | Yes | Yes | Yes | Yes | Code |
+| Startup files and sudo rules | Yes | Yes | Yes | Yes | Code |
+| Kernel modules | Yes | Yes | Yes | Yes | Code |
+| Set-user-ID programs | Yes | Yes | Yes | Yes | Code |
+
+To repeat the tests: `lab/lab.sh distro <lima-template> ...`
 
 ## Known gaps
 

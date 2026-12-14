@@ -144,7 +144,8 @@ scans of one host, a group or every scanned host, hourly to weekly, with an
 optional AI explanation when something new appears. Schedules run while the web
 interface is running, and only scan hosts you have already scanned once by hand.
 
-**Supported systems.** Linux targets; tested on Ubuntu 26.04 arm64 so far. See the
+**Supported systems.** Linux targets; tested on Ubuntu, Rocky, Fedora, openSUSE and
+Alpine (arm64). See the
 [coverage matrix](docs/COVERAGE.md) for other distributions and known gaps.
 
 ## AI triage

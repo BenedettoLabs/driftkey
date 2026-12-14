@@ -12,6 +12,10 @@
 #                              clean up every scenario; PASS/FAIL per scenario,
 #                              non-zero exit on any FAIL
 #   lab/lab.sh ui ...          build driftkey and open the web UI with the lab VMs listed
+#   lab/lab.sh distro <template> ...
+#                              for each Lima template (e.g. debian-11, alpine):
+#                              create a throwaway VM, run the test suite on it
+#                              and delete it
 #   lab/lab.sh ssh <vm>        open a shell on a lab VM
 #   lab/lab.sh reset <vm>      destroy and rebuild one VM from scratch
 #   lab/lab.sh down            stop all lab VMs (keeps disks)
@@ -33,8 +37,9 @@ KNOWN_HOSTS="$HOME/.local/share/driftkey/known_hosts"
 
 die() { echo "lab: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 not found. Install it with: brew install $2"; }
-name() { echo "lab-$1"; }
-valid_vm() { local v; for v in "${VMS[@]}"; do [[ "$v" == "$1" ]] && return 0; done; die "unknown VM '$1' (choose: ${VMS[*]})"; }
+# Distro test VMs are named dk-*, so the web UI's lab-* glob does not list them.
+name() { case $1 in dk-*) echo "$1" ;; *) echo "lab-$1" ;; esac; }
+valid_vm() { local v; [[ "$1" == dk-* ]] && return 0; for v in "${VMS[@]}"; do [[ "$v" == "$1" ]] && return 0; done; die "unknown VM '$1' (choose: ${VMS[*]})"; }
 exists() { limactl list --quiet 2>/dev/null | grep -qx "$(name "$1")"; }
 
 forget_key() {
@@ -57,7 +62,7 @@ up_one() {
   limactl start --tty=false "$n"
   if ! limactl shell "$n" test -f /var/lib/driftkey-lab/provisioned 2>/dev/null; then
     echo "==> Provisioning $n"
-    limactl shell "$n" sudo bash -s < "$ROOT/lab/provision/common.sh"
+    limactl shell "$n" sudo sh -s < "$ROOT/lab/provision/common.sh"
     if [[ -f "$ROOT/lab/provision/$vm.sh" ]]; then
       limactl shell "$n" sudo bash -s < "$ROOT/lab/provision/$vm.sh"
     fi
@@ -77,7 +82,7 @@ driftkey_target() { echo "lima-$(name "$1")"; }
 driftkey_scan() {
   local vm="$1"; shift
   local rc=0
-  "$ROOT/bin/driftkey" scan --ssh-config "$LIMA_HOME/$(name "$vm")/ssh.config" "$(driftkey_target "$vm")" "$@" || rc=$?
+  "$ROOT/bin/driftkey" scan ${LAB_NO_AI:+--no-ai} --ssh-config "$LIMA_HOME/$(name "$vm")/ssh.config" "$(driftkey_target "$vm")" "$@" || rc=$?
   # Exit status 2 means the scan worked and reported findings.
   [[ $rc -eq 0 || $rc -eq 2 ]]
 }
@@ -187,6 +192,31 @@ case "$cmd" in
       if exists "$vm"; then forget_key "$vm"; limactl delete --force "$(name "$vm")"; fi
     done
     ;;
+  distro)
+    need limactl lima
+    [[ $# -gt 0 ]] || die "usage: lab.sh distro <template> ..."
+    result=0
+    for t in "$@"; do
+      [[ "$t" =~ ^[a-z0-9.-]+$ ]] || die "bad template name '$t'"
+      vm="dk-${t//./-}"
+      echo "=================== $t"
+      if ! { limactl create --name="$vm" --cpus="$CPUS" --memory="$MEMORY" --disk="$DISK" \
+               --plain --tty=false "template:$t" >/dev/null 2>&1 && limactl start --tty=false "$vm" >/dev/null 2>&1; }; then
+        echo "FAIL  $t (VM did not start)"; result=1
+      else
+        forget_key "$vm"
+        limactl shell "$vm" sh -c '. /etc/os-release; echo "INFO  $PRETTY_NAME, $(uname -m), kernel $(uname -r)"'
+        if limactl shell "$vm" sudo sh -s < "$ROOT/lab/provision/common.sh"; then
+          LAB_NO_AI=1 "$0" test "$vm" || result=1
+        else
+          echo "FAIL  $t (setup failed)"; result=1
+        fi
+        forget_key "$vm"
+      fi
+      limactl delete --force "$vm" >/dev/null 2>&1 || true
+    done
+    exit "$result"
+    ;;
   scenarios)
     scenario_names
     ;;
@@ -218,6 +248,10 @@ case "$cmd" in
 
     echo "==> Scanning clean $vm (deep first scan)"
     clean_json="$(driftkey_scan "$vm" --format json)" || die "scan of clean $vm failed"
+    if command -v jq >/dev/null 2>&1; then
+      jq -r '"INFO  first scan: \(.findings | length) finding(s), errors: \(.errors)"' <<<"$clean_json"
+      jq -r '.findings[] | "      \(.check_id) \(.title)"' <<<"$clean_json"
+    fi
     clean_p="$(finding_ids "$clean_json" | tr ' ' '\n' | grep -E '^P' | tr '\n' ' ' || true)"
     if [[ -n "$clean_p" ]]; then
       echo "WARN  clean $vm has P findings (false positives): $clean_p" >&2

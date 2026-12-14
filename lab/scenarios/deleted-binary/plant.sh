@@ -6,7 +6,7 @@ cd /
 
 # Copy bash, not sleep: Ubuntu 26.04's sleep is a multi-call coreutils
 # binary that picks its applet from the real file name and would exit.
-cp /usr/bin/bash /tmp/.cache-update
+cp "$(command -v bash)" /tmp/.cache-update
 chmod 755 /tmp/.cache-update
 
 # "; :" stops bash from exec-ing sleep, so the deleted bash copy keeps running.

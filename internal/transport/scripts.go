@@ -70,6 +70,10 @@ const cronScript = prelude + `
 # User crontabs: Debian uses crontabs/, SUSE tabs/, Red Hat and Arch the
 # spool directory itself, and BusyBox /etc/crontabs.
 for f in /etc/crontab /etc/cron.d/* /var/spool/cron/* /var/spool/cron/crontabs/* /var/spool/cron/tabs/* /etc/crontabs/*; do
+  # Some systems link these folders together; print each file once.
+  r=$(readlink -f "$f" 2>/dev/null) || r=$f
+  case "$seen" in *"|$r|"*) continue ;; esac
+  seen="$seen|$r|"
   [ -f "$f" ] || continue
   v=$f; c
   printf "%s FILE %s\n" "$M" "$v"

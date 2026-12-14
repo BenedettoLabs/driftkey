@@ -21,4 +21,5 @@ for d in /proc/[0-9]*; do
     "nc -lk 127.0.0.1 4444 "|*"/dev/tcp/127.0.0.1/4444"*) [ "$pid" = "$$" ] || kill_tree "$pid" ;;
   esac
 done
+rm -f /tmp/.driftkey-nc
 exit 0

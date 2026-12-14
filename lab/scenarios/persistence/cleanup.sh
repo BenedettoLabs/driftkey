@@ -2,7 +2,8 @@
 # Remove everything the persistence scenario added. Safe to run twice.
 set -uo pipefail
 
-rm -f /etc/cron.d/driftkey-test
+rm -f /etc/cron.d/driftkey-test /etc/init.d/driftkey-test
+[ -f /etc/crontabs/root ] && sed -i '/driftkey lab persistence test/d' /etc/crontabs/root
 rm -f /etc/systemd/system/driftkey-test.service
 systemctl daemon-reload 2>/dev/null || true
 
