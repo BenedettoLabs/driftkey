@@ -180,7 +180,8 @@ func TestRunEndToEnd(t *testing.T) {
 func TestRunWithStoreDeepThenNormal(t *testing.T) {
 	cfg, sshCfg := e2eEnv(t)
 	st := openStore(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	// Two full scans: a slow CI runner has taken over 90 seconds for both.
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	opts := Options{SSHConfigs: []string{sshCfg}, Store: st}
 
