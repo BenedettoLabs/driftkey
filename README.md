@@ -138,6 +138,27 @@ and `POST /api/hosts/{target}/baseline/decisions` (all or none are applied).
 Driftkey pins each host's SSH key on first contact in
 `~/.local/share/driftkey/known_hosts` and refuses to connect if it changes.
 
+**Adding hosts.** On the Hosts page you can add one host, import a list (plain,
+CSV or an Ansible inventory), or keep using your SSH config. Hosts can be
+reached through jump hosts (`ProxyJump` works too), and **Test** shows whether
+login and root access work before you scan. The web interface asks before it
+trusts a new host key.
+
+To prepare a target, create a key for Driftkey and run the generated script on
+the host. It adds a key-only `driftkey` user with passwordless sudo, so protect
+that key as you would a root password.
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/driftkey_ed25519
+ssh-add ~/.ssh/driftkey_ed25519
+driftkey setup --from <this computer's IP> > setup-target.sh
+ssh admin@server sudo sh < setup-target.sh
+```
+
+**Alerts.** Scheduled scans can send new findings by email, Slack, Teams or
+webhook, and `driftkey watch` runs them without a browser. See
+[docs/ALERTS.md](docs/ALERTS.md).
+
 **Many hosts.** Identical alerts on different hosts share one row and can be
 decided together. On the Hosts page you can put hosts into groups and schedule
 scans of one host, a group or every scanned host, hourly to weekly, with an
