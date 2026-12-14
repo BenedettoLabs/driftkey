@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/incident"
+	"github.com/BenedettoLabs/driftkey/internal/report"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
 
@@ -117,17 +120,7 @@ func Incidents(ctx context.Context, st *store.Store) ([]incident.Incident, []inc
 
 // TellIncident asks the AI for the story of an incident, and saves it.
 func TellIncident(ctx context.Context, st *store.Store, p ai.Provider, inc incident.Incident, redact bool) (*agent.Story, error) {
-	roles := map[string]string{}
-	for _, t := range inc.Hosts {
-		h, err := st.HostByTarget(ctx, t)
-		if err != nil {
-			continue
-		}
-		if r := roleFor(ctx, st, h.ID); r != "" {
-			roles[t] = r
-		}
-	}
-	story, err := agent.TellIncident(ctx, p, agent.StoryInput{Incident: inc, Roles: roles, Redact: redact})
+	story, err := agent.TellIncident(ctx, p, agent.StoryInput{Incident: inc, Roles: hostRoles(ctx, st, inc.Hosts), Redact: redact})
 	if err != nil {
 		return nil, err
 	}
@@ -153,3 +146,57 @@ func LoadStory(ctx context.Context, st *store.Store, id string) (*agent.Story, e
 	}
 	return &s, nil
 }
+
+// hostRoles says what each host is for, where known.
+func hostRoles(ctx context.Context, st *store.Store, targets []string) map[string]string {
+	roles := map[string]string{}
+	for _, t := range targets {
+		h, err := st.HostByTarget(ctx, t)
+		if err != nil {
+			continue
+		}
+		if r := roleFor(ctx, st, h.ID); r != "" {
+			roles[t] = r
+		}
+	}
+	return roles
+}
+
+// IncidentReport writes a draft report of an incident, with its saved AI
+// story if there is one.
+func IncidentReport(ctx context.Context, st *store.Store, inc incident.Incident, version string, redact bool) (string, error) {
+	story, err := LoadStory(ctx, st, inc.ID)
+	if err != nil {
+		return "", err
+	}
+	return report.IncidentMarkdown(report.IncidentInput{
+		Incident: inc, Story: story, Roles: hostRoles(ctx, st, inc.Hosts),
+		Generated: time.Now(), Version: version, Redact: redact,
+	}), nil
+}
+
+// FindIncident returns the current incident whose ID starts with prefix.
+func FindIncident(ctx context.Context, st *store.Store, prefix string) (incident.Incident, error) {
+	incs, _, err := Incidents(ctx, st)
+	if err != nil {
+		return incident.Incident{}, err
+	}
+	prefix = strings.ToLower(strings.TrimSpace(prefix))
+	var match []incident.Incident
+	for _, inc := range incs {
+		if prefix != "" && strings.HasPrefix(inc.ID, prefix) {
+			match = append(match, inc)
+		}
+	}
+	switch len(match) {
+	case 0:
+		return incident.Incident{}, ErrNoIncident
+	case 1:
+		return match[0], nil
+	}
+	return incident.Incident{}, fmt.Errorf("%d incidents have an ID starting with %q; give more of it", len(match), prefix)
+}
+
+// ErrNoIncident means no current incident has the ID: it may have changed
+// since it was listed.
+var ErrNoIncident = errors.New("no current incident has that ID; it may have changed since it was listed")

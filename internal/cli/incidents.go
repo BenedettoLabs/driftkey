@@ -19,8 +19,9 @@ import (
 )
 
 type incidentsOpts struct {
-	json  bool
-	story string
+	json   bool
+	story  string
+	report string
 }
 
 func newIncidentsCmd(g *globalOpts) *cobra.Command {
@@ -31,7 +32,8 @@ func newIncidentsCmd(g *globalOpts) *cobra.Command {
 		Long: "List alerts and unreviewed changes that share a clue (the same SSH key, file hash,\n" +
 			"remote address, program or account) or turned up on the same host at about the same\n" +
 			"time. Driftkey links them by itself. With --story <id>, the configured AI tells the\n" +
-			"story of one incident: what most likely happened, how it spread, what to check first.",
+			"story of one incident: what most likely happened, how it spread, what to check first.\n" +
+			"With --report <id>, it prints a draft incident report in Markdown to complete and share.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := g.load()
@@ -47,6 +49,7 @@ func newIncidentsCmd(g *globalOpts) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&o.json, "json", false, "print the incidents as JSON")
+	cmd.Flags().StringVar(&o.report, "report", "", "print a draft incident report in Markdown for the incident with this ID (or the start of it)")
 	cmd.Flags().StringVar(&o.story, "story", "", "ask the AI for the story of the incident with this ID (or the start of it)")
 	return cmd
 }
@@ -56,33 +59,36 @@ func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out 
 	if err != nil {
 		return err
 	}
-	if o.story != "" {
-		var match []incident.Incident
-		for _, inc := range incs {
-			if strings.HasPrefix(inc.ID, strings.ToLower(o.story)) {
-				match = append(match, inc)
-			}
+	if o.report != "" {
+		inc, err := scan.FindIncident(ctx, st, o.report)
+		if err != nil {
+			return err
 		}
-		switch len(match) {
-		case 0:
-			return fmt.Errorf("no incident has an ID starting with %q; run driftkey incidents to list them", o.story)
-		case 1:
-		default:
-			return fmt.Errorf("%d incidents have an ID starting with %q; give more of it", len(match), o.story)
+		md, err := scan.IncidentReport(ctx, st, inc, version, cfg.AI.Redact)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(out, md)
+		return err
+	}
+	if o.story != "" {
+		inc, err := scan.FindIncident(ctx, st, o.story)
+		if err != nil {
+			return err
 		}
 		p, err := newProvider(cfg.AI)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Asking %s for the story of %q. This can take a minute...\n\n", p.Name(), match[0].Title)
-		story, err := scan.TellIncident(ctx, st, p, match[0], cfg.AI.Redact)
+		fmt.Fprintf(out, "Asking %s for the story of %q. This can take a minute...\n\n", p.Name(), inc.Title)
+		story, err := scan.TellIncident(ctx, st, p, inc, cfg.AI.Redact)
 		if err != nil {
 			return err
 		}
 		if o.json {
 			return json.NewEncoder(out).Encode(story)
 		}
-		printIncident(out, match[0], story)
+		printIncident(out, inc, story)
 		return nil
 	}
 	if o.json {
@@ -109,6 +115,7 @@ func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out 
 	}
 	if len(incs) > 0 {
 		fmt.Fprintln(out, "\nFor the AI's story of one: driftkey incidents --story <id>")
+		fmt.Fprintln(out, "For a draft report to share: driftkey incidents --report <id> > report.md")
 	}
 	return nil
 }
@@ -147,30 +154,13 @@ func printIncident(out io.Writer, inc incident.Incident, story *agent.Story) {
 		}
 	}
 	fmt.Fprintln(out, "\n  Timeline (when a scan first saw each event):")
-	type row struct {
-		e     incident.Event
-		hosts []string
-	}
-	var rows []*row
-	by := map[[4]string]*row{}
-	for _, e := range inc.Events {
-		k := [4]string{e.Source, e.Kind, e.Key, e.Title}
-		r := by[k]
-		if r == nil {
-			r = &row{e: e}
-			by[k] = r
-			rows = append(rows, r)
-		}
-		if len(r.hosts) == 0 || r.hosts[len(r.hosts)-1] != e.Target {
-			r.hosts = append(r.hosts, e.Target)
-		}
-	}
+	rows := inc.Rows()
 	for _, r := range rows {
-		where := r.e.Target
-		if len(r.hosts) > 1 {
-			where = fmt.Sprintf("%d hosts", len(r.hosts))
+		where := r.Target
+		if len(r.Hosts) > 1 {
+			where = fmt.Sprintf("%d hosts", len(r.Hosts))
 		}
-		fmt.Fprintf(out, "    %s  %-8s %-14s %s\n", r.e.Seen.Local().Format(time.DateTime), strings.ToUpper(r.e.Severity), oneLine(where), oneLine(r.e.Title))
+		fmt.Fprintf(out, "    %s  %-8s %-14s %s\n", r.Seen.Local().Format(time.DateTime), strings.ToUpper(r.Severity), oneLine(where), oneLine(r.Title))
 	}
 }
 

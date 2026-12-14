@@ -620,3 +620,34 @@ func maxTime(a, b time.Time) time.Time {
 	}
 	return a
 }
+
+// Row is one event as it happened on one or more hosts.
+type Row struct {
+	Event
+	// First is the index of the event's first occurrence.
+	First int
+	Hosts []string
+	Last  time.Time
+}
+
+// Rows groups the same event on several hosts into one row, in the order
+// each first appeared.
+func (inc Incident) Rows() []Row {
+	var rows []Row
+	at := map[[4]string]int{}
+	for i, e := range inc.Events {
+		k := [4]string{e.Source, e.Kind, e.Key, e.Title}
+		j, ok := at[k]
+		if !ok {
+			j = len(rows)
+			at[k] = j
+			rows = append(rows, Row{Event: e, First: i})
+		}
+		r := &rows[j]
+		if len(r.Hosts) == 0 || r.Hosts[len(r.Hosts)-1] != e.Target {
+			r.Hosts = append(r.Hosts, e.Target)
+		}
+		r.Last = e.Seen
+	}
+	return rows
+}

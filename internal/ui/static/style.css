@@ -570,3 +570,4 @@ details.fleet-hosts { display: block; }
 .timeline-title { margin-top: 2px; overflow-wrap: anywhere; }
 .timeline-how { overflow-wrap: anywhere; }
 .incident-common { margin-top: 8px; }
+.incident-report { margin-top: 14px; }

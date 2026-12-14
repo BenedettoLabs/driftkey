@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,5 +80,17 @@ func TestIncidents(t *testing.T) {
 	r = get()
 	if st := r.Stories[id]; st == nil || st.Summary == "" || st.Model != "fake/story" || len(r.Failed) != 0 {
 		t.Fatalf("story not saved: %+v", r)
+	}
+
+	rec := do(t, h, "GET", "/api/incidents/"+id+"/report", s.Token(), testAddr, "")
+	var rep struct{ Markdown, Filename string }
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &rep) != nil {
+		t.Fatalf("report = %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rep.Markdown, "The same key went onto two hosts.") || !strings.HasPrefix(rep.Filename, "incident-") {
+		t.Errorf("report %+v", rep)
+	}
+	if rec := do(t, h, "GET", "/api/incidents/"+id[:6]+"/report", s.Token(), testAddr, ""); rec.Code != 404 {
+		t.Errorf("a partial ID was accepted: %d", rec.Code)
 	}
 }

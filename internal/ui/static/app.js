@@ -2011,6 +2011,46 @@
 
     // timeline shows the events in time order, with the same event on
     // several hosts as one line.
+    // reportBar offers a draft incident report to complete and share.
+    function reportBar(inc) {
+      var note = el('span', { class: 'muted small', role: 'status' });
+      function fetchReport() {
+        note.textContent = 'Writing the report…';
+        return api('/api/incidents/' + encodeURIComponent(inc.id) + '/report').then(function (d) {
+          note.textContent = '';
+          return d;
+        }, function (err) {
+          if (err.status === 401) { showAuthScreen(); throw err; }
+          note.textContent = 'Could not write the report: ' + err.message;
+          throw err;
+        });
+      }
+      var story = (data.stories || {})[inc.id];
+      return el('div', { class: 'incident-report' },
+        el('h3', { text: 'Report' }),
+        el('p', { class: 'muted small', text: 'A draft incident report in Markdown: summary, affected hosts, timeline, indicators (defanged), next steps, open questions and evidence. ' +
+          (story ? 'It includes the AI story above.' : 'Ask for the AI story first to include it.') + ' Secrets are masked when ai.redact is on.' }),
+        el('div', { class: 'item-actions' },
+          el('button', { class: 'btn btn-small', type: 'button', text: 'Download report draft', onclick: function () {
+            fetchReport().then(function (d) {
+              var url = URL.createObjectURL(new Blob([String(d.markdown || '')], { type: 'text/markdown' }));
+              var a = document.createElement('a');
+              a.download = String(d.filename || 'incident.md');
+              a.href = url;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+            }).catch(function () {});
+          } }),
+          navigator.clipboard ? el('button', { class: 'btn btn-small', type: 'button', text: 'Copy as Markdown', onclick: function () {
+            fetchReport().then(function (d) {
+              return navigator.clipboard.writeText(String(d.markdown || '')).then(function () { note.textContent = 'Copied. Paste it into a ticket, wiki or email.'; });
+            }).catch(function () {});
+          } }) : null,
+          note));
+    }
+
     function timeline(inc) {
       var story = (data.stories || {})[inc.id] || {};
       var meaning = {};
@@ -2077,6 +2117,7 @@
           el('div', { class: 'muted small', text: 'Hosts' }),
           hostChips(hosts),
           storyBox(inc),
+          reportBar(inc),
           el('h3', { text: 'Timeline' }),
           el('p', { class: 'muted small', text: 'Times are when a scan first saw each event, not when it happened.' }),
           timeline(inc)) : null);

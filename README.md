@@ -186,6 +186,9 @@ host at its first scan unless it is serious, and a change that appears on most o
 10 or more hosts at once (usually a planned rollout) is listed instead of linked.
 With AI set up, `driftkey incidents --story <id>` or **Tell the story with AI** explains what
 most likely happened, how it spread and what to check first.
+`driftkey incidents --report <id> > report.md` (or **Download report draft**) writes a draft
+incident report in Markdown to complete and share: summary, affected hosts, timeline,
+defanged indicators, next steps, open questions and evidence, with secrets masked.
 
 ## AI triage
 

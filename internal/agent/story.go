@@ -109,28 +109,11 @@ func storyData(in StoryInput, share int) ([]byte, int, bool) {
 		return truncate(s, max(40, n*share/100))
 	}
 	injected := false
-	type group struct {
-		first int
-		hosts []string
-	}
-	var groups []*group
-	byKey := map[[4]string]*group{}
-	for i, e := range inc.Events {
-		k := [4]string{e.Source, e.Kind, e.Key, e.Title}
-		g := byKey[k]
-		if g == nil {
-			g = &group{first: i}
-			byKey[k] = g
-			groups = append(groups, g)
-		}
-		if len(g.hosts) == 0 || g.hosts[len(g.hosts)-1] != e.Target {
-			g.hosts = append(g.hosts, e.Target)
-		}
-	}
+	groups := inc.Rows()
 	n := min(len(groups), max(2, maxStoryEvents*share/100))
 	var events []map[string]any
 	for _, g := range groups[:n] {
-		e := inc.Events[g.first]
+		e := g.Event
 		if aimedAtAI(e.Title) || anyAimed(e.Evidence) {
 			injected = true
 		}
@@ -146,19 +129,19 @@ func storyData(in StoryInput, share int) ([]byte, int, bool) {
 			links = append(links, c.Type+": "+clip(c.Value, 200))
 		}
 		m := map[string]any{
-			"id": "E" + strconv.Itoa(g.first+1), "time": e.Seen.UTC().Format(time.RFC3339),
+			"id": "E" + strconv.Itoa(g.First+1), "time": e.Seen.UTC().Format(time.RFC3339),
 			"type": map[string]string{"finding": "detection", "change": "new item since the baseline"}[e.Source],
 			"what": clip(e.Title, 300), "severity": e.Severity, "evidence": ev,
 		}
-		if len(g.hosts) == 1 {
+		if len(g.Hosts) == 1 {
 			m["host"] = clip(e.Target, 160)
 		} else {
 			var hs []string
-			for _, h := range g.hosts[:min(len(g.hosts), 20)] {
+			for _, h := range g.Hosts[:min(len(g.Hosts), 20)] {
 				hs = append(hs, clip(h, 160))
 			}
 			m["hosts"] = hs
-			m["host_count"] = len(g.hosts)
+			m["host_count"] = len(g.Hosts)
 			m["note"] = "the same event on each of these hosts; evidence is from the first"
 		}
 		if e.Technique != "" {

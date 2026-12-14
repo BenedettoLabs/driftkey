@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -113,4 +114,24 @@ func (s *Server) handleTellIncident(r *http.Request) (int, any) {
 		}
 	}(*inc)
 	return http.StatusOK, map[string]any{"working": true}
+}
+
+// handleIncidentReport writes a draft report of an incident, in Markdown.
+func (s *Server) handleIncidentReport(r *http.Request) (int, any) {
+	if s.opts.Store == nil {
+		return http.StatusServiceUnavailable, apiError("the store is disabled")
+	}
+	id := r.PathValue("id")
+	inc, err := scan.FindIncident(r.Context(), s.opts.Store, id)
+	if errors.Is(err, scan.ErrNoIncident) || (err == nil && inc.ID != id) {
+		return http.StatusNotFound, apiError("that incident has changed since the page loaded; reload it")
+	}
+	if err != nil {
+		return storeError(err)
+	}
+	md, err := scan.IncidentReport(r.Context(), s.opts.Store, inc, s.opts.Version, s.opts.Config.AI.Redact)
+	if err != nil {
+		return storeError(err)
+	}
+	return http.StatusOK, map[string]any{"markdown": md, "filename": "incident-" + inc.ID[:12] + ".md"}
 }
