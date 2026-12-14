@@ -1017,7 +1017,7 @@
     var st = String(f.baseline_status || '');
     if (!STATUS_LABEL[st]) return null;
     return el('span', { class: 'pill pill-status-' + st, title: st === 'baselined' ? 'Accepted in the baseline' :
-      st === 'suspicious' ? 'You marked this as suspicious' : 'Not reviewed yet', text: STATUS_LABEL[st] });
+      st === 'suspicious' ? 'Held as suspicious: high-risk changes are held automatically, or you marked it' : 'Not reviewed yet', text: STATUS_LABEL[st] });
   }
 
   // renderFix shows a finding's response guide, folded.
