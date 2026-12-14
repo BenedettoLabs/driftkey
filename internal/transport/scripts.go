@@ -53,9 +53,23 @@ done
 printf "#END\n"
 `
 
+// socketsScript lists TCP and UDP sockets with ss. Old ss has no -H (its
+// header line is skipped by the parser), and minimal systems have only
+// netstat.
+const socketsScript = `
+PATH=$PATH:/usr/sbin:/sbin
+if command -v ss >/dev/null 2>&1; then
+  ss -H -tunap 2>/dev/null || ss -tunap
+else
+  netstat -tunap
+fi
+`
+
 // cronScript prints each crontab file under a "<nonce> FILE <path>" header.
 const cronScript = prelude + `
-for f in /etc/crontab /etc/cron.d/* /var/spool/cron/crontabs/*; do
+# User crontabs: Debian uses crontabs/, SUSE tabs/, Red Hat and Arch the
+# spool directory itself, and BusyBox /etc/crontabs.
+for f in /etc/crontab /etc/cron.d/* /var/spool/cron/* /var/spool/cron/crontabs/* /var/spool/cron/tabs/* /etc/crontabs/*; do
   [ -f "$f" ] || continue
   v=$f; c
   printf "%s FILE %s\n" "$M" "$v"
@@ -92,6 +106,17 @@ for d in /etc/systemd/system /lib/systemd/system /usr/lib/systemd/system /run/sy
     fi
   done
 done
+# Without systemd, services are the scripts in /etc/init.d (SysV, OpenRC).
+# Their hash stands in for the start command, so an edit shows as a change.
+if [ ! -d /run/systemd/system ]; then
+  for f in /etc/init.d/*; do
+    [ -f "$f" ] || continue
+    v=$f; c
+    printf "%s FILE %s\n" "$M" "$v"
+    h=$(sha256sum "$f" 2>/dev/null); h=${h%% *}
+    printf "ExecStart=init script sha256:%s\n" "$h"
+  done
+fi
 exit 0
 `
 
@@ -122,7 +147,7 @@ exit 0
 // <owner>:<mode>", written by the script; then come the file's lines that
 // are not blank or comments, at most 60, each cut to 512 bytes.
 const watchedFilesScript = prelude + `
-for f in /etc/ld.so.preload /etc/sudoers /etc/sudoers.d/* /etc/profile /etc/profile.d/* /etc/bash.bashrc /etc/environment /etc/zsh/zshrc /etc/zsh/zshenv /root/.bashrc /root/.profile /root/.bash_profile /root/.bash_login /root/.zshrc /home/*/.bashrc /home/*/.profile /home/*/.bash_profile /home/*/.bash_login /home/*/.zshrc; do
+for f in /etc/ld.so.preload /etc/sudoers /etc/sudoers.d/* /etc/profile /etc/profile.d/* /etc/bash.bashrc /etc/bashrc /etc/environment /etc/zsh/zshrc /etc/zsh/zshenv /etc/zshrc /etc/zshenv /etc/zprofile /etc/rc.local /etc/rc.d/rc.local /etc/local.d/*.start /root/.bashrc /root/.profile /root/.bash_profile /root/.bash_login /root/.zshrc /home/*/.bashrc /home/*/.profile /home/*/.bash_profile /home/*/.bash_login /home/*/.zshrc; do
   [ -f "$f" ] || continue
   v=$f; c
   printf "%s FILE %s\n" "$M" "$v"

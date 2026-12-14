@@ -17,7 +17,11 @@ type CronEntry struct {
 	Command  string `json:"command"`
 }
 
-const userCronDir = "/var/spool/cron/crontabs/"
+// userCronDirs hold one crontab per user, named after the user.
+var userCronDirs = map[string]bool{
+	"/var/spool/cron": true, "/var/spool/cron/crontabs": true,
+	"/var/spool/cron/tabs": true, "/etc/crontabs": true,
+}
 
 // Cron reads system and per-user crontabs.
 func Cron(ctx context.Context, t transport.Transport) ([]CronEntry, error) {
@@ -37,13 +41,13 @@ var cronEnvRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\s*=`)
 
 // ParseCron parses the output of the cron script. Comments, blank lines,
 // environment assignments and malformed lines are skipped. In user crontabs
-// (/var/spool/cron/crontabs/<user>) the owner is the file name; elsewhere it
+// (a file in one of userCronDirs) the owner is the file name; elsewhere it
 // is the field after the schedule.
 func ParseCron(out []byte) []CronEntry {
 	var entries []CronEntry
 	for _, sec := range parseSections(out) {
 		userFile := ""
-		if strings.HasPrefix(sec.Name, userCronDir) {
+		if userCronDirs[path.Dir(sec.Name)] {
 			userFile = clean(path.Base(sec.Name))
 		}
 		for _, line := range sec.Lines {

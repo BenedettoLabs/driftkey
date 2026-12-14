@@ -60,7 +60,7 @@ func Processes() Command {
 
 // Sockets lists TCP and UDP sockets with the processes that own them.
 func Sockets() Command {
-	return Command{id: "sockets", argv: []string{"ss", "-H", "-tunap"}, needsRoot: true}
+	return script("sockets", socketsScript, true)
 }
 
 // Passwd reads the account database.

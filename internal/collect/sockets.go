@@ -40,7 +40,7 @@ func Sockets(ctx context.Context, t transport.Transport) ([]Socket, error) {
 
 var sockProcRe = regexp.MustCompile(`\("((?:[^"\\]|\\.)*)",pid=(\d+),fd=(\d+)\)`)
 
-// ParseSockets parses `ss -H -tunap` output. Lines it cannot read are skipped;
+// ParseSockets parses `ss -tunap` or `netstat -tunap` output. Lines it cannot read are skipped;
 // an error is returned only when there was output and none of it parsed.
 func ParseSockets(out []byte) ([]Socket, error) {
 	var socks []Socket
@@ -58,6 +58,10 @@ func ParseSockets(out []byte) ([]Socket, error) {
 			rest, users = line[:i], line[i:]
 		}
 		f := strings.Fields(rest)
+		if s, ok := netstatSocket(f); ok {
+			socks = append(socks, s)
+			return true
+		}
 		if len(f) < 6 {
 			return true
 		}
@@ -74,6 +78,16 @@ func ParseSockets(out []byte) ([]Socket, error) {
 				s.Procs = append(s.Procs, SocketProc{Name: clean(m[1]), PID: pid, FD: fd})
 			}
 		}
+		if len(s.Procs) == 0 {
+			// ss before 4.x prints ("name",pid,fd) without the labels.
+			for _, m := range oldSockProcRe.FindAllStringSubmatch(users, 64) {
+				pid, e1 := strconv.Atoi(m[2])
+				fd, e2 := strconv.Atoi(m[3])
+				if e1 == nil && e2 == nil {
+					s.Procs = append(s.Procs, SocketProc{Name: clean(m[1]), PID: pid, FD: fd})
+				}
+			}
+		}
 		socks = append(socks, s)
 		return true
 	})
@@ -81,6 +95,49 @@ func ParseSockets(out []byte) ([]Socket, error) {
 		return nil, errors.New("unrecognized ss output")
 	}
 	return socks, nil
+}
+
+var oldSockProcRe = regexp.MustCompile(`\("((?:[^"\\]|\\.)*)",(\d+),(\d+)\)`)
+
+var netstatStates = map[string]string{
+	"LISTEN": "LISTEN", "ESTABLISHED": "ESTAB", "SYN_SENT": "SYN-SENT", "SYN_RECV": "SYN-RECV",
+	"TIME_WAIT": "TIME-WAIT", "CLOSE_WAIT": "CLOSE-WAIT", "FIN_WAIT1": "FIN-WAIT-1", "FIN_WAIT2": "FIN-WAIT-2",
+	"LAST_ACK": "LAST-ACK", "CLOSING": "CLOSING", "CLOSE": "UNCONN",
+}
+
+// netstatSocket reads one netstat line, "proto recvq sendq local peer
+// [state] pid/name", using ss's state names so checks see one vocabulary.
+func netstatSocket(f []string) (Socket, bool) {
+	if len(f) < 5 {
+		return Socket{}, false
+	}
+	proto := strings.TrimSuffix(f[0], "6")
+	if proto != "tcp" && proto != "udp" {
+		return Socket{}, false
+	}
+	if _, err := strconv.Atoi(f[1]); err != nil {
+		return Socket{}, false // ss has a state here
+	}
+	la, lp, ok1 := splitAddrPort(f[3])
+	pa, pp, ok2 := splitAddrPort(f[4])
+	if !ok1 || !ok2 {
+		return Socket{}, false
+	}
+	s := Socket{Proto: proto, State: "UNCONN", LocalAddr: la, LocalPort: lp, PeerAddr: pa, PeerPort: pp}
+	rest := f[5:]
+	if len(rest) > 0 {
+		if st, ok := netstatStates[rest[0]]; ok {
+			s.State, rest = st, rest[1:]
+		}
+	}
+	if len(rest) > 0 {
+		if id, name, ok := strings.Cut(rest[0], "/"); ok {
+			if pid, err := strconv.Atoi(id); err == nil {
+				s.Procs = []SocketProc{{Name: clean(strings.TrimSuffix(name, ":")), PID: pid}}
+			}
+		}
+	}
+	return s, true
 }
 
 // splitAddrPort splits "1.2.3.4:22", "[::]:22", "*:*" and "127.0.0.53%lo:53".

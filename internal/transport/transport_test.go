@@ -14,7 +14,7 @@ import (
 )
 
 func TestCommandString(t *testing.T) {
-	if got := Sockets().String(); got != "ss -H -tunap" {
+	if got := Sockets().String(); !strings.HasPrefix(got, "sh -c '") || !strings.Contains(got, "ss -H -tunap") || !strings.Contains(got, "netstat -tunap") {
 		t.Errorf("Sockets = %q", got)
 	}
 	if got := Passwd().String(); got != "cat /etc/passwd" {
