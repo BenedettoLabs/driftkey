@@ -64,6 +64,17 @@ func TestThreads(t *testing.T) {
 	}
 }
 
+func TestThreadsUnlabeledGap(t *testing.T) {
+	t0 := time.Now()
+	acts := []store.Activity{
+		{ID: 1, At: t0, Client: "app", Question: "Is it connected?", Tool: "search_fleet"},
+		{ID: 2, At: t0.Add(13 * time.Minute), Client: "app", Tool: "search_fleet"},
+	}
+	if th := Threads(acts); len(th) != 2 {
+		t.Errorf("an unlabeled call 13 minutes later joined the old topic: %d topics", len(th))
+	}
+}
+
 func TestThreadsOldRecords(t *testing.T) {
 	at := time.Now()
 	th := Threads([]store.Activity{{ID: 1, At: at, Session: "s", Tool: "search_fleet", Input: json.RawMessage(`{"question":"Who listens on 4444?","thread":"Ports"}`)}})

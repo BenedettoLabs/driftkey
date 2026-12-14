@@ -44,8 +44,10 @@ type Call struct {
 	Error   string    `json:"error,omitempty"`
 }
 
-// How long a connection's unlabeled calls keep joining its last topic, and
-// its unlabeled lookups its last question.
+// How long a connection's calls keep joining its last topic, and its
+// unlabeled lookups its last question. A labeled topic stays open longer:
+// an unlabeled call is weak evidence, and older clients give every chat
+// the same connection.
 const (
 	threadGap = 30 * time.Minute
 	askGap    = 10 * time.Minute
@@ -88,6 +90,9 @@ func Threads(acts []store.Activity) []*Thread {
 		var t *Thread
 		prev := last[conn]
 		recent := prev != nil && a.At.Sub(prev.End) <= threadGap
+		if a.Thread == "" && a.Question == "" {
+			recent = prev != nil && a.At.Sub(prev.End) <= askGap
+		}
 		switch {
 		case a.Thread != "":
 			key := conn + "\x00" + strings.ToLower(a.Thread)
