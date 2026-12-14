@@ -328,6 +328,169 @@
     box.appendChild(el('ul', { class: 'host-list' }, rows.map(hostRow)));
   }
 
+  // ---------- groups and schedules ----------
+
+  var INTERVALS = [[60, 'every hour'], [360, 'every 6 hours'], [1440, 'every day'], [10080, 'every week']];
+
+  function intervalText(n) {
+    var hit = INTERVALS.filter(function (i) { return i[0] === n; })[0];
+    return hit ? hit[1] : 'every ' + plural(n, 'minute');
+  }
+
+  // renderManage draws the Groups and Scheduled scans cards and keeps them
+  // fresh while the page is open.
+  function renderManage(box, cur) {
+    var data = { groups: [], schedules: [] };
+    var openGroups = {};
+    var confirmDelete = 0;
+    var errText = '';
+    var form = { scope: 'all', every: 1440, explain: false, name: '' };
+    var drawn = '';
+
+    function fail2(err) {
+      if (!cur()) return;
+      if (err.status === 401) { showAuthScreen(); return; }
+      errText = err.message; draw(true);
+    }
+
+    function load() {
+      return api('/api/groups').then(function (d) {
+        if (!cur()) return;
+        data = { groups: (d && d.groups) || [], schedules: (d && d.schedules) || [] };
+        draw(false);
+      });
+    }
+
+    function send(method, path, body) {
+      errText = '';
+      return api(path, { method: method, body: body }).then(function (d) {
+        return load().then(function () { draw(true); return d; });
+      }).catch(fail2);
+    }
+
+    // draw skips a timer refresh that would change nothing, so it does not
+    // close a menu someone has open.
+    function draw(force) {
+      var now = JSON.stringify([data, state.ssh.length, Object.keys(state.known)]);
+      if (!force && now === drawn) return;
+      drawn = now;
+      clear(box);
+      if (errText) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: errText }));
+      box.appendChild(groupsCard());
+      box.appendChild(schedulesCard());
+    }
+
+    function groupName(id) {
+      var g = data.groups.filter(function (x) { return x.id === id; })[0];
+      return g ? g.name : 'deleted group';
+    }
+
+    function groupItem(g) {
+      var targets = hostRows().map(function (r) { return r.target; });
+      g.members.forEach(function (t) { if (targets.indexOf(t) < 0) targets.push(t); });
+      var det = el('details', { class: 'details', open: !!openGroups[g.id] },
+        el('summary', { text: g.name + ' · ' + plural(g.members.length, 'host') }),
+        el('ul', { class: 'member-list' }, targets.map(function (t) {
+          return el('li', null, el('label', { class: 'group-host-pick' },
+            el('input', { type: 'checkbox', checked: g.members.indexOf(t) >= 0, onchange: function (e) {
+              var next = g.members.filter(function (x) { return x !== t; });
+              if (e.target.checked) next.push(t);
+              g.members = next;
+              send('PUT', '/api/groups/' + g.id + '/members', { members: next });
+            } }),
+            el('span', { class: 'mono', text: t }),
+            state.known[t] && state.known[t].last_scan_id ? null : el('span', { class: 'muted small', text: 'not scanned yet' })));
+        })),
+        el('div', { class: 'item-actions' },
+          el('button', { class: 'btn btn-small', type: 'button', disabled: !g.members.length, text: 'Scan this group',
+            onclick: function () {
+              send('POST', '/api/groups/' + g.id + '/scan').then(function (d) {
+                if (d) notify('Scanning ' + g.name + ' in the background. Hosts never scanned before are skipped.', '#/alerts', 'Alerts');
+              });
+            } }),
+          el('button', { class: 'btn btn-small btn-bad', type: 'button', text: confirmDelete === g.id ? 'Confirm: delete group and its schedules' : 'Delete group',
+            onclick: function () {
+              if (confirmDelete !== g.id) { confirmDelete = g.id; draw(true); return; }
+              confirmDelete = 0; send('DELETE', '/api/groups/' + g.id);
+            } })));
+      det.addEventListener('toggle', function () { openGroups[g.id] = det.open; });
+      return det;
+    }
+
+    function groupsCard() {
+      var input = el('input', { class: 'input', type: 'text', maxlength: '64', placeholder: 'e.g. web servers', 'aria-label': 'New group name', value: form.name,
+        oninput: function (e) { form.name = e.target.value; } });
+      var f = el('form', { class: 'scan-form', autocomplete: 'off' }, input, el('button', { class: 'btn', type: 'submit', text: 'Add group' }));
+      f.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var name = form.name.trim();
+        if (!name) { input.focus(); return; }
+        send('POST', '/api/groups', { name: name }).then(function (d) {
+          if (d) { form.name = ''; openGroups[d.id] = true; draw(true); }
+        });
+      });
+      return el('section', { class: 'card' }, el('h2', { text: 'Groups' }),
+        data.groups.length ? data.groups.map(groupItem) : el('p', { class: 'hint', text: 'Group hosts to scan them together and to filter alerts. A host can be in more than one group.' }),
+        f);
+    }
+
+    function scopeText(sc) {
+      if (sc.scope === 'group') return 'Group: ' + groupName(sc.group_id);
+      if (sc.scope === 'host') return String(sc.target);
+      return 'All scanned hosts';
+    }
+
+    function picker(label, value, options, onchange) {
+      return el('label', { class: 'filter' }, el('span', { class: 'muted small', text: label + ' ' }),
+        el('select', { class: 'input input-small', 'aria-label': label, onchange: function (e) { onchange(e.target.value); } },
+          options.map(function (o) { return el('option', { value: String(o[0]), text: o[1], selected: String(o[0]) === String(value) }); })));
+    }
+
+    function schedulesCard() {
+      var scopes = [['all', 'All scanned hosts']]
+        .concat(data.groups.map(function (g) { return ['group:' + g.id, 'Group: ' + g.name]; }))
+        .concat(Object.keys(state.known).sort().map(function (t) { return ['host:' + t, t]; }));
+      if (!scopes.some(function (o) { return o[0] === form.scope; })) form.scope = 'all';
+      var ai = state.info && state.info.ai && state.info.ai.configured;
+      return el('section', { class: 'card' }, el('h2', { text: 'Scheduled scans' }),
+        el('p', { class: 'hint', text: 'Schedules run while this dashboard is running. They only scan hosts you have already scanned once by hand.' }),
+        data.schedules.length ? el('ul', { class: 'host-list' }, data.schedules.map(function (sc) {
+          return el('li', { class: 'host-row' },
+            el('div', { class: 'host-info' },
+              el('div', { class: 'host-alias', text: scopeText(sc) + ', ' + intervalText(sc.every_minutes) + (sc.explain ? ', with AI' : '') }),
+              el('div', { class: 'host-meta' },
+                el('span', { class: 'muted', text: sc.last_run ? 'Last run ' + relTime(sc.last_run) + (sc.last_note ? ': ' + sc.last_note : '') : 'Not run yet' }),
+                el('span', { class: 'muted', text: 'next ' + fmtTime(sc.next_run) }))),
+            el('div', { class: 'host-actions' },
+              el('button', { class: 'btn btn-small', type: 'button', text: 'Remove', onclick: function () { send('DELETE', '/api/schedules/' + sc.id); } })));
+        })) : null,
+        el('div', { class: 'alert-filters' },
+          picker('Scan', form.scope, scopes, function (v) { form.scope = v; }),
+          picker('How often', form.every, INTERVALS, function (v) { form.every = parseInt(v, 10); }),
+          ai ? el('label', { class: 'filter' },
+            el('input', { type: 'checkbox', checked: form.explain, onchange: function (e) { form.explain = e.target.checked; } }),
+            el('span', { class: 'small', text: ' Explain new findings with AI (' + state.info.ai.model + ')' })) : null,
+          el('button', { class: 'btn btn-primary', type: 'button', text: 'Add schedule', onclick: function () {
+            var kind = form.scope.split(':')[0], arg = form.scope.slice(kind.length + 1);
+            var body = { scope: kind, every_minutes: form.every, explain: form.explain };
+            if (kind === 'group') body.group_id = parseInt(arg, 10);
+            if (kind === 'host') body.target = arg;
+            send('POST', '/api/schedules', body);
+          } })));
+    }
+
+    function refresh() {
+      if (!cur()) return;
+      var active = document.activeElement;
+      var typing = active && box.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'SELECT');
+      (typing ? Promise.resolve() : load()).catch(fail2).then(function () { if (cur()) setTimeout(refresh, 15000); });
+    }
+
+    load().catch(fail2);
+    loadHosts().then(function () { if (cur()) draw(false); }).catch(fail2);
+    setTimeout(refresh, 15000);
+  }
+
   function pageHosts(m, cur) {
     m.appendChild(el('h1', { class: 'page-title', text: 'Hosts' }));
     if (state.scanError) {
@@ -346,11 +509,14 @@
         el('ul', null, files.map(function (f) { return el('li', null, el('code', { text: f })); }))));
     }
     loadHosts().then(function () { if (cur()) renderHostList(box); }).catch(fail);
+    var manageBox = el('div', { class: 'manage-cards' });
+    m.appendChild(manageBox);
+    renderManage(manageBox, cur);
   }
 
   // ---------- alerts page ----------
 
-  var alertPrefs = { sev: '', host: '', status: '' };
+  var alertPrefs = { sev: '', host: '', status: '', group: '' };
 
   function pageAlerts(m, cur) {
     m.appendChild(el('h1', { class: 'page-title', text: 'Alerts' }));
@@ -366,6 +532,12 @@
     var skip = {};
     var confirming = {};
     var scannedHosts = 0;
+    var groups = [];
+    api('/api/groups').then(function (d) {
+      if (!cur()) return;
+      groups = (d && d.groups) || [];
+      if (alerts.length) draw();
+    }).catch(fail);
     var errText = '';
 
     function select(label, key, options) {
@@ -550,10 +722,13 @@
         .map(function (k) { return c[k] + ' ' + k; }).join(', ') + ' on ' + plural(nh, 'host');
       filters.appendChild(select('Severity', 'sev', [['', 'All'], ['critical', 'Critical'], ['high', 'High and up'], ['medium', 'Medium and up']]));
       filters.appendChild(select('Host', 'host', [['', 'All hosts']].concat(Object.keys(hosts).sort().map(function (h) { return [h, h]; }))));
+      if (groups.length) filters.appendChild(select('Group', 'group', [['', 'All groups']].concat(groups.map(function (g) { return [String(g.id), g.name]; }))));
+      var inGroup = groups.filter(function (g) { return String(g.id) === alertPrefs.group; })[0];
       filters.appendChild(select('Status', 'status', [['', 'All'], ['new', 'Not reviewed'], ['suspicious', 'Marked suspicious']]));
       var min = alertPrefs.sev ? sevRank(alertPrefs.sev) : 0;
       var shown = alerts.filter(function (a) {
         return sevRank(a.severity) >= min && (!alertPrefs.host || a.target === alertPrefs.host) &&
+          (!inGroup || inGroup.members.indexOf(String(a.target)) >= 0) &&
           (!alertPrefs.status || a.baseline_status === alertPrefs.status);
       });
       if (!shown.length) list.appendChild(el('p', { class: 'empty-note', text: 'No alerts match these filters.' }));

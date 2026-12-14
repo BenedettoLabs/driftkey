@@ -76,6 +76,18 @@ func runUI(ctx context.Context, g *globalOpts, o *uiOpts) error {
 		}
 	}
 
+	// Scheduled scans run while the UI does; stop them before the store closes.
+	schedCtx, stopSchedules := context.WithCancel(ctx)
+	schedDone := make(chan struct{})
+	go func() {
+		defer close(schedDone)
+		srv.RunSchedules(schedCtx)
+	}()
+	defer func() {
+		stopSchedules()
+		<-schedDone
+	}()
+
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()
 	select {

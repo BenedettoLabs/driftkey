@@ -69,4 +69,26 @@ var migrations = []string{
 		created_at  INTEGER NOT NULL,
 		report_json TEXT NOT NULL
 	);`,
+	// 3: host groups and scan schedules. Members are named by target, so a
+	// host can be grouped before its first scan.
+	`CREATE TABLE host_groups (
+		id   INTEGER PRIMARY KEY,
+		name TEXT NOT NULL UNIQUE COLLATE NOCASE
+	);
+	CREATE TABLE host_group_members (
+		group_id INTEGER NOT NULL REFERENCES host_groups(id) ON DELETE CASCADE,
+		target   TEXT NOT NULL,
+		PRIMARY KEY (group_id, target)
+	);
+	CREATE TABLE schedules (
+		id            INTEGER PRIMARY KEY,
+		scope         TEXT NOT NULL CHECK (scope IN ('all','group','host')),
+		group_id      INTEGER REFERENCES host_groups(id) ON DELETE CASCADE,
+		target        TEXT NOT NULL DEFAULT '',
+		every_minutes INTEGER NOT NULL,
+		explain       INTEGER NOT NULL DEFAULT 0,
+		next_run      INTEGER NOT NULL,
+		last_run      INTEGER,
+		last_note     TEXT NOT NULL DEFAULT ''
+	);`,
 }

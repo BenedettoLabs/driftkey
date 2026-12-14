@@ -99,6 +99,7 @@ type Server struct {
 	slots chan struct{}
 
 	aiBusy atomic.Bool // one AI request at a time
+	sched  *scheduler
 
 	mu     sync.Mutex
 	nextID int
@@ -120,7 +121,7 @@ func New(o Options) (*Server, error) {
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
 	}
-	return &Server{opts: o, token: hex.EncodeToString(b), slots: make(chan struct{}, maxConcurrent), nextID: 1}, nil
+	return &Server{opts: o, token: hex.EncodeToString(b), slots: make(chan struct{}, maxConcurrent), nextID: 1, sched: newScheduler()}, nil
 }
 
 // Token is the per-run API token.
@@ -136,6 +137,13 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("GET /api/hosts", s.api(s.handleHosts))
 	mux.HandleFunc("GET /api/alerts", s.api(s.handleAlerts))
 	mux.HandleFunc("POST /api/alerts/decisions", s.api(s.handleGroupDecision))
+	mux.HandleFunc("GET /api/groups", s.api(s.handleGroups))
+	mux.HandleFunc("POST /api/groups", s.api(s.handleCreateGroup))
+	mux.HandleFunc("PUT /api/groups/{id}/members", s.api(s.handleGroupMembers))
+	mux.HandleFunc("DELETE /api/groups/{id}", s.api(s.handleDeleteGroup))
+	mux.HandleFunc("POST /api/groups/{id}/scan", s.api(s.handleScanGroup))
+	mux.HandleFunc("POST /api/schedules", s.api(s.handleCreateSchedule))
+	mux.HandleFunc("DELETE /api/schedules/{id}", s.api(s.handleDeleteSchedule))
 	mux.HandleFunc("GET /api/scans", s.api(s.handleListScans))
 	mux.HandleFunc("POST /api/scans", s.api(s.handleScan))
 	mux.HandleFunc("GET /api/scans/{id}", s.api(s.handleGetScan))

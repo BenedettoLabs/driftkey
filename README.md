@@ -138,6 +138,12 @@ and `POST /api/hosts/{target}/baseline/decisions` (all or none are applied).
 Driftkey pins each host's SSH key on first contact in
 `~/.local/share/driftkey/known_hosts` and refuses to connect if it changes.
 
+**Many hosts.** Identical alerts on different hosts share one row and can be
+decided together. On the Hosts page you can put hosts into groups and schedule
+scans of one host, a group or every scanned host, hourly to weekly, with an
+optional AI explanation when something new appears. Schedules run while the web
+interface is running, and only scan hosts you have already scanned once by hand.
+
 ## AI triage
 
 Driftkey can ask an AI model to explain a scan in plain English and suggest an answer for

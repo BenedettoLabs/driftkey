@@ -471,3 +471,7 @@ tr.row-new td { background: var(--warn-soft); }
 .group-host { border-top: 1px solid var(--border); padding: 8px 0; }
 .group-host-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .group-host-pick { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+
+.member-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.manage-cards { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+.manage-cards .card { margin: 0; }
