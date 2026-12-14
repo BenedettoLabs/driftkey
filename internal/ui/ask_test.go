@@ -3,6 +3,8 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/collect"
 	"github.com/BenedettoLabs/driftkey/internal/config"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
+	"github.com/BenedettoLabs/driftkey/internal/store"
 )
 
 func TestAskAPI(t *testing.T) {
@@ -45,6 +48,34 @@ func TestAskAPI(t *testing.T) {
 		t.Errorf("schema = %d", rec.Code)
 	}
 	if rec := do(t, h, "POST", "/api/ask", "", testAddr, `{"query":{"kind":"user"}}`); rec.Code != 401 {
+		t.Errorf("no token = %d", rec.Code)
+	}
+}
+
+func TestActivityAPI(t *testing.T) {
+	s, h, st := storeServer(t)
+	id, err := st.LogActivity(context.Background(), store.Activity{Who: "nick", Client: "x", Tool: "search_fleet", Summary: "2 found",
+		Input: json.RawMessage(`{"question":"q"}`), Result: json.RawMessage(`{"search":"s"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := do(t, h, "GET", "/api/activity", s.Token(), testAddr, "")
+	var list struct{ Activity []store.Activity }
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list.Activity) != 1 || list.Activity[0].Result != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(t, h, "GET", fmt.Sprintf("/api/activity?after=%d", id), s.Token(), testAddr, ""); !strings.Contains(rec.Body.String(), `"activity":[]`) {
+		t.Errorf("after: %s", rec.Body.String())
+	}
+	if rec := do(t, h, "GET", fmt.Sprintf("/api/activity/%d", id), s.Token(), testAddr, ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"search":"s"`) {
+		t.Errorf("item: %d %s", rec.Code, rec.Body.String())
+	}
+	for path, code := range map[string]int{"/api/activity/999": 404, "/api/activity/x": 400} {
+		if rec := do(t, h, "GET", path, s.Token(), testAddr, ""); rec.Code != code {
+			t.Errorf("%s = %d", path, rec.Code)
+		}
+	}
+	if rec := do(t, h, "GET", "/api/activity", "", testAddr, ""); rec.Code != 401 {
 		t.Errorf("no token = %d", rec.Code)
 	}
 }

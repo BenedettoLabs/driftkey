@@ -1,0 +1,114 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+// Activity is one request an AI assistant made through the MCP server.
+type Activity struct {
+	ID int64     `json:"id"`
+	At time.Time `json:"at"`
+	// Who is the person the assistant acted for: the local user in a
+	// single-user install.
+	Who string `json:"who"`
+	// Client is the assistant's app as it named itself (not verified).
+	Client  string          `json:"client"`
+	Tool    string          `json:"tool"`
+	Input   json.RawMessage `json:"input"`
+	Summary string          `json:"summary"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   string          `json:"error,omitempty"`
+}
+
+const (
+	maxActivity       = 5000
+	maxActivityResult = 256 << 10
+)
+
+// ErrActivityTooLarge means an activity record's result is over the cap;
+// callers save it without the result.
+var ErrActivityTooLarge = errors.New("store: activity result too large")
+
+// LogActivity saves one assistant request and returns its id. Only the
+// newest records are kept.
+func (s *Store) LogActivity(ctx context.Context, a Activity) (int64, error) {
+	if len(a.Result) > maxActivityResult {
+		return 0, ErrActivityTooLarge
+	}
+	if len(a.Input) == 0 {
+		a.Input = json.RawMessage("{}")
+	}
+	if len(a.Result) == 0 {
+		a.Result = json.RawMessage("null")
+	}
+	if a.At.IsZero() {
+		a.At = time.Now()
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO activity(at, who, client, tool, input_json, summary, result_json, error) VALUES (?,?,?,?,?,?,?,?)`,
+		ms(a.At), a.Who, a.Client, a.Tool, string(a.Input), a.Summary, string(a.Result), a.Error)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM activity WHERE id <= ?`, id-maxActivity); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+// ActivitySince returns up to limit records newer than after, newest first.
+// Results are left out; ActivityByID has them.
+func (s *Store) ActivitySince(ctx context.Context, after int64, limit int) ([]Activity, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, at, who, client, tool, input_json, summary, error FROM activity WHERE id > ? ORDER BY id DESC LIMIT ?`, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Activity{}
+	for rows.Next() {
+		var a Activity
+		var at int64
+		var in string
+		if err := rows.Scan(&a.ID, &at, &a.Who, &a.Client, &a.Tool, &in, &a.Summary, &a.Error); err != nil {
+			return nil, err
+		}
+		a.At, a.Input = fromMS(at), json.RawMessage(in)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// ActivityByID returns one record with its result, or nil.
+func (s *Store) ActivityByID(ctx context.Context, id int64) (*Activity, error) {
+	var a Activity
+	var at int64
+	var in, res string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, at, who, client, tool, input_json, summary, result_json, error FROM activity WHERE id = ?`, id).
+		Scan(&a.ID, &at, &a.Who, &a.Client, &a.Tool, &in, &a.Summary, &res, &a.Error)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	a.At, a.Input, a.Result = fromMS(at), json.RawMessage(in), json.RawMessage(res)
+	return &a, nil
+}

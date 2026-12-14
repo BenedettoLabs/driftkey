@@ -220,6 +220,24 @@ auditd?", "which SSH keys are waiting for review?", "show high and critical aler
 AI, pass the search as JSON:
 `driftkey ask --query '{"kind":"user","since_days":7}'` (`driftkey ask --help` lists the fields).
 
+### Connect any AI assistant (MCP)
+
+`driftkey mcp` serves Driftkey's records to any AI assistant that supports the Model
+Context Protocol, whatever model it runs: desktop chat apps, code editors, or local-model
+front ends. Run `driftkey mcp --setup` for the settings to paste into your client.
+
+- Most clients start the program themselves (stdin and stdout).
+- Clients that connect to a URL can use `driftkey mcp --http 127.0.0.1:8767`. It listens
+  on this computer only, and every request needs the token from the token file.
+
+The tools only read: `fleet_overview`, `list_hosts`, `get_host`, `search_fleet` (the same
+structured search as Ask), `list_incidents`, `get_incident` and `incident_report`. Nothing
+runs on a host and nothing changes. With `ai.redact: true`, passwords, tokens and keys are
+masked in everything sent to the assistant.
+
+Every call is saved with who made it and which app, and shows up live on the dashboard's
+**Assistant** page, so you can see exactly what your assistant looked at.
+
 ## AI triage
 
 Driftkey can ask an AI model to explain a scan in plain English and suggest an answer for

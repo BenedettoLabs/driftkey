@@ -414,3 +414,34 @@ func TestAIReport(t *testing.T) {
 		t.Errorf("report = %s, %v", got, err)
 	}
 }
+
+func TestActivity(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "dk.db"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	id1, err := st.LogActivity(ctx, Activity{Who: "nick", Client: "cli 1", Tool: "search_fleet", Summary: "2 hosts", Result: json.RawMessage(`{"n":2}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2, _ := st.LogActivity(ctx, Activity{Tool: "list_hosts"})
+	list, err := st.ActivitySince(ctx, 0, 10)
+	if err != nil || len(list) != 2 || list[0].ID != id2 || list[1].Who != "nick" || list[1].Result != nil {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if list, _ = st.ActivitySince(ctx, id1, 10); len(list) != 1 {
+		t.Errorf("after: %+v", list)
+	}
+	a, err := st.ActivityByID(ctx, id1)
+	if err != nil || a == nil || string(a.Result) != `{"n":2}` || string(a.Input) != "{}" {
+		t.Errorf("%+v %v", a, err)
+	}
+	if a, _ := st.ActivityByID(ctx, 999); a != nil {
+		t.Error("missing record found")
+	}
+	if _, err := st.LogActivity(ctx, Activity{Tool: "x", Result: make(json.RawMessage, maxActivityResult+1)}); err != ErrActivityTooLarge {
+		t.Errorf("big: %v", err)
+	}
+}

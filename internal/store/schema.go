@@ -125,4 +125,17 @@ var migrations = []string{
 		updated_at  INTEGER NOT NULL
 	);
 	CREATE INDEX investigations_scope ON investigations(scope, updated_at);`,
+	// 8: what AI assistants asked through the MCP server: who, with which
+	// client, which tool, the input and what came back.
+	`CREATE TABLE activity (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		at          INTEGER NOT NULL,
+		who         TEXT NOT NULL DEFAULT '',
+		client      TEXT NOT NULL DEFAULT '',
+		tool        TEXT NOT NULL,
+		input_json  TEXT NOT NULL DEFAULT '{}',
+		summary     TEXT NOT NULL DEFAULT '',
+		result_json TEXT NOT NULL DEFAULT 'null',
+		error       TEXT NOT NULL DEFAULT ''
+	);`,
 }

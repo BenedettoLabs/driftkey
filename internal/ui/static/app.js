@@ -184,6 +184,7 @@
     if (page === 'hosts') return { page: 'hosts' };
     if (page === 'incidents') return { page: 'incidents' };
     if (page === 'ask') return { page: 'ask' };
+    if (page === 'assistant') return { page: 'assistant' };
     return { page: 'alerts' };
   }
 
@@ -197,7 +198,7 @@
 
   function renderNav() {
     var page = state.route.page === 'host' ? 'hosts' : state.route.page;
-    ['alerts', 'incidents', 'ask', 'hosts', 'scans', 'triage'].forEach(function (p) {
+    ['alerts', 'incidents', 'ask', 'assistant', 'hosts', 'scans', 'triage'].forEach(function (p) {
       var a = $('nav-' + p);
       if (p === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -221,7 +222,7 @@
     renderNav();
     var m = $('main');
     clear(m);
-    var titles = { alerts: 'Alerts', incidents: 'Incidents', ask: 'Ask your fleet', hosts: 'Hosts', host: 'Host', scans: 'Scan results', triage: 'Triage' };
+    var titles = { alerts: 'Alerts', incidents: 'Incidents', ask: 'Ask your fleet', assistant: 'Assistant activity', hosts: 'Hosts', host: 'Host', scans: 'Scan results', triage: 'Triage' };
     document.title = (titles[r.page] || 'Alerts') + ' · Driftkey';
     if (r.page === 'alerts') pageAlerts(m, cur);
     else if (r.page === 'host') pageHost(m, r.target, cur);
@@ -229,6 +230,7 @@
     else if (r.page === 'triage') pageTriage(m, r.target, cur);
     else if (r.page === 'incidents') pageIncidents(m, cur);
     else if (r.page === 'ask') pageAsk(m, cur);
+    else if (r.page === 'assistant') pageAssistant(m, cur);
     else pageHosts(m, cur);
   }
 
@@ -2091,6 +2093,47 @@
   ];
   var ASK_STATUS = { accepted: 'known normal', pending: 'needs review', suspicious: 'suspicious' };
 
+  // askResultView shows an answer: how the question was read, the AI's
+  // answer, what was searched and every row. The Ask and Assistant pages
+  // both use it.
+  function askResultView(a) {
+    var box = el('section', { class: 'card ask-answer' });
+    if (a.understood) box.appendChild(el('p', { class: 'muted ask-understood', text: 'Understood as: ' + a.understood }));
+    if (a.cannot) {
+      box.appendChild(el('p', { text: a.cannot }));
+      return box;
+    }
+    if (a.warning) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: a.warning }));
+    if (a.text) box.appendChild(el('p', { class: 'ask-text', text: a.text }));
+    else if (a.answer_error) box.appendChild(el('p', { class: 'muted', text: 'The AI could not explain the results (' + a.answer_error + '). They are below.' }));
+    var r = a.result || { rows: [], hosts: [] };
+    var hosts = r.hosts || [];
+    box.appendChild(el('details', { class: 'ask-search' },
+      el('summary', { text: 'Searched: ' + String(a.search || '') }),
+      el('pre', { class: 'inv-command', text: JSON.stringify(r.query, null, 2) })));
+    if (r.query && r.query.without) {
+      box.appendChild(el('h3', { text: hosts.length + ' of ' + r.searched + ' hosts have no match' }));
+      if (hosts.length) box.appendChild(el('ul', { class: 'chip-list' }, hosts.map(function (t) {
+        return el('li', null, el('a', { class: 'chip mono', href: hostHref(t), text: String(t) }));
+      })));
+      return box;
+    }
+    box.appendChild(el('h3', { text: r.total + (r.total === 1 ? ' result' : ' results') + ' on ' + hosts.length + ' of ' + r.searched + ' hosts' }));
+    var rows = r.rows || [];
+    if (!rows.length) return box;
+    box.appendChild(el('div', { class: 'table-wrap' }, el('table', { class: 'data-table ask-table' },
+      el('thead', null, el('tr', null, el('th', { text: 'Host' }), el('th', { text: 'What' }), el('th', { text: 'Status' }), el('th', { text: 'First seen' }))),
+      el('tbody', null, rows.map(function (x) {
+        return el('tr', null,
+          el('td', null, el('a', { class: 'mono', href: hostHref(x.host), text: String(x.host) })),
+          el('td', { class: 'pre-text', text: String(x.text) }),
+          el('td', null, x.severity ? sevBadge(x.severity) : el('span', { class: x.status === 'accepted' ? 'muted' : 'ask-status', text: ASK_STATUS[x.status] || String(x.status || '') })),
+          el('td', { class: 'muted', text: x.first_seen ? fmtTime(x.first_seen) : '' }));
+      })))));
+    if (r.total > rows.length) box.appendChild(el('p', { class: 'muted', text: 'Showing the first ' + rows.length + '. Narrow the question, or use driftkey ask --json for all.' }));
+    return box;
+  }
+
   function pageAsk(m, cur) {
     m.appendChild(el('h1', { class: 'page-title', text: 'Ask your fleet' }));
     m.appendChild(el('p', { class: 'muted page-lede', text: 'Ask about every scanned host in plain words. The AI turns your question into a search of what Driftkey ' +
@@ -2144,7 +2187,7 @@
       }
       if (askState.err) out.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: askState.err }));
       var a = askState.answer;
-      if (a) out.appendChild(answerView(a));
+      if (a) out.appendChild(askResultView(a));
       if (askState.recent.length > 1) {
         out.appendChild(el('div', { class: 'ask-examples ask-recent' }, el('span', { class: 'muted', text: 'Recent: ' }), askState.recent.slice(1).map(function (q) {
           return el('button', { class: 'chip chip-button', type: 'button', text: q, onclick: function () { input.value = q; ask(q); } });
@@ -2152,45 +2195,103 @@
       }
     }
 
-    function answerView(a) {
-      var box = el('section', { class: 'card ask-answer' });
-      if (a.understood) box.appendChild(el('p', { class: 'muted ask-understood', text: 'Understood as: ' + a.understood }));
-      if (a.cannot) {
-        box.appendChild(el('p', { text: a.cannot }));
-        return box;
+    draw();
+  }
+
+  // pageAssistant shows, live, what AI assistants asked through
+  // `driftkey mcp`: who, with which app, which tool, and what came back.
+  var TOOL_NAMES = { fleet_overview: 'Fleet overview', list_hosts: 'Listed hosts', get_host: 'Looked at a host', search_fleet: 'Searched the fleet',
+    list_incidents: 'Listed incidents', get_incident: 'Looked at an incident', incident_report: 'Drafted an incident report' };
+  var assistantOpen = {};
+
+  function pageAssistant(m, cur) {
+    m.appendChild(el('h1', { class: 'page-title', text: 'Assistant activity' }));
+    m.appendChild(el('p', { class: 'muted page-lede', text: 'What AI assistants asked Driftkey through MCP, as it happens. Assistants can only read ' +
+      'Driftkey\'s records: nothing runs on a host and nothing changes. Connect one with driftkey mcp --setup.' }));
+    var list = el('div', { class: 'activity-list', 'aria-live': 'polite' });
+    m.appendChild(list);
+    list.appendChild(el('p', { class: 'muted', role: 'status', text: 'Loading…' }));
+    var items = [];
+    var details = {};
+    var last = 0;
+    var errText = '';
+    var drawn = false;
+
+    function poll() {
+      api('/api/activity?after=' + last).then(function (d) {
+        if (!cur()) return;
+        var fresh = (d && d.activity) || [];
+        var changed = !!fresh.length || !!errText || !drawn;
+        if (fresh.length) {
+          items = fresh.concat(items).slice(0, 300);
+          last = items[0].id;
+        }
+        errText = '';
+        if (changed) draw();
+      }).catch(function (err) {
+        if (!cur()) return;
+        if (err.status === 401) { showAuthScreen(); return; }
+        errText = err.message; draw();
+      }).then(function () {
+        if (cur()) setTimeout(function () { if (cur()) poll(); }, 3000);
+      });
+    }
+
+    function toggle(a) {
+      assistantOpen[a.id] = !assistantOpen[a.id];
+      if (assistantOpen[a.id] && !details[a.id]) {
+        api('/api/activity/' + a.id).then(function (full) { details[a.id] = full; if (cur()) draw(); })
+          .catch(function (err) { details[a.id] = { error: err.message }; if (cur()) draw(); });
       }
-      if (a.warning) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: a.warning }));
-      if (a.text) box.appendChild(el('p', { class: 'ask-text', text: a.text }));
-      else if (a.answer_error) box.appendChild(el('p', { class: 'muted', text: 'The AI could not explain the results (' + a.answer_error + '). They are below.' }));
-      var r = a.result || { rows: [], hosts: [] };
-      var hosts = r.hosts || [];
-      box.appendChild(el('details', { class: 'ask-search' },
-        el('summary', { text: 'Searched: ' + String(a.search || '') }),
-        el('pre', { class: 'inv-command', text: JSON.stringify(r.query, null, 2) })));
-      if (r.query && r.query.without) {
-        box.appendChild(el('h3', { text: hosts.length + ' of ' + r.searched + ' hosts have no match' }));
-        if (hosts.length) box.appendChild(el('ul', { class: 'chip-list' }, hosts.map(function (t) {
-          return el('li', null, el('a', { class: 'chip mono', href: hostHref(t), text: String(t) }));
-        })));
-        return box;
-      }
-      box.appendChild(el('h3', { text: r.total + (r.total === 1 ? ' result' : ' results') + ' on ' + hosts.length + ' of ' + r.searched + ' hosts' }));
-      var rows = r.rows || [];
-      if (!rows.length) return box;
-      box.appendChild(el('div', { class: 'table-wrap' }, el('table', { class: 'data-table ask-table' },
-        el('thead', null, el('tr', null, el('th', { text: 'Host' }), el('th', { text: 'What' }), el('th', { text: 'Status' }), el('th', { text: 'First seen' }))),
-        el('tbody', null, rows.map(function (x) {
-          return el('tr', null,
-            el('td', null, el('a', { class: 'mono', href: hostHref(x.host), text: String(x.host) })),
-            el('td', { class: 'pre-text', text: String(x.text) }),
-            el('td', null, x.severity ? sevBadge(x.severity) : el('span', { class: x.status === 'accepted' ? 'muted' : 'ask-status', text: ASK_STATUS[x.status] || String(x.status || '') })),
-            el('td', { class: 'muted', text: x.first_seen ? fmtTime(x.first_seen) : '' }));
-        })))));
-      if (r.total > rows.length) box.appendChild(el('p', { class: 'muted', text: 'Showing the first ' + rows.length + '. Narrow the question, or use driftkey ask --json for all.' }));
+      draw();
+    }
+
+    function detailView(a, full) {
+      if (!full) return el('p', { class: 'muted', text: 'Loading…' });
+      if (full.error && !full.tool) return el('div', { class: 'warn-banner', text: full.error });
+      var r = full.result;
+      if (a.tool === 'search_fleet' && r && r.result) return askResultView(r);
+      var box = el('div', { class: 'activity-detail' });
+      if (r && r.host) box.appendChild(el('p', null, 'Host: ', el('a', { class: 'mono', href: hostHref(r.host), text: String(r.host) })));
+      if (r && r.id && r.title) box.appendChild(el('p', null, 'Incident: ', el('a', { href: '#/incidents', text: String(r.title) })));
+      if (r && r.hosts && Array.isArray(r.hosts)) box.appendChild(el('ul', { class: 'chip-list' }, r.hosts.slice(0, 60).map(function (h) {
+        return el('li', null, el('a', { class: 'chip mono', href: hostHref(h.host), text: String(h.host) }));
+      })));
+      if (r && r.incidents) box.appendChild(el('ul', { class: 'activity-incidents' }, r.incidents.slice(0, 30).map(function (i) {
+        return el('li', null, sevBadge(i.severity), ' ', String(i.title));
+      })));
+      box.appendChild(el('details', null, el('summary', { text: 'What the assistant sent' }),
+        el('pre', { class: 'inv-command', text: JSON.stringify(full.input, null, 2) })));
       return box;
     }
 
-    draw();
+    function draw() {
+      drawn = true;
+      clear(list);
+      if (errText) list.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: errText }));
+      if (!items.length) {
+        list.appendChild(el('div', { class: 'card empty-state' },
+          el('h2', { text: 'No assistant has asked anything yet' }),
+          el('p', { class: 'muted', text: 'Any AI assistant that supports MCP can ask Driftkey about your hosts, whatever model it uses. ' +
+            'Run driftkey mcp --setup for the settings to paste into it. What it asks shows up here.' })));
+        return;
+      }
+      items.forEach(function (a) {
+        var open = !!assistantOpen[a.id];
+        var head = el('button', { class: 'activity-head', type: 'button', 'aria-expanded': open ? 'true' : 'false', onclick: function () { toggle(a); } },
+          el('span', { class: 'activity-time muted', text: fmtTime(a.at) }),
+          el('span', { class: 'activity-tool', text: TOOL_NAMES[a.tool] || String(a.tool) }),
+          el('span', { class: 'activity-summary', text: a.error ? 'Refused: ' + a.error : String(a.summary || '') }),
+          el('span', { class: 'activity-who muted', text: String(a.who || '') + (a.client ? ' · ' + String(a.client) : '') }));
+        var q = a.input && a.input.question;
+        var row = el('div', { class: 'card activity-item' + (a.error ? ' activity-error' : '') }, head,
+          q ? el('p', { class: 'activity-question', text: '"' + String(q) + '"' }) : null,
+          open ? detailView(a, details[a.id]) : null);
+        list.appendChild(row);
+      });
+    }
+
+    poll();
   }
 
   // pageIncidents shows alerts and new changes that Driftkey linked across
