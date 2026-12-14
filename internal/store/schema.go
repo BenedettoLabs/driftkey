@@ -91,4 +91,15 @@ var migrations = []string{
 		last_run      INTEGER,
 		last_note     TEXT NOT NULL DEFAULT ''
 	);`,
+	// 4: hosts the user added in Driftkey, alongside those in ssh config.
+	// Only the path to a key is stored, never a key or password.
+	`CREATE TABLE inventory (
+		name          TEXT PRIMARY KEY,
+		address       TEXT NOT NULL,
+		user          TEXT NOT NULL DEFAULT '',
+		port          INTEGER NOT NULL DEFAULT 22,
+		identity_file TEXT NOT NULL DEFAULT '',
+		jump          TEXT NOT NULL DEFAULT '',
+		added_at      INTEGER NOT NULL
+	);`,
 }

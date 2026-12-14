@@ -111,6 +111,16 @@ func script(id, body string, needsRoot bool) Command {
 	return Command{id: id, argv: []string{"sh", "-c", body}, needsRoot: needsRoot}
 }
 
+// UserID prints the numeric ID of the user commands run as.
+func UserID() Command {
+	return Command{id: "user-id", argv: []string{"id", "-u"}}
+}
+
+// OSRelease prints the distribution's name and version.
+func OSRelease() Command {
+	return Command{id: "os-release", argv: []string{"cat", "/etc/os-release"}}
+}
+
 // Uname returns the kernel name and hostname.
 func Uname() Command {
 	return Command{id: "uname", argv: []string{"uname", "-sn"}}

@@ -343,7 +343,7 @@ func showBaseline(ctx context.Context, st *store.Store, target string, out io.Wr
 }
 
 func newHostsCmd(g *globalOpts) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "hosts",
 		Short: "List hosts Driftkey has scanned",
 		Args:  cobra.NoArgs,
@@ -360,6 +360,8 @@ func newHostsCmd(g *globalOpts) *cobra.Command {
 			return listHosts(cmd.Context(), st, cmd.OutOrStdout())
 		},
 	}
+	cmd.AddCommand(newHostsImportCmd(g))
+	return cmd
 }
 
 func listHosts(ctx context.Context, st *store.Store, out io.Writer) error {

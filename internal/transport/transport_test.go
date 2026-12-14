@@ -57,7 +57,7 @@ func TestResolveTargetFromSSHConfig(t *testing.T) {
 func TestPinnedHostKeys(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "known_hosts")
 	var pinned int
-	cb, err := pinnedHostKeyCallback(path, func(string, ssh.PublicKey) { pinned++ })
+	cb, err := pinnedHostKeyCallback(path, nil, func(string, ssh.PublicKey) { pinned++ })
 	if err != nil {
 		t.Fatal(err)
 	}

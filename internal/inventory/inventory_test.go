@@ -1,0 +1,147 @@
+package inventory
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/BenedettoLabs/driftkey/internal/store"
+)
+
+func byName(t *testing.T, text string) map[string]Row {
+	t.Helper()
+	rows, err := Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := map[string]Row{}
+	for _, r := range rows {
+		if _, ok := m[r.Host.Name]; !ok {
+			m[r.Host.Name] = r
+		}
+	}
+	return m
+}
+
+func TestParseList(t *testing.T) {
+	m := byName(t, "web1\n# comment\nadmin@10.0.0.2:2222\nbad host\n")
+	if h := m["web1"].Host; h.Address != "web1" || h.Port != 22 {
+		t.Errorf("web1 = %+v", h)
+	}
+	if h := m["10.0.0.2"].Host; h.User != "admin" || h.Port != 2222 {
+		t.Errorf("ip = %+v", h)
+	}
+	if m["bad host"].Error == "" {
+		t.Error("a name with a space was accepted")
+	}
+
+	m = byName(t, "name,address,user,port,key,jump,groups\ndb,10.0.0.5,driftkey,22,~/.ssh/k,bastion,prod;db\n"+
+		"db,10.0.0.6,,,,,\nx,-oProxyCommand=id,,,,,\ny,h,,99999,,,\n")
+	db := m["db"]
+	if db.Error != "" || db.Host.Jump != "bastion" || db.Host.IdentityFile != "~/.ssh/k" || len(db.Groups) != 2 {
+		t.Errorf("db = %+v", db)
+	}
+	if m["x"].Error == "" || m["y"].Error == "" {
+		t.Errorf("bad rows accepted: %+v %+v", m["x"], m["y"])
+	}
+	rows, _ := Parse([]byte("a\na\n"))
+	if len(rows) != 2 || rows[1].Error == "" {
+		t.Errorf("duplicate not flagged: %+v", rows)
+	}
+}
+
+func TestParseAnsible(t *testing.T) {
+	ini := `
+[web]
+web1 ansible_host=10.0.0.1
+web[01:05]
+
+[db]
+db1 ansible_host=10.0.0.2 ansible_port=2200 ansible_ssh_common_args="-J bastion"
+
+[prod:children]
+web
+db
+
+[prod:vars]
+ansible_user=ops
+
+[all:vars]
+ansible_user=nobody
+`
+	m := byName(t, ini)
+	if h := m["web1"].Host; h.Address != "10.0.0.1" || h.User != "ops" {
+		t.Errorf("web1 = %+v", h)
+	}
+	if h := m["db1"].Host; h.Port != 2200 || h.Jump != "bastion" {
+		t.Errorf("db1 = %+v", h)
+	}
+	if strings.Join(m["web1"].Groups, ",") != "web,prod" {
+		t.Errorf("groups = %v", m["web1"].Groups)
+	}
+	if m["web[01:05]"].Error == "" {
+		t.Error("a range was accepted")
+	}
+
+	yml := `
+all:
+  vars:
+    ansible_user: ops
+  children:
+    web:
+      hosts:
+        web1:
+          ansible_host: 10.0.0.1
+          ansible_port: 2201
+        web2:
+`
+	m = byName(t, yml)
+	if h := m["web1"].Host; h.Address != "10.0.0.1" || h.Port != 2201 || h.User != "ops" {
+		t.Errorf("yaml web1 = %+v", h)
+	}
+	if h := m["web2"].Host; h.Address != "web2" || len(m["web2"].Groups) != 1 {
+		t.Errorf("yaml web2 = %+v", m["web2"])
+	}
+}
+
+func TestNormalize(t *testing.T) {
+	for _, h := range []store.InventoryHost{
+		{Name: "-x"}, {Name: "a", Address: "b;c"}, {Name: "a", User: "a b"}, {Name: "a", IdentityFile: "relative"},
+		{Name: "a", IdentityFile: "~/.ssh/k.pub"}, {Name: "a", Jump: "a"}, {Name: "a", Jump: "-oProxyCommand=x"},
+	} {
+		if _, err := Normalize(h); err == nil {
+			t.Errorf("accepted %+v", h)
+		}
+	}
+	h, err := Normalize(store.InventoryHost{Address: "[2001:db8::1]", Name: "v6"})
+	if err != nil || h.Address != "2001:db8::1" || h.Port != 22 {
+		t.Errorf("v6 = %+v, %v", h, err)
+	}
+}
+
+func TestSetupScript(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	k, _ := ssh.NewPublicKey(pub)
+	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k)))
+	out, err := SetupScript(line+" comment'; rm -rf / #\n", "192.0.2.1, 10.0.0.0/8", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "rm -rf /") || !strings.Contains(out, `restrict,from="192.0.2.1,10.0.0.0/8" `+line+" driftkey") {
+		t.Errorf("key line wrong:\n%s", out)
+	}
+	cmd := exec.Command("sh", "-n")
+	cmd.Stdin = strings.NewReader(out)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("script does not parse: %s", b)
+	}
+	for _, bad := range [][3]string{{"nonsense", "", ""}, {line, `1.1.1.1" x`, ""}, {line, "", "root"}, {line, "", "a;b"}} {
+		if _, err := SetupScript(bad[0], bad[1], bad[2]); err == nil {
+			t.Errorf("accepted %v", bad)
+		}
+	}
+}

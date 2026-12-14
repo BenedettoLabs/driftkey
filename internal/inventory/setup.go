@@ -1,0 +1,94 @@
+package inventory
+
+import (
+	"errors"
+	"net"
+	"strings"
+
+	"golang.org/x/crypto/ssh"
+)
+
+// DefaultScanUser is the account the setup script creates.
+const DefaultScanUser = "driftkey"
+
+// SetupScript returns the script that prepares a target: a key-only account
+// that may use sudo without a password. publicKey is one line of a .pub file;
+// from, if set, limits the addresses or CIDR ranges the key is accepted from.
+// The user runs it; Driftkey never changes a target.
+func SetupScript(publicKey, from, user string) (string, error) {
+	if user == "" {
+		user = DefaultScanUser
+	}
+	if !userRe.MatchString(user) || user == "root" || strings.Contains(user, "$") {
+		return "", errors.New("choose a new user name made of letters, numbers, dots, dashes and underscores")
+	}
+	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(publicKey))
+	if err != nil {
+		return "", errors.New("that is not an SSH public key")
+	}
+	// Re-encoded, so nothing else in the input reaches the script.
+	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+	options := "restrict"
+	if from = strings.ReplaceAll(from, " ", ""); from != "" {
+		for _, a := range strings.Split(from, ",") {
+			if net.ParseIP(a) == nil {
+				if _, _, err := net.ParseCIDR(a); err != nil {
+					return "", errors.New("the source address must be an IP address or CIDR range")
+				}
+			}
+		}
+		options += `,from="` + from + `"`
+	}
+	return strings.NewReplacer("@USER@", user, "@LINE@", options+" "+line+" driftkey").Replace(setupTemplate), nil
+}
+
+const setupTemplate = `#!/bin/sh
+# Prepare this host for Driftkey scans. Run as root:  sudo sh setup-target.sh
+#
+# It creates the user "@USER@", which can log in only with Driftkey's key and
+# can use sudo without a password. Driftkey needs root to see every process,
+# socket and file, so treat that key as root access to this host.
+#
+# To undo:  rm /etc/sudoers.d/@USER@ && userdel -r @USER@
+set -eu
+[ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 1; }
+command -v sudo >/dev/null 2>&1 || { echo "install sudo first" >&2; exit 1; }
+
+u='@USER@'
+if ! id "$u" >/dev/null 2>&1; then
+  if command -v useradd >/dev/null 2>&1; then
+    useradd --create-home --shell /bin/sh "$u"
+  else
+    adduser -D -s /bin/sh "$u"
+  fi
+fi
+# "*" allows key login but no password. "!" would lock the account, which
+# some SSH servers refuse even with a key.
+if command -v usermod >/dev/null 2>&1; then
+  usermod -p '*' "$u"
+else
+  echo "$u:*" | chpasswd -e
+fi
+
+home=$(awk -F: -v u="$u" '$1 == u { print $6 }' /etc/passwd)
+group=$(id -gn "$u")
+mkdir -p "$home/.ssh"
+cat > "$home/.ssh/authorized_keys" <<'KEY'
+@LINE@
+KEY
+chown "$u:$group" "$home/.ssh" "$home/.ssh/authorized_keys"
+chmod 700 "$home/.ssh"
+chmod 600 "$home/.ssh/authorized_keys"
+if command -v restorecon >/dev/null 2>&1; then restorecon -R "$home/.ssh"; fi
+
+mkdir -p /etc/sudoers.d
+tmp=$(mktemp)
+echo "$u ALL=(root) NOPASSWD: ALL" > "$tmp"
+if command -v visudo >/dev/null 2>&1; then
+  visudo -cf "$tmp" >/dev/null
+fi
+cp "$tmp" "/etc/sudoers.d/$u"
+chmod 440 "/etc/sudoers.d/$u"
+rm -f "$tmp"
+echo "Driftkey can now scan this host as $u."
+`

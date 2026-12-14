@@ -475,3 +475,9 @@ tr.row-new td { background: var(--warn-soft); }
 .member-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .manage-cards { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
 .manage-cards .card { margin: 0; }
+.field-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 8px 0; align-items: end; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.import-box { width: 100%; min-height: 120px; font-family: ui-monospace, monospace; font-size: 12px; }
+.code-box { overflow: auto; max-height: 260px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
+.check-ok { color: var(--ok); }
+.check-bad { color: var(--bad); }

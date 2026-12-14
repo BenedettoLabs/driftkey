@@ -33,7 +33,23 @@ type SSHOptions struct {
 	Timeout time.Duration
 	// OnNewHostKey is called when a host key is pinned for the first time.
 	OnNewHostKey func(host string, key ssh.PublicKey)
+	// Approve decides whether to trust a host key that is not pinned yet. Nil
+	// trusts it (trust on first use).
+	Approve func(host string, key ssh.PublicKey) bool
 }
+
+// Spec describes a host known to the caller, outside any ssh config.
+type Spec struct {
+	HostName     string
+	Port         string
+	User         string
+	IdentityFile string
+	// Jump is a comma separated list of hosts to go through, as in ProxyJump.
+	Jump string
+}
+
+// Lookup finds a host by name. ok is false when the name is not known.
+type Lookup func(name string) (spec Spec, ok bool, err error)
 
 // Target is a resolved SSH destination.
 type Target struct {
@@ -44,6 +60,8 @@ type Target struct {
 	IdentityFiles []string
 	// IdentitiesOnly mirrors the ssh config option: offer only IdentityFile keys.
 	IdentitiesOnly bool
+	// Jumps are the hosts to connect through, in the order they are dialed.
+	Jumps []Target
 }
 
 // Addr is host:port.
@@ -51,12 +69,32 @@ func (t Target) Addr() string { return net.JoinHostPort(t.HostName, t.Port) }
 
 type sshTransport struct {
 	client  *ssh.Client
+	hops    []*ssh.Client // jump connections under client, outermost first
 	useSudo bool
 	os      OSInfo
 }
 
+// maxJumps bounds a chain of jump hosts.
+const maxJumps = 5
+
 // ResolveTarget turns "user@alias:port" or an ssh_config alias into a Target.
 func ResolveTarget(dest string, configFiles []string) (Target, error) {
+	return ResolveWith(dest, configFiles, nil)
+}
+
+// ResolveWith is ResolveTarget with a lookup that is asked about each name
+// before the ssh config files are.
+func ResolveWith(dest string, configFiles []string, lookup Lookup) (Target, error) {
+	cfgs, err := loadSSHConfigs(configFiles)
+	if err != nil {
+		return Target{Alias: dest}, err
+	}
+	return resolve(dest, cfgs, lookup, map[string]bool{})
+}
+
+// resolve resolves one destination and, through it, its jump hosts. seen
+// holds the names on the way here, to stop loops.
+func resolve(dest string, cfgs []*ssh_config.Config, lookup Lookup, seen map[string]bool) (Target, error) {
 	t := Target{Alias: dest}
 	if at := strings.LastIndex(dest, "@"); at >= 0 {
 		t.User, t.Alias = dest[:at], dest[at+1:]
@@ -64,10 +102,22 @@ func ResolveTarget(dest string, configFiles []string) (Target, error) {
 	if h, p, err := net.SplitHostPort(t.Alias); err == nil {
 		t.Alias, t.Port = h, p
 	}
+	if seen[t.Alias] {
+		return t, fmt.Errorf("jump hosts loop back to %q", t.Alias)
+	}
+	if len(seen) > maxJumps {
+		return t, fmt.Errorf("more than %d jump hosts", maxJumps)
+	}
+	seen[t.Alias] = true
+	defer delete(seen, t.Alias)
 
-	cfgs, err := loadSSHConfigs(configFiles)
-	if err != nil {
-		return t, err
+	var spec Spec
+	known := false
+	if lookup != nil {
+		var err error
+		if spec, known, err = lookup(t.Alias); err != nil {
+			return t, err
+		}
 	}
 	get := func(key string) string {
 		for _, c := range cfgs {
@@ -77,6 +127,12 @@ func ResolveTarget(dest string, configFiles []string) (Target, error) {
 		}
 		return ""
 	}
+	if known {
+		get = func(key string) string {
+			return map[string]string{"HostName": spec.HostName, "Port": spec.Port, "User": spec.User, "ProxyJump": spec.Jump}[key]
+		}
+	}
+
 	t.HostName = get("HostName")
 	if t.HostName == "" {
 		t.HostName = t.Alias
@@ -94,14 +150,48 @@ func ResolveTarget(dest string, configFiles []string) (Target, error) {
 		t.User = os.Getenv("USER")
 	}
 	t.IdentitiesOnly = strings.EqualFold(get("IdentitiesOnly"), "yes")
-	for _, c := range cfgs {
-		if vals, err := c.GetAll(t.Alias, "IdentityFile"); err == nil {
-			for _, v := range vals {
-				if v = unquote(v); v != "" && !strings.Contains(v, "%") {
-					t.IdentityFiles = append(t.IdentityFiles, config.ExpandHome(v))
+	if known {
+		if spec.IdentityFile != "" {
+			t.IdentityFiles = []string{config.ExpandHome(spec.IdentityFile)}
+		}
+	} else {
+		for _, c := range cfgs {
+			if vals, err := c.GetAll(t.Alias, "IdentityFile"); err == nil {
+				for _, v := range vals {
+					if v = unquote(v); v != "" && !strings.Contains(v, "%") {
+						t.IdentityFiles = append(t.IdentityFiles, config.ExpandHome(v))
+					}
 				}
 			}
 		}
+	}
+
+	jump := get("ProxyJump")
+	if jump == "" || strings.EqualFold(jump, "none") {
+		if pc := get("ProxyCommand"); pc != "" && !strings.EqualFold(pc, "none") {
+			return t, fmt.Errorf("%s uses ProxyCommand, which is not supported; use ProxyJump", t.Alias)
+		}
+		return t, nil
+	}
+	for _, hop := range strings.Split(jump, ",") {
+		hop = strings.TrimPrefix(strings.TrimSpace(hop), "ssh://")
+		if hop == "" {
+			continue
+		}
+		h, err := resolve(hop, cfgs, lookup, seen)
+		if err != nil {
+			return t, fmt.Errorf("jump host for %s: %w", t.Alias, err)
+		}
+		// A jump host's own jumps come before it, unless an earlier hop in
+		// this list already leads there.
+		if len(t.Jumps) == 0 {
+			t.Jumps = append(t.Jumps, h.Jumps...)
+		}
+		h.Jumps = nil
+		t.Jumps = append(t.Jumps, h)
+	}
+	if len(t.Jumps) > maxJumps {
+		return t, fmt.Errorf("more than %d jump hosts", maxJumps)
 	}
 	return t, nil
 }
@@ -138,14 +228,9 @@ func loadSSHConfigFiles(patterns []string) ([]string, []*ssh_config.Config, erro
 	return names, out, nil
 }
 
-// DialSSH connects to a target and probes it.
+// DialSSH connects to a target, through its jump hosts, and probes it.
 func DialSSH(ctx context.Context, t Target, opts SSHOptions) (Transport, error) {
-	auths, closeAgent := authMethods(t.IdentityFiles, t.IdentitiesOnly)
-	defer closeAgent()
-	if len(auths) == 0 {
-		return nil, errors.New("no SSH credentials found: start ssh-agent or set IdentityFile in your ssh config")
-	}
-	hostKeyCB, err := pinnedHostKeyCallback(config.ExpandHome(opts.KnownHosts), opts.OnNewHostKey)
+	hostKeyCB, err := pinnedHostKeyCallback(config.ExpandHome(opts.KnownHosts), opts.Approve, opts.OnNewHostKey)
 	if err != nil {
 		return nil, err
 	}
@@ -153,24 +238,34 @@ func DialSSH(ctx context.Context, t Target, opts SSHOptions) (Transport, error) 
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	cc := &ssh.ClientConfig{
-		User:            t.User,
-		Auth:            auths,
-		HostKeyCallback: hostKeyCB,
-		Timeout:         timeout,
-	}
 
-	d := net.Dialer{Timeout: timeout}
-	conn, err := d.DialContext(ctx, "tcp", t.Addr())
-	if err != nil {
-		return nil, fmt.Errorf("connect %s: %w", t.Addr(), err)
+	var clients []*ssh.Client
+	closeAll := func() {
+		for i := len(clients) - 1; i >= 0; i-- {
+			clients[i].Close()
+		}
 	}
-	c, chans, reqs, err := ssh.NewClientConn(conn, t.Addr(), cc)
-	if err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("ssh handshake with %s: %w", t.Addr(), err)
+	chain := append(append([]Target{}, t.Jumps...), t)
+	for i, hop := range chain {
+		var via *ssh.Client
+		pin := hop.Addr()
+		if i > 0 {
+			via = clients[i-1]
+			// The same private address can be a different machine behind
+			// another jump host, so the pin names the way there.
+			pin = net.JoinHostPort(hop.HostName+".via."+chain[i-1].HostName, hop.Port)
+		}
+		c, err := dialHop(ctx, via, hop, pin, hostKeyCB, timeout)
+		if err != nil {
+			closeAll()
+			if i < len(t.Jumps) {
+				return nil, fmt.Errorf("jump host %s: %w", hop.Alias, err)
+			}
+			return nil, err
+		}
+		clients = append(clients, c)
 	}
-	st := &sshTransport{client: ssh.NewClient(c, chans, reqs)}
+	st := &sshTransport{client: clients[len(clients)-1], hops: clients[:len(clients)-1]}
 
 	switch opts.Sudo {
 	case "always":
@@ -191,8 +286,52 @@ func DialSSH(ctx context.Context, t Target, opts SSHOptions) (Transport, error) 
 	return st, nil
 }
 
-func (s *sshTransport) OS() OSInfo   { return s.os }
-func (s *sshTransport) Close() error { return s.client.Close() }
+func (s *sshTransport) OS() OSInfo { return s.os }
+
+// Close closes the connection, then the jump connections under it.
+func (s *sshTransport) Close() error {
+	err := s.client.Close()
+	for i := len(s.hops) - 1; i >= 0; i-- {
+		s.hops[i].Close()
+	}
+	return err
+}
+
+// dialHop opens one SSH connection, directly or through via.
+func dialHop(ctx context.Context, via *ssh.Client, t Target, pin string, hostKeyCB ssh.HostKeyCallback, timeout time.Duration) (*ssh.Client, error) {
+	auths, closeAgent := authMethods(t.IdentityFiles, t.IdentitiesOnly)
+	defer closeAgent()
+	if len(auths) == 0 {
+		return nil, errors.New("no SSH credentials found: start ssh-agent or set a key for this host")
+	}
+	dctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var conn net.Conn
+	var err error
+	if via == nil {
+		d := net.Dialer{Timeout: timeout}
+		conn, err = d.DialContext(dctx, "tcp", t.Addr())
+	} else {
+		conn, err = via.DialContext(dctx, "tcp", t.Addr())
+	}
+	if err != nil {
+		return nil, fmt.Errorf("connect %s: %w", t.Addr(), err)
+	}
+	// Tunneled connections have no deadlines, so a stuck handshake is ended
+	// by closing the connection.
+	stop := context.AfterFunc(dctx, func() { conn.Close() })
+	c, chans, reqs, err := ssh.NewClientConn(conn, pin, &ssh.ClientConfig{
+		User: t.User, Auth: auths, HostKeyCallback: hostKeyCB, Timeout: timeout,
+	})
+	if !stop() && err == nil {
+		err = dctx.Err()
+	}
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("ssh handshake with %s: %w", t.Addr(), err)
+	}
+	return ssh.NewClient(c, chans, reqs), nil
+}
 
 func (s *sshTransport) Run(ctx context.Context, cmd Command) (Result, error) {
 	return s.run(ctx, cmd, s.useSudo && cmd.needsRoot)

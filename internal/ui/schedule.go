@@ -204,7 +204,7 @@ func (s *Server) scanOne(ctx context.Context, target string, explain bool) batch
 	}
 
 	started := time.Now()
-	res, err := s.opts.Scan(ctx, s.opts.Config, target, scan.Options{SSHConfigs: s.opts.SSHConfigs, Store: st})
+	res, err := s.opts.Scan(ctx, s.opts.Config, target, scan.Options{SSHConfigs: s.opts.SSHConfigs, Store: st, Approve: approveListed(nil)})
 	if err != nil {
 		if ctx.Err() == nil {
 			scan.RecordFailure(ctx, st, target, started, err)

@@ -14,9 +14,19 @@ import (
 // ErrHostKeyChanged means a target presented a different key than the one pinned.
 var ErrHostKeyChanged = errors.New("host key changed")
 
+// UnknownHostKeyError means a host's key is not pinned and was not approved.
+type UnknownHostKeyError struct {
+	Host        string
+	Fingerprint string
+}
+
+func (e *UnknownHostKeyError) Error() string {
+	return fmt.Sprintf("new host key for %s not yet trusted: %s", e.Host, e.Fingerprint)
+}
+
 // pinnedHostKeyCallback trusts a host's key on first use, records it in path,
 // and refuses any later connection that presents a different key.
-func pinnedHostKeyCallback(path string, onNew func(string, ssh.PublicKey)) (ssh.HostKeyCallback, error) {
+func pinnedHostKeyCallback(path string, approve func(string, ssh.PublicKey) bool, onNew func(string, ssh.PublicKey)) (ssh.HostKeyCallback, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
@@ -40,6 +50,9 @@ func pinnedHostKeyCallback(path string, onNew func(string, ssh.PublicKey)) (ssh.
 			return fmt.Errorf("%w for %s: pinned %s, got %s (if the host was rebuilt, remove its line from %s)",
 				ErrHostKeyChanged, hostname, ssh.FingerprintSHA256(keyErr.Want[0].Key), ssh.FingerprintSHA256(key), path)
 		case errors.As(err, &keyErr):
+			if approve != nil && !approve(hostname, key) {
+				return &UnknownHostKeyError{Host: hostname, Fingerprint: ssh.FingerprintSHA256(key)}
+			}
 			line := knownhosts.Line([]string{knownhosts.Normalize(hostname)}, key)
 			af, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
 			if err != nil {

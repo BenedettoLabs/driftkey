@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/pem"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -58,6 +59,10 @@ func startTestServer(t *testing.T, clientKey ssh.PublicKey) string {
 				}
 				go ssh.DiscardRequests(reqs)
 				for nc := range chans {
+					if nc.ChannelType() == "direct-tcpip" {
+						go forward(nc)
+						continue
+					}
 					ch, creqs, err := nc.Accept()
 					if err != nil {
 						continue
@@ -91,6 +96,34 @@ func startTestServer(t *testing.T, clientKey ssh.PublicKey) string {
 		}
 	}()
 	return ln.Addr().String()
+}
+
+// forward connects a jump channel to the address it asks for.
+func forward(nc ssh.NewChannel) {
+	var req struct {
+		Host       string
+		Port       uint32
+		OriginHost string
+		OriginPort uint32
+	}
+	if err := ssh.Unmarshal(nc.ExtraData(), &req); err != nil {
+		nc.Reject(ssh.ConnectionFailed, "bad request")
+		return
+	}
+	dst, err := net.Dial("tcp", net.JoinHostPort(req.Host, strconv.Itoa(int(req.Port))))
+	if err != nil {
+		nc.Reject(ssh.ConnectionFailed, err.Error())
+		return
+	}
+	ch, reqs, err := nc.Accept()
+	if err != nil {
+		dst.Close()
+		return
+	}
+	go ssh.DiscardRequests(reqs)
+	go func() { io.Copy(dst, ch); dst.Close() }()
+	io.Copy(ch, dst)
+	ch.Close()
 }
 
 // writeClientKey creates a client key file and returns its path and public key.

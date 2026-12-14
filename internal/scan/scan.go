@@ -4,6 +4,7 @@ package scan
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -24,6 +25,9 @@ type Options struct {
 	SSHConfigs []string
 	// OnNewHostKey is called when a host key is pinned on first contact.
 	OnNewHostKey func(host string, key ssh.PublicKey)
+	// Approve, when set, decides whether to trust a host key seen for the
+	// first time; see transport.SSHOptions.
+	Approve func(host string, key ssh.PublicKey) bool
 	// Store, when set, keeps the scan and compares it with the host's
 	// baseline. Without it the scan only runs the checks.
 	Store *store.Store
@@ -159,7 +163,7 @@ func Run(ctx context.Context, cfg *config.Config, dest string, o Options) (*Resu
 	defer cancel()
 
 	files := append(append([]string{}, o.SSHConfigs...), cfg.SSH.ConfigFiles...)
-	target, err := transport.ResolveTarget(dest, files)
+	target, err := Resolve(ctx, o.Store, dest, files)
 	if err != nil {
 		return nil, err
 	}
@@ -168,6 +172,7 @@ func Run(ctx context.Context, cfg *config.Config, dest string, o Options) (*Resu
 	t, err := transport.DialSSH(ctx, target, transport.SSHOptions{
 		KnownHosts: cfg.SSH.KnownHosts,
 		Sudo:       cfg.Scan.Sudo,
+		Approve:    o.Approve,
 		OnNewHostKey: func(host string, key ssh.PublicKey) {
 			res.NewHostKey = ssh.FingerprintSHA256(key)
 			if o.OnNewHostKey != nil {
@@ -185,4 +190,23 @@ func Run(ctx context.Context, cfg *config.Config, dest string, o Options) (*Resu
 		Target: res.Target, User: res.User, Addr: res.Addr, NewHostKey: res.NewHostKey, StartedAt: res.StartedAt,
 		ReviewAll: o.ReviewAll,
 	}, facts, errs)
+}
+
+// Resolve finds a destination among the hosts added in Driftkey, then in the
+// ssh config files.
+func Resolve(ctx context.Context, st *store.Store, dest string, configFiles []string) (transport.Target, error) {
+	var lookup transport.Lookup
+	if st != nil {
+		lookup = func(name string) (transport.Spec, bool, error) {
+			h, ok, err := st.InventoryHost(ctx, name)
+			if err != nil || !ok {
+				return transport.Spec{}, false, err
+			}
+			return transport.Spec{
+				HostName: h.Address, Port: strconv.Itoa(h.Port), User: h.User,
+				IdentityFile: h.IdentityFile, Jump: h.Jump,
+			}, true, nil
+		}
+	}
+	return transport.ResolveWith(dest, configFiles, lookup)
 }

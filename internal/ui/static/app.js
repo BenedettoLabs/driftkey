@@ -60,6 +60,7 @@
         if (!res.ok) {
           var err = new Error((data && data.error) || ('Request failed (HTTP ' + res.status + ')'));
           err.status = res.status;
+          err.data = data;
           throw err;
         }
         return data;
@@ -111,6 +112,13 @@
     info: null,
     ssh: [],                   // hosts from the ssh config
     known: {},                 // target -> store host summary
+    added: [],                 // hosts added in Driftkey
+    checks: {},                // target -> last connection test
+    trusted: [],               // host key fingerprints approved on this page
+    hostForm: null,
+    imp: { text: '', rows: null, good: 0 },
+    setup: { key: '~/.ssh/driftkey_ed25519.pub', from: '', user: 'driftkey', script: '' },
+    openSections: {},
     loaded: false,
     running: {},               // target -> true while a scan is in flight
     route: { page: 'hosts' },
@@ -222,7 +230,9 @@
 
   // Fetch the ssh config hosts and the store's hosts.
   function loadHosts() {
-    return api('/api/hosts').then(function (d) {
+    return Promise.all([api('/api/hosts'), api('/api/inventory')]).then(function (both) {
+      var d = both[0];
+      state.added = (both[1] && both[1].hosts) || [];
       state.ssh = (d && d.hosts) || [];
       state.known = {};
       ((d && d.known) || []).forEach(function (k) { state.known[k.target] = k; });
@@ -246,6 +256,10 @@
 
   function hostRows() {
     var rows = [], seen = {};
+    state.added.forEach(function (h) {
+      seen[h.name] = true;
+      rows.push({ target: h.name, source: addedText(h), added: h, sum: state.known[h.name] || null });
+    });
     state.ssh.forEach(function (h) {
       if (seen[h.alias]) return;
       seen[h.alias] = true;
@@ -304,7 +318,8 @@
         row.source ? el('div', { class: 'host-source', title: row.source, text: row.source }) : null,
         el('div', { class: 'host-meta' },
           el('span', { class: sum && sum.last_scan_id ? '' : 'muted', text: lastScanText(sum) }),
-          findingsPill(sum), reviewPill(sum))),
+          findingsPill(sum), reviewPill(sum)),
+        checkLine(row.target)),
       el('div', { class: 'host-actions' },
         el('button', {
           class: 'btn btn-small btn-primary', type: 'button', disabled: busy,
@@ -314,7 +329,21 @@
         el('button', {
           class: 'btn btn-small', type: 'button', 'aria-label': 'Open ' + row.target, text: 'Open',
           onclick: function () { go(hostHref(row.target)); }
-        })));
+        }),
+        el('button', {
+          class: 'btn btn-small', type: 'button', 'aria-label': 'Test the connection to ' + row.target, text: 'Test',
+          disabled: !!(state.checks[row.target] && state.checks[row.target].busy),
+          onclick: function () { checkHost(row.target); }
+        }),
+        row.added ? el('button', {
+          class: 'btn btn-small', type: 'button', 'aria-label': 'Edit ' + row.target, text: 'Edit',
+          onclick: function () { editHost(row.added); }
+        }) : null,
+        row.added ? el('button', {
+          class: 'btn btn-small btn-bad', type: 'button', 'aria-label': 'Remove ' + row.target,
+          text: state.removing === row.target ? 'Confirm remove' : 'Remove',
+          onclick: function () { removeHost(row.target); }
+        }) : null));
   }
 
   function renderHostList(box) {
@@ -322,10 +351,216 @@
     var rows = hostRows();
     if (!rows.length) {
       box.appendChild(el('p', { class: 'empty-note',
-        text: 'No hosts found yet. Add a Host entry to ~/.ssh/config, start the UI with --ssh-config, or type user@host above to scan a machine directly.' }));
+        text: 'No hosts yet. Add or import them below, or type user@host above to scan a machine directly.' }));
       return;
     }
     box.appendChild(el('ul', { class: 'host-list' }, rows.map(hostRow)));
+  }
+
+  // ---------- adding and checking hosts ----------
+
+  function addedHost(name) {
+    return state.added.filter(function (h) { return h.name === name; })[0] || null;
+  }
+
+  function addedText(h) {
+    var s = (h.user ? h.user + '@' : '') + h.address + (h.port !== 22 ? ':' + h.port : '');
+    return h.jump ? s + ' via ' + h.jump : s;
+  }
+
+  function redrawHosts() { if (state.route.page === 'hosts') route(); }
+
+  // checkHost tests one connection and records the outcome on the row.
+  function checkHost(target) {
+    state.checks[target] = { busy: true };
+    redrawHosts();
+    return api('/api/check', { method: 'POST', body: { target: target, trust: state.trusted } }).then(function (d) {
+      state.checks[target] = d;
+      redrawHosts();
+    }, function (err) {
+      if (err.status === 401) { showAuthScreen(); return; }
+      state.checks[target] = err.data && err.data.unknown_key
+        ? { unknown: err.data.unknown_key }
+        : { ok: false, error: err.message };
+      redrawHosts();
+    });
+  }
+
+  // checkAll tests the hosts one at a time, so a long list does not flood the
+  // network or the scan limit.
+  function checkAll(targets) {
+    return targets.reduce(function (p, t) { return p.then(function () { return checkHost(t); }); }, Promise.resolve());
+  }
+
+  function waitingKeys() {
+    return Object.keys(state.checks).filter(function (t) { return state.checks[t].unknown; }).sort();
+  }
+
+  function trustAndCheck(targets) {
+    targets.forEach(function (t) {
+      var c = state.checks[t];
+      if (c && c.unknown) state.trusted.push(c.unknown.fingerprint);
+    });
+    return checkAll(targets);
+  }
+
+  // trustCard lists the new host keys so they can be approved together.
+  function trustCard() {
+    var waiting = waitingKeys();
+    if (!waiting.length) return null;
+    return el('div', { class: 'warn-banner', role: 'alert' },
+      el('p', { text: 'These hosts have not been seen before. Compare each fingerprint with the host’s own before trusting it (on the host: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub).' }),
+      el('ul', { class: 'member-list' }, waiting.map(function (t) {
+        var u = state.checks[t].unknown;
+        return el('li', null, el('strong', { text: t }), el('span', { class: 'muted small', text: ' ' + u.host + ' ' }), el('code', { text: u.fingerprint }));
+      })),
+      el('button', { class: 'btn btn-small', type: 'button', text: waiting.length === 1 ? 'Trust this key' : 'Trust these ' + waiting.length + ' keys',
+        onclick: function () { trustAndCheck(waiting); } }));
+  }
+
+  function checkLine(target) {
+    var c = state.checks[target];
+    if (!c) return null;
+    var text, cls = 'muted';
+    if (c.busy) text = 'Testing connection…';
+    else if (c.unknown) text = 'New host key, waiting for your approval above';
+    else if (!c.ok) { text = 'Connection failed: ' + c.error; cls = 'check-bad'; }
+    else {
+      var r = c.result || {};
+      text = 'Connected' + (r.distro ? ' · ' + r.distro : '') + (r.root ? ' · root access' : ' · no root access, scans will see much less');
+      cls = r.root ? 'check-ok' : 'check-bad';
+    }
+    return el('div', { class: 'host-meta' }, el('span', { class: cls, text: text }));
+  }
+
+  function field(label, value, placeholder, onchange) {
+    return el('label', { class: 'field' }, el('span', { class: 'muted small', text: label }),
+      el('input', { class: 'input', type: 'text', value: value, placeholder: placeholder, spellcheck: 'false', autocomplete: 'off',
+        oninput: function (e) { onchange(e.target.value); } }));
+  }
+
+  function blankHost() { return { name: '', address: '', user: 'driftkey', port: '', identity_file: '', jump: '', groups: '' }; }
+
+  function addHostSection() {
+    var f = state.hostForm;
+    var det = el('details', { class: 'details', open: !!state.openSections.add },
+      el('summary', { text: f.editing ? 'Edit ' + f.editing : 'Add one host' }));
+    det.addEventListener('toggle', function () { state.openSections.add = det.open; });
+    var form = el('form', { class: 'field-grid', autocomplete: 'off' },
+      field('Name', f.name, 'web-01', function (v) { f.name = v; }),
+      field('Address', f.address, 'hostname or IP', function (v) { f.address = v; }),
+      field('User', f.user, 'driftkey', function (v) { f.user = v; }),
+      field('Port', f.port, '22', function (v) { f.port = v; }),
+      field('Private key file', f.identity_file, '~/.ssh/driftkey_ed25519', function (v) { f.identity_file = v; }),
+      field('Jump through', f.jump, 'optional: host name or user@host:port', function (v) { f.jump = v; }),
+      field('Add to groups', f.groups, 'optional, separated by commas', function (v) { f.groups = v; }),
+      el('div', { class: 'item-actions' },
+        el('button', { class: 'btn btn-primary', type: 'submit', text: f.editing ? 'Save host' : 'Add host' }),
+        f.editing ? el('button', { class: 'btn', type: 'button', text: 'Cancel',
+          onclick: function () { state.hostForm = blankHost(); redrawHosts(); } }) : null));
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var port = f.port.trim() ? Number(f.port.trim()) : 0;
+      if (port % 1 !== 0) { showBanner('Port must be a number.'); return; }
+      var body = { name: f.name, address: f.address, user: f.user, port: port, identity_file: f.identity_file, jump: f.jump,
+        groups: f.groups.split(',') };
+      api('/api/inventory', { method: 'POST', body: body }).then(function (d) {
+        state.hostForm = blankHost();
+        return loadHosts().then(function () { redrawHosts(); return checkHost(d.host.name); });
+      }).catch(fail);
+    });
+    det.appendChild(form);
+    return det;
+  }
+
+  function importSection() {
+    var imp = state.imp;
+    var det = el('details', { class: 'details', open: !!state.openSections.imp }, el('summary', { text: 'Import a list' }));
+    det.addEventListener('toggle', function () { state.openSections.imp = det.open; });
+    det.appendChild(el('p', { class: 'hint', text: 'One user@host:port per line, CSV with a header (name,address,user,port,key,jump,groups), or an Ansible inventory.' }));
+    var area = el('textarea', { class: 'input import-box', 'aria-label': 'Hosts to import', spellcheck: 'false',
+      oninput: function (e) { imp.text = e.target.value; imp.rows = null; } });
+    area.value = imp.text;
+    det.appendChild(area);
+    var file = el('input', { type: 'file', 'aria-label': 'Choose a file to import', onchange: function (e) {
+      var chosen = e.target.files && e.target.files[0];
+      if (!chosen) return;
+      if (chosen.size > 1048576) { showBanner('That file is larger than 1 MB.'); return; }
+      chosen.text().then(function (t) { imp.text = t; imp.rows = null; redrawHosts(); }).catch(fail);
+    } });
+    function send(save) {
+      return api('/api/inventory/import', { method: 'POST', body: { text: imp.text, save: save } });
+    }
+    det.appendChild(el('div', { class: 'item-actions' }, file,
+      el('button', { class: 'btn', type: 'button', text: 'Preview', onclick: function () {
+        send(false).then(function (d) { imp.rows = d.rows; imp.good = d.good; redrawHosts(); }).catch(fail);
+      } })));
+    if (imp.rows) {
+      det.appendChild(el('ul', { class: 'member-list' }, imp.rows.map(function (r) {
+        var h = r.host;
+        return el('li', null, el('strong', { text: h.name || '(line ' + r.line + ')' }),
+          el('span', { class: 'muted small', text: ' ' + addedText(h) + (r.groups ? ' · ' + r.groups.join(', ') : '') }),
+          r.error ? el('span', { class: 'check-bad small', text: ' Skipped: ' + r.error }) : null,
+          r.replaces ? el('span', { class: 'small', text: ' Replaces the host you already have' }) : null);
+      })));
+      det.appendChild(el('button', { class: 'btn btn-primary', type: 'button', disabled: !imp.good, text: 'Add ' + plural(imp.good, 'host'),
+        onclick: function () {
+          var names = imp.rows.filter(function (r) { return !r.error; }).map(function (r) { return r.host.name; });
+          send(true).then(function (d) {
+            state.imp = { text: '', rows: null, good: 0 };
+            notify('Added ' + plural(d.saved, 'host') + '. Testing connections now.');
+            return loadHosts().then(function () { redrawHosts(); return checkAll(names); });
+          }).catch(fail);
+        } }));
+    }
+    return det;
+  }
+
+  function setupSection() {
+    var s = state.setup;
+    var det = el('details', { class: 'details', open: !!state.openSections.setup }, el('summary', { text: 'Prepare a new host for scanning' }));
+    det.addEventListener('toggle', function () { state.openSections.setup = det.open; });
+    det.appendChild(el('p', { class: 'hint', text: '1. On this computer, create a key used only by Driftkey and load it:' }));
+    det.appendChild(el('pre', { class: 'code-box', text: 'ssh-keygen -t ed25519 -f ~/.ssh/driftkey_ed25519\nssh-add ~/.ssh/driftkey_ed25519' }));
+    det.appendChild(el('p', { class: 'hint', text: '2. Make the setup script, review it, and run it as root on each host (by hand or with your automation). Driftkey does not change hosts itself.' }));
+    det.appendChild(el('div', { class: 'field-grid' },
+      field('Public key file', s.key, '~/.ssh/driftkey_ed25519.pub', function (v) { s.key = v; }),
+      field('Only accept the key from (recommended)', s.from, 'this computer’s IP or a CIDR range', function (v) { s.from = v; }),
+      field('User to create', s.user, 'driftkey', function (v) { s.user = v; }),
+      el('div', { class: 'item-actions' }, el('button', { class: 'btn', type: 'button', text: 'Make script', onclick: function () {
+        api('/api/setup', { method: 'POST', body: { key: s.key, from: s.from, user: s.user } })
+          .then(function (d) { s.script = d.script; redrawHosts(); }).catch(fail);
+      } }))));
+    if (s.script) {
+      det.appendChild(el('pre', { class: 'code-box', text: s.script }));
+      det.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: 'Download setup-target.sh', onclick: function () {
+        var a = el('a', null);
+        a.href = URL.createObjectURL(new Blob([s.script], { type: 'text/x-shellscript' }));
+        a.download = 'setup-target.sh';
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+      } }));
+    }
+    det.appendChild(el('p', { class: 'hint', text: 'The scan user can use sudo without a password, so protect this key as you would a root password.' }));
+    return det;
+  }
+
+  function addHostsCard() {
+    return el('section', { class: 'card' }, el('h2', { text: 'Add hosts' }), setupSection(), addHostSection(), importSection());
+  }
+
+  function editHost(h) {
+    state.hostForm = { editing: h.name, name: h.name, address: h.address, user: h.user, port: String(h.port),
+      identity_file: h.identity_file, jump: h.jump, groups: '' };
+    state.openSections.add = true;
+    redrawHosts();
+  }
+
+  function removeHost(name) {
+    if (state.removing !== name) { state.removing = name; redrawHosts(); return; }
+    state.removing = '';
+    api('/api/inventory/' + encodeURIComponent(name), { method: 'DELETE' })
+      .then(loadHosts).then(redrawHosts).catch(fail);
   }
 
   // ---------- groups and schedules ----------
@@ -496,10 +731,20 @@
     if (state.scanError) {
       m.appendChild(renderError({ target: state.scanError.target, error: state.scanError.error }));
     }
+    if (!state.hostForm) state.hostForm = blankHost();
+    var trust = trustCard();
+    if (trust) m.appendChild(trust);
     m.appendChild(scanForm());
     var box = el('div');
     var card = el('section', { class: 'card' }, el('h2', { text: 'Your hosts' }), box);
     m.appendChild(card);
+    var names = hostRows().map(function (r) { return r.target; });
+    if (names.length > 1) {
+      card.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: 'Test all connections',
+        onclick: function () { checkAll(names); } }));
+    }
+    var addBox = el('div', { class: 'manage-cards' }, addHostsCard());
+    m.appendChild(addBox);
     if (state.loaded) renderHostList(box);
     else box.appendChild(el('p', { class: 'empty-note', text: 'Loading hosts…' }));
     var files = (state.info && state.info.ssh_configs) || [];
@@ -851,7 +1096,7 @@
       updateStatus();
     }
 
-    api('/api/scans', { method: 'POST', body: { target: target } }).then(function (scan) {
+    api('/api/scans', { method: 'POST', body: { target: target, trust: state.trusted } }).then(function (scan) {
       finish();
       loadHosts().catch(function () { /* the list refreshes on the next visit */ });
       if (location.hash === startHash && scan && scan.id) go(scanHref(scan.id));
@@ -862,6 +1107,12 @@
     }, function (err) {
       finish();
       if (err.status === 401) { showAuthScreen(); return; }
+      if (err.data && err.data.unknown_key) {
+        state.checks[target] = { unknown: err.data.unknown_key };
+        notify(target + ' has a new host key. Approve it on the Hosts page, then scan again.', '#/hosts', 'Review');
+        route();
+        return;
+      }
       state.scanError = { target: target, error: err.message };
       if (location.hash === startHash && state.route.page !== 'hosts' && state.route.page !== 'host') go('#/hosts');
       else route();

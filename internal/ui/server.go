@@ -144,6 +144,12 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("POST /api/groups/{id}/scan", s.api(s.handleScanGroup))
 	mux.HandleFunc("POST /api/schedules", s.api(s.handleCreateSchedule))
 	mux.HandleFunc("DELETE /api/schedules/{id}", s.api(s.handleDeleteSchedule))
+	mux.HandleFunc("GET /api/inventory", s.api(s.handleInventory))
+	mux.HandleFunc("POST /api/inventory", s.api(s.handleSaveHost))
+	mux.HandleFunc("DELETE /api/inventory/{name}", s.api(s.handleDeleteHost))
+	mux.HandleFunc("POST /api/inventory/import", s.api(s.handleImport))
+	mux.HandleFunc("POST /api/check", s.api(s.handleCheck))
+	mux.HandleFunc("POST /api/setup", s.api(s.handleSetup))
 	mux.HandleFunc("GET /api/scans", s.api(s.handleListScans))
 	mux.HandleFunc("POST /api/scans", s.api(s.handleScan))
 	mux.HandleFunc("GET /api/scans/{id}", s.api(s.handleGetScan))
@@ -366,6 +372,8 @@ func (s *Server) handleGetScan(r *http.Request) (int, any) {
 func (s *Server) handleScan(r *http.Request) (int, any) {
 	var req struct {
 		Target string `json:"target"`
+		// Trust holds the host key fingerprints the user approved.
+		Trust []string `json:"trust"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4096))
 	if err := dec.Decode(&req); err != nil {
@@ -384,7 +392,11 @@ func (s *Server) handleScan(r *http.Request) (int, any) {
 	}
 
 	sc := &Scan{Target: target, Started: time.Now()}
-	res, err := s.opts.Scan(r.Context(), s.opts.Config, target, scan.Options{SSHConfigs: s.opts.SSHConfigs, Store: s.opts.Store})
+	res, err := s.opts.Scan(r.Context(), s.opts.Config, target, scan.Options{SSHConfigs: s.opts.SSHConfigs, Store: s.opts.Store,
+		Approve: approveListed(req.Trust)})
+	if code, body, ok := unknownKey(err); ok {
+		return code, body
+	}
 	if err != nil {
 		sc.Status, sc.Error = "error", err.Error()
 		sc.ID = int(scan.RecordFailure(r.Context(), s.opts.Store, target, sc.Started, err))
