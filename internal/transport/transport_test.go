@@ -79,6 +79,14 @@ func TestPinnedHostKeys(t *testing.T) {
 	if err := cb("127.0.0.1:60023", addr, k2); err != nil {
 		t.Fatalf("different port is a different host: %v", err)
 	}
+	for _, bad := range []string{"*", "evil,*", "a b", "a\nb", "!x"} {
+		if err := cb(bad, addr, k2); err == nil {
+			t.Errorf("pinned a key for %q", bad)
+		}
+	}
+	if err := cb("10.0.0.5.via.bastion:22", addr, k2); err != nil {
+		t.Errorf("jump host pin name refused: %v", err)
+	}
 }
 
 func newKey(t *testing.T) ssh.PublicKey {

@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/config"
@@ -326,7 +327,7 @@ func sendEmail(ctx context.Context, c config.EmailAlert, sub, body string) error
 		"Date: " + time.Now().Format(time.RFC1123Z) + "\r\n" +
 		"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n" +
 		"Auto-Submitted: auto-generated\r\n\r\n" +
-		strings.ReplaceAll(body, "\n", "\r\n")
+		strings.Join(wrap(body, maxLine), "\r\n")
 	if _, err := io.WriteString(w, msg); err != nil {
 		return err
 	}
@@ -334,6 +335,32 @@ func sendEmail(ctx context.Context, c config.EmailAlert, sub, body string) error
 		return err
 	}
 	return client.Quit()
+}
+
+// maxLine keeps mail lines well under SMTP's limit of 998 bytes.
+const maxLine = 900
+
+// wrap splits text into lines of at most n bytes, at spaces where it can,
+// without splitting a UTF-8 character.
+func wrap(text string, n int) []string {
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		for len(line) > n {
+			// Break at a space in the second half, else mid-word, so every
+			// pass makes progress past the indent added below.
+			cut := strings.LastIndexByte(line[:n], ' ')
+			if cut < n/2 {
+				cut = n
+				for cut > 0 && !utf8.RuneStart(line[cut]) {
+					cut--
+				}
+			}
+			out = append(out, line[:cut])
+			line = "  " + strings.TrimLeft(line[cut:], " ")
+		}
+		out = append(out, line)
+	}
+	return out
 }
 
 // TestMessage is a made-up finding for checking that alerts arrive.

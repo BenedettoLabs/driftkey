@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -50,6 +51,11 @@ func pinnedHostKeyCallback(path string, approve func(string, ssh.PublicKey) bool
 			return fmt.Errorf("%w for %s: pinned %s, got %s (if the host was rebuilt, remove its line from %s)",
 				ErrHostKeyChanged, hostname, ssh.FingerprintSHA256(keyErr.Want[0].Key), ssh.FingerprintSHA256(key), path)
 		case errors.As(err, &keyErr):
+			// The name is written into the pin file, where commas, spaces
+			// and wildcards would change what the line matches.
+			if !pinnable(hostname) {
+				return fmt.Errorf("cannot pin a host key for %q: the name has characters a host name cannot", hostname)
+			}
 			if approve != nil && !approve(hostname, key) {
 				return &UnknownHostKeyError{Host: hostname, Fingerprint: ssh.FingerprintSHA256(key)}
 			}
@@ -70,4 +76,21 @@ func pinnedHostKeyCallback(path string, approve func(string, ssh.PublicKey) bool
 			return err
 		}
 	}, nil
+}
+
+// pinnable reports whether a name can be written as a known_hosts entry
+// that matches only itself.
+func pinnable(name string) bool {
+	if name == "" || len(name) > 512 {
+		return false
+	}
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case strings.ContainsRune(".-_:[]%", r):
+		default:
+			return false
+		}
+	}
+	return true
 }

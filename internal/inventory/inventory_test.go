@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -108,6 +109,25 @@ all:
 	}
 }
 
+// A long chain of parent groups is cut short for every host.
+func TestParseAnsibleGroupChain(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("[g0]\n")
+	for i := 0; i < 200; i++ {
+		b.WriteString("h" + strconv.Itoa(i) + "\n")
+	}
+	for i := 1; i < 2000; i++ {
+		b.WriteString("[g" + strconv.Itoa(i) + ":children]\ng" + strconv.Itoa(i-1) + "\n")
+	}
+	rows, err := Parse([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 200 || len(rows[0].Groups) > maxHostGroups {
+		t.Errorf("rows %d, groups %d", len(rows), len(rows[0].Groups))
+	}
+}
+
 func TestNormalize(t *testing.T) {
 	for _, h := range []store.InventoryHost{
 		{Name: "-x"}, {Name: "a", Address: "b;c"}, {Name: "a", User: "a b"}, {Name: "a", IdentityFile: "relative"},
@@ -139,7 +159,7 @@ func TestSetupScript(t *testing.T) {
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Errorf("script does not parse: %s", b)
 	}
-	for _, bad := range [][3]string{{"nonsense", "", ""}, {line, `1.1.1.1" x`, ""}, {line, "", "root"}, {line, "", "a;b"}} {
+	for _, bad := range [][3]string{{"nonsense", "", ""}, {line, `1.1.1.1" x`, ""}, {line, "", "root"}, {line, "", "a;b"}, {line, "", "drift.key"}} {
 		if _, err := SetupScript(bad[0], bad[1], bad[2]); err == nil {
 			t.Errorf("accepted %v", bad)
 		}

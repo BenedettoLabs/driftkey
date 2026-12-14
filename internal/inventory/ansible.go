@@ -12,6 +12,9 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
 
+// maxHostGroups bounds the groups, parents included, one host is put in.
+const maxHostGroups = 32
+
 var (
 	jumpArgRe = regexp.MustCompile(`(?:-J\s*|ProxyJump[= ])([^\s'"]+)`)
 	varRe     = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\S+)`)
@@ -89,7 +92,9 @@ func (a *ansibleHosts) rows() []Row {
 		var groups []string
 		seen := map[string]bool{}
 		queue := append([]string{}, a.groups[name]...)
-		for len(queue) > 0 {
+		// A host's groups, parents included, are bounded, so a long chain
+		// of parent groups cannot multiply across thousands of hosts.
+		for len(queue) > 0 && len(groups) < maxHostGroups {
 			g := queue[0]
 			queue = queue[1:]
 			if seen[g] || g == "all" || g == "ungrouped" {

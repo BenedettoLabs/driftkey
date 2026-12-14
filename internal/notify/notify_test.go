@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/BenedettoLabs/driftkey/internal/config"
 )
@@ -140,5 +141,23 @@ func TestSendEmail(t *testing.T) {
 	}
 	if strings.Contains(msg, "\nBcc:") {
 		t.Error("a title added a header")
+	}
+}
+
+func TestWrap(t *testing.T) {
+	long := strings.Repeat("é", 1000) + " " + strings.Repeat("word ", 400)
+	lines := wrap("short\n"+long, 900)
+	if lines[0] != "short" || len(lines) < 4 {
+		t.Fatalf("lines = %d", len(lines))
+	}
+	var back strings.Builder
+	for _, l := range lines {
+		if len(l) > 900 || !utf8.ValidString(l) {
+			t.Errorf("bad line of %d bytes", len(l))
+		}
+		back.WriteString(strings.TrimSpace(l))
+	}
+	if strings.Count(back.String(), "é") != 1000 || strings.Count(back.String(), "word") != 400 {
+		t.Error("wrap lost text")
 	}
 }

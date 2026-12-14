@@ -19,8 +19,9 @@ func SetupScript(publicKey, from, user string) (string, error) {
 	if user == "" {
 		user = DefaultScanUser
 	}
-	if !userRe.MatchString(user) || user == "root" || strings.Contains(user, "$") {
-		return "", errors.New("choose a new user name made of letters, numbers, dots, dashes and underscores")
+	// No dots: sudo ignores files in /etc/sudoers.d whose name has one.
+	if !userRe.MatchString(user) || user == "root" || strings.ContainsAny(user, "$.") {
+		return "", errors.New("choose a new user name made of letters, numbers, dashes and underscores")
 	}
 	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(publicKey))
 	if err != nil {
@@ -55,7 +56,15 @@ set -eu
 command -v sudo >/dev/null 2>&1 || { echo "install sudo first" >&2; exit 1; }
 
 u='@USER@'
-if ! id "$u" >/dev/null 2>&1; then
+if id "$u" >/dev/null 2>&1; then
+  # Only an account this script made before may be updated: changing
+  # someone's real account would lock them out.
+  h=$(awk -F: -v u="$u" '$1 == u { print $6 }' /etc/passwd)
+  if ! grep -q ' driftkey$' "$h/.ssh/authorized_keys" 2>/dev/null; then
+    echo "the user $u already exists and was not made for Driftkey; choose another name" >&2
+    exit 1
+  fi
+else
   if command -v useradd >/dev/null 2>&1; then
     useradd --create-home --shell /bin/sh "$u"
   else
