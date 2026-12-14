@@ -135,6 +135,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("GET /api/info", s.api(s.handleInfo))
 	mux.HandleFunc("GET /api/hosts", s.api(s.handleHosts))
 	mux.HandleFunc("GET /api/alerts", s.api(s.handleAlerts))
+	mux.HandleFunc("POST /api/alerts/decisions", s.api(s.handleGroupDecision))
 	mux.HandleFunc("GET /api/scans", s.api(s.handleListScans))
 	mux.HandleFunc("POST /api/scans", s.api(s.handleScan))
 	mux.HandleFunc("GET /api/scans/{id}", s.api(s.handleGetScan))
@@ -251,6 +252,8 @@ func (s *Server) handleHosts(r *http.Request) (int, any) {
 // alert is an active finding as the alerts page shows it.
 type alert struct {
 	store.Alert
+	// Group is shared by hosts reporting the same thing.
+	Group string `json:"group"`
 	// AI is the AI's note on the finding from the same scan, if any.
 	AI *agent.FindingNote `json:"ai,omitempty"`
 	// Fix is the response guide.
@@ -280,7 +283,7 @@ func (s *Server) handleAlerts(r *http.Request) (int, any) {
 			}
 			notes[a.ScanID] = m
 		}
-		row := alert{Alert: a, Fix: remedy.For(checks.Finding{CheckID: a.CheckID, Evidence: a.Evidence})}
+		row := alert{Alert: a, Group: groupID(a), Fix: remedy.For(checks.Finding{CheckID: a.CheckID, Evidence: a.Evidence})}
 		if n, ok := m[agent.FindingID(checks.Finding{Key: a.Key, CheckID: a.CheckID, Title: a.Title})]; ok {
 			row.AI = &n
 		}
@@ -293,7 +296,17 @@ func (s *Server) handleAlerts(r *http.Request) (int, any) {
 		}
 		return out[i].FirstSeen.After(out[j].FirstSeen)
 	})
-	return http.StatusOK, map[string]any{"alerts": out}
+	hs, err := s.opts.Store.Hosts(r.Context())
+	if err != nil {
+		return http.StatusInternalServerError, apiError("read hosts: " + err.Error())
+	}
+	scanned := 0
+	for _, h := range hs {
+		if h.LastScanID != 0 {
+			scanned++
+		}
+	}
+	return http.StatusOK, map[string]any{"alerts": out, "scanned_hosts": scanned}
 }
 
 func (s *Server) handleListScans(r *http.Request) (int, any) {

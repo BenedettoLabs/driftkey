@@ -465,3 +465,9 @@ tr.row-new td { background: var(--warn-soft); }
 .fix-cmd { display: flex; align-items: flex-start; gap: 8px; margin-top: 4px; }
 .fix-cmd code { flex: 1; display: block; padding: 6px 8px; background: var(--surface-2); border-radius: 6px; font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .fix-note { padding: 8px 10px; background: var(--warn-soft); color: var(--warn); border-radius: 6px; }
+
+/* alerts shared by several hosts */
+.group-hosts { list-style: none; margin: 8px 0; padding: 0; }
+.group-host { border-top: 1px solid var(--border); padding: 8px 0; }
+.group-host-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.group-host-pick { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }

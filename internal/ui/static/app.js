@@ -363,6 +363,9 @@
     var alerts = [];
     var open = {};
     var busy = {};
+    var skip = {};
+    var confirming = {};
+    var scannedHosts = 0;
     var errText = '';
 
     function select(label, key, options) {
@@ -371,66 +374,162 @@
       return el('label', { class: 'filter' }, el('span', { class: 'muted small', text: label + ' ' }), s);
     }
 
-    function decide(a, status) {
-      var id = alertID(a);
-      busy[id] = true; errText = ''; draw();
-      api('/api/hosts/' + encodeURIComponent(a.target) + '/baseline/decisions', {
-        method: 'POST', body: [{ kind: String(a.item_kind), key: String(a.item_key), status: status }]
-      }).then(function () {
+    // Alerts that say the same thing on several hosts share a group, and one
+    // decision covers the hosts ticked in it.
+    function groupOf(a) { return String(a.group || (a.target + '|' + (a.key || a.title))); }
+
+    function grouped(shown) {
+      var by = {};
+      var out = [];
+      shown.forEach(function (a) {
+        var id = groupOf(a);
+        if (!by[id]) { by[id] = { id: id, members: [] }; out.push(by[id]); }
+        by[id].members.push(a);
+      });
+      out.forEach(function (g) { g.members.sort(function (x, y) { return String(x.target).localeCompare(String(y.target)); }); });
+      return out;
+    }
+
+    function hostsOf(list) {
+      return list.map(function (a) { return String(a.target); }).filter(function (t, i, all) { return all.indexOf(t) === i; });
+    }
+
+    function load() {
+      return api('/api/alerts').then(function (res) {
         if (!cur()) return;
-        delete busy[id];
-        if (status === 'accepted') alerts = alerts.filter(function (x) { return alertID(x) !== id; });
-        else a.baseline_status = 'suspicious';
+        alerts = (res && res.alerts) || [];
+        scannedHosts = (res && res.scanned_hosts) || 0;
         draw();
-        loadHosts().catch(function () {});
-      }, function (err) {
-        if (!cur()) return;
-        delete busy[id];
-        if (err.status === 401) { showAuthScreen(); return; }
-        errText = err.message; draw();
       });
     }
 
-    function alertID(a) { return String(a.target) + '|' + String(a.key || a.title); }
+    function fail(err) {
+      if (!cur()) return;
+      if (err.status === 401) { showAuthScreen(); return; }
+      errText = err.message; draw();
+    }
 
-    function row(a) {
-      var id = alertID(a);
-      var sev = sevClass(a.severity);
-      var isOpen = !!open[id];
-      var ai = a.ai && typeof a.ai === 'object' ? a.ai : null;
-      var v = ai ? VERDICTS[ai.verdict] : null;
+    function decide(g, members, status) {
+      var targets = hostsOf(members);
+      busy[g.id] = true; delete confirming[g.id]; errText = ''; draw();
+      api('/api/alerts/decisions', { method: 'POST', body: { group: g.id, status: status, targets: targets } }).then(function (res) {
+        if (!cur()) return;
+        delete busy[g.id];
+        var done = {};
+        ((res && res.updated) || []).forEach(function (t) { done[t] = true; });
+        var mine = function (a) { return groupOf(a) === g.id && done[a.target]; };
+        if (status === 'accepted') alerts = alerts.filter(function (a) { return !mine(a); });
+        else alerts.forEach(function (a) { if (mine(a)) a.baseline_status = 'suspicious'; });
+        loadHosts().catch(function () {});
+        var skipped = (res && res.skipped) || [];
+        if (!skipped.length) { draw(); return; }
+        errText = 'Not changed on ' + skipped.join(', ') + ': the alert there has changed or could not be saved. Check it below.';
+        load().catch(fail);
+      }, function (err) {
+        delete busy[g.id];
+        fail(err);
+      });
+    }
+
+    var VERDICT_RANK = { likely_malicious: 4, suspicious: 3, unclear: 2, likely_benign: 1 };
+
+    // worstAI picks the most worrying AI note in a group.
+    function worstAI(members) {
+      var best = null;
+      members.forEach(function (a) {
+        if (a.ai && typeof a.ai === 'object' && (!best || (VERDICT_RANK[a.ai.verdict] || 0) > (VERDICT_RANK[best.ai.verdict] || 0))) best = a;
+      });
+      return best;
+    }
+
+    function evidenceList(ev, keys) {
+      return keys.length ? el('dl', { class: 'evidence' }, keys.map(function (k) {
+        return [el('dt', { text: k }), el('dd', { class: 'mono', text: String(ev[k]) })];
+      })) : null;
+    }
+
+    function evidenceKeys(a) {
       var ev = a.evidence || {};
-      var keys = Object.keys(ev).filter(function (k) { return String(ev[k]) !== ''; }).sort();
+      return Object.keys(ev).filter(function (k) { return String(ev[k]) !== ''; }).sort();
+    }
+
+    function hostLine(g, a, differing) {
+      var key = g.id + '|' + a.target;
+      var ev = a.evidence || {};
+      return el('li', { class: 'group-host' },
+        el('div', { class: 'group-host-head' },
+          el('label', { class: 'group-host-pick' },
+            el('input', { type: 'checkbox', checked: !skip[key], disabled: !!busy[g.id],
+              onchange: function (e) { skip[key] = !e.target.checked; delete confirming[g.id]; draw(); } }),
+            el('span', { class: 'mono', text: String(a.target) })),
+          statusBadge(a),
+          el('span', { class: 'muted small', title: 'First seen ' + fmtTime(a.first_seen), text: 'since ' + relTime(a.first_seen) }),
+          el('a', { class: 'small', href: scanHref(a.scan_id), text: 'Open scan' })),
+        evidenceList(ev, evidenceKeys(a).filter(function (k) { return differing[k]; })),
+        renderFix(a.fix));
+    }
+
+    function row(g) {
+      var members = g.members;
+      var a = members[0];
+      // A host can report the same thing more than once (two identical
+      // processes), so lines and hosts are counted separately.
+      var many = members.length > 1;
+      var hosts = hostsOf(members);
+      var shared = hosts.length > 1;
+      var sev = sevClass(a.severity);
+      var isOpen = !!open[g.id];
+      var aiFrom = worstAI(members);
+      var ai = aiFrom ? aiFrom.ai : null;
+      var v = ai ? VERDICTS[ai.verdict] : null;
       var canDecide = !!a.item_kind && !!a.item_key;
+      var picked = members.filter(function (m) { return !skip[g.id + '|' + m.target]; });
+      var toMark = picked.filter(function (m) { return m.baseline_status !== 'suspicious'; });
+      var pickedHosts = hostsOf(picked).length;
+      var unreviewed = members.filter(function (m) { return m.baseline_status !== 'suspicious'; })[0];
+      var differing = {};
+      if (many) {
+        members.forEach(function (m) {
+          evidenceKeys(m).forEach(function (k) {
+            if (members.some(function (o) { return String((o.evidence || {})[k]) !== String(m.evidence[k]); })) differing[k] = true;
+          });
+        });
+      }
+      var on = function (n) { return shared ? ' on ' + plural(n, 'host') : ''; };
+      var acceptText = confirming[g.id] ? 'Confirm: accept' + on(pickedHosts) : 'Expected, stop alerting' + on(pickedHosts);
       return el('article', { class: 'alert-row sev-' + sev + (isOpen ? ' alert-open' : '') },
         el('button', {
           class: 'alert-main', type: 'button', 'aria-expanded': isOpen ? 'true' : 'false',
-          onclick: function () { open[id] = !isOpen; draw(); }
+          onclick: function () { open[g.id] = !isOpen; delete confirming[g.id]; draw(); }
         },
           el('span', { class: 'badge badge-' + sev, text: String(a.severity || 'unknown') }),
           el('span', { class: 'alert-title', text: String(a.title || '') }),
-          el('span', { class: 'alert-host mono', text: String(a.target) }),
+          el('span', { class: 'alert-host mono', title: hosts.join(', '),
+            text: shared ? hosts.length + ' hosts' : String(a.target) + (many ? ' ×' + members.length : '') }),
           v ? el('span', { class: v[1], title: 'The AI\'s verdict', text: 'AI: ' + v[0] }) : null,
-          statusBadge(a),
+          statusBadge(unreviewed || a),
           el('span', { class: 'muted small alert-time', title: 'First seen ' + fmtTime(a.first_seen), text: 'since ' + relTime(a.first_seen) })),
         isOpen ? el('div', { class: 'alert-body' },
           el('div', { class: 'finding-meta' },
             el('span', { class: 'mono', text: String(a.check_id || '') }),
             a.technique ? el('span', { class: 'mono', text: 'ATT&CK ' + a.technique }) : null,
-            el('span', { class: 'muted', text: 'last scanned ' + relTime(a.scanned_at) })),
+            el('span', { class: 'muted', text: shared ? 'reported by ' + hosts.length + ' of ' + plural(scannedHosts, 'scanned host') : 'last scanned ' + relTime(a.scanned_at) })),
           el('p', { class: 'finding-detail', text: String(a.detail || '') }),
-          ai && ai.explanation ? el('p', { class: 'ai-hint' }, el('strong', { text: 'AI: ' }), String(ai.explanation)) : null,
+          ai && ai.explanation ? el('p', { class: 'ai-hint' }, el('strong', { text: shared ? 'AI (from ' + aiFrom.target + '): ' : 'AI: ' }), String(ai.explanation)) : null,
           ai && ai.next_steps && ai.next_steps.length ? el('ul', { class: 'ai-steps' }, ai.next_steps.map(function (st) { return el('li', { class: 'mono', text: String(st) }); })) : null,
-          keys.length ? el('dl', { class: 'evidence' }, keys.map(function (k) {
-            return [el('dt', { text: k }), el('dd', { class: 'mono', text: String(ev[k]) })];
-          })) : null,
-          renderFix(a.fix),
+          evidenceList(a.evidence || {}, evidenceKeys(a).filter(function (k) { return !differing[k]; })),
+          many ? el('ul', { class: 'group-hosts' }, members.map(function (m) { return hostLine(g, m, differing); })) : renderFix(a.fix),
           el('div', { class: 'item-actions' },
-            el('a', { class: 'btn btn-small', href: scanHref(a.scan_id), text: 'Open scan' }),
-            canDecide ? el('button', { class: 'btn btn-small btn-ok', type: 'button', disabled: !!busy[id], text: 'Expected, stop alerting',
-              title: 'Accept it into this host\'s baseline', onclick: function () { decide(a, 'accepted'); } }) : null,
-            canDecide && a.baseline_status !== 'suspicious' ? el('button', { class: 'btn btn-small btn-bad', type: 'button', disabled: !!busy[id], text: 'Mark suspicious',
-              title: 'Keep alerting on every scan until it is gone', onclick: function () { decide(a, 'suspicious'); } }) : null)) : null);
+            many ? null : el('a', { class: 'btn btn-small', href: scanHref(a.scan_id), text: 'Open scan' }),
+            canDecide ? el('button', { class: 'btn btn-small btn-ok', type: 'button', disabled: !!busy[g.id] || !picked.length, text: acceptText,
+              title: shared ? 'Accept it into the baseline of each ticked host' : 'Accept it into this host\'s baseline',
+              onclick: function () {
+                // Accepting on several hosts at once takes a second click.
+                if (pickedHosts > 1 && !confirming[g.id]) { confirming[g.id] = true; draw(); return; }
+                decide(g, picked, 'accepted');
+              } }) : null,
+            canDecide && toMark.length ? el('button', { class: 'btn btn-small btn-bad', type: 'button', disabled: !!busy[g.id], text: 'Mark suspicious' + on(hostsOf(toMark).length),
+              title: 'Keep alerting on every scan until it is gone', onclick: function () { decide(g, toMark, 'suspicious'); } }) : null)) : null);
     }
 
     function draw() {
@@ -458,12 +557,15 @@
           (!alertPrefs.status || a.baseline_status === alertPrefs.status);
       });
       if (!shown.length) list.appendChild(el('p', { class: 'empty-note', text: 'No alerts match these filters.' }));
-      shown.forEach(function (a) { list.appendChild(row(a)); });
+      var rows = grouped(shown);
+      if (rows.length < shown.length) list.appendChild(el('p', { class: 'muted small', text: plural(shown.length, 'alert') + ' grouped into ' + plural(rows.length, 'row') + '. Identical alerts on different hosts are decided together.' }));
+      rows.forEach(function (g) { list.appendChild(row(g)); });
     }
 
     Promise.all([api('/api/alerts'), loadHosts()]).then(function (res) {
       if (!cur()) return;
       alerts = (res[0] && res[0].alerts) || [];
+      scannedHosts = (res[0] && res[0].scanned_hosts) || 0;
       draw();
     }).catch(fail);
   }
