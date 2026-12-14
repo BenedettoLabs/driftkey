@@ -103,6 +103,9 @@ func (p *openAI) ollama(ctx context.Context, req Request) (string, error) {
 		"stream":  false,
 		"options": map[string]any{"temperature": 0, "seed": 7, "num_ctx": OllamaContext},
 	}
+	if req.JSON {
+		body["format"] = "json"
+	}
 	raw, err := p.post(ctx, base+"/api/chat", body)
 	if err != nil {
 		return "", err

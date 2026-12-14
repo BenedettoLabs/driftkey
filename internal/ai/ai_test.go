@@ -108,6 +108,7 @@ func TestOllamaNative(t *testing.T) {
 		Model   string         `json:"model"`
 		Stream  bool           `json:"stream"`
 		Options map[string]any `json:"options"`
+		Format  string         `json:"format"`
 	}
 	reason := "stop"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -126,6 +127,12 @@ func TestOllamaNative(t *testing.T) {
 	}
 	if got.Model != "llama3.1:8b" || got.Stream || got.Options["num_ctx"] != float64(OllamaContext) || got.Options["temperature"] != float64(0) {
 		t.Errorf("request = %+v", got)
+	}
+	if got.Format != "" {
+		t.Errorf("plain request asked for format %q", got.Format)
+	}
+	if _, err := p.Complete(context.Background(), Request{User: "u", JSON: true}); err != nil || got.Format != "json" {
+		t.Errorf("JSON request: format %q, %v", got.Format, err)
 	}
 	if p.ContextLimit() != OllamaContext {
 		t.Error("no context limit")

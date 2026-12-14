@@ -21,6 +21,9 @@ type Request struct {
 	System    string
 	User      string
 	MaxTokens int
+	// JSON asks for a reply that is one JSON object. Only Ollama enforces it;
+	// a small local model can otherwise stop before the closing brace.
+	JSON bool
 }
 
 // Provider is any chat model.

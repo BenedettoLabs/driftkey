@@ -141,7 +141,7 @@ func Analyze(ctx context.Context, p ai.Provider, in Input) (*Report, error) {
 		}
 		user, nonce, fids, rids, omitted = buildPrompt(in, nf, nr)
 	}
-	text, err := p.Complete(ctx, ai.Request{System: systemPrompt(nonce), User: user, MaxTokens: 16000})
+	text, err := p.Complete(ctx, ai.Request{System: systemPrompt(nonce), User: user, MaxTokens: 16000, JSON: true})
 	if errors.Is(err, ai.ErrTruncated) {
 		return nil, fmt.Errorf("%w; try a model with a larger context window, or Claude", err)
 	}
