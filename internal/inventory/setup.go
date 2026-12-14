@@ -49,7 +49,7 @@ const setupTemplate = `#!/bin/sh
 # can use sudo without a password. Driftkey needs root to see every process,
 # socket and file, so treat that key as root access to this host.
 #
-# To undo:  rm /etc/sudoers.d/@USER@ && userdel -r @USER@
+# To undo:  rm /etc/sudoers.d/@USER@; pkill -u @USER@; userdel -r @USER@
 set -eu
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 1; }
 command -v sudo >/dev/null 2>&1 || { echo "install sudo first" >&2; exit 1; }

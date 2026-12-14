@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/BenedettoLabs/driftkey/internal/agent"
+	"github.com/BenedettoLabs/driftkey/internal/notify"
 	"io"
 	"net/http"
 	"strconv"
@@ -95,7 +97,8 @@ func (s *Server) startSchedule(ctx context.Context, sc store.Schedule) {
 	go func() {
 		defer s.sched.wg.Done()
 		sum := s.scanMany(ctx, targets, sc.Explain)
-		_ = s.opts.Store.NoteSchedule(context.WithoutCancel(ctx), sc.ID, sum.String())
+		note := sum.String() + s.alert(ctx, sum.news)
+		_ = s.opts.Store.NoteSchedule(context.WithoutCancel(ctx), sc.ID, note)
 	}()
 }
 
@@ -123,6 +126,8 @@ func (s *Server) scheduleTargets(ctx context.Context, sc store.Schedule) ([]stri
 type batchResult struct {
 	ok, failed, skipped, fresh int
 	aiFailed                   int
+	// news is what appeared, for alerts.
+	news []notify.Host
 }
 
 func (b batchResult) String() string {
@@ -165,6 +170,7 @@ func (s *Server) scanMany(ctx context.Context, targets []string, explain bool) b
 			sum.skipped += one.skipped
 			sum.fresh += one.fresh
 			sum.aiFailed += one.aiFailed
+			sum.news = append(sum.news, one.news...)
 		}()
 	}
 	wg.Wait()
@@ -199,8 +205,12 @@ func (s *Server) scanOne(ctx context.Context, target string, explain bool) batch
 	if err != nil {
 		return batchResult{failed: 1}
 	}
+	// Only what was already an alert counts as seen: something accepted before
+	// that now raises one, such as an edited file, is new.
 	for _, f := range old {
-		seen[f.CheckID+"\x00"+f.Key+"\x00"+f.Title] = true
+		if f.BaselineStatus != store.FindingBaselined {
+			seen[f.CheckID+"\x00"+f.Key+"\x00"+f.Title] = true
+		}
 	}
 
 	started := time.Now()
@@ -212,9 +222,11 @@ func (s *Server) scanOne(ctx context.Context, target string, explain bool) batch
 		return batchResult{failed: 1}
 	}
 	out := batchResult{ok: 1}
+	news := notify.Host{Name: target}
 	for _, f := range res.Findings {
 		if f.BaselineStatus != store.FindingBaselined && !seen[f.CheckID+"\x00"+f.Key+"\x00"+f.Title] {
 			out.fresh++
+			news.Findings = append(news.Findings, notify.Finding{Severity: string(f.Severity), CheckID: f.CheckID, Title: f.Title})
 		}
 	}
 	// Ask the AI only when something is new, so a standing alert is not
@@ -222,7 +234,53 @@ func (s *Server) scanOne(ctx context.Context, target string, explain bool) batch
 	if explain && out.fresh > 0 && !s.explainQueued(ctx, res.ScanID) {
 		out.aiFailed = 1
 	}
+	if out.fresh > 0 {
+		if explain && out.aiFailed == 0 {
+			news.Summary = aiSummary(ctx, st, res.ScanID)
+		}
+		out.news = []notify.Host{news}
+	}
 	return out
+}
+
+func aiSummary(ctx context.Context, st *store.Store, scanID int64) string {
+	raw, err := st.AIReport(ctx, scanID)
+	if err != nil {
+		return ""
+	}
+	var rep agent.Report
+	if json.Unmarshal(raw, &rep) != nil {
+		return ""
+	}
+	return rep.Summary
+}
+
+// alert sends what a scheduled run found and says how that went.
+func (s *Server) alert(ctx context.Context, news []notify.Host) string {
+	a := s.opts.Config.Alerts
+	if len(a.Destinations()) == 0 {
+		return ""
+	}
+	hosts := notify.Select(a, news)
+	if len(hosts) == 0 {
+		return ""
+	}
+	if err := notify.Send(ctx, a, hosts); err != nil {
+		return ", alert failed (" + strings.ReplaceAll(err.Error(), "\n", "; ") + ")"
+	}
+	return ", alert sent"
+}
+
+// handleTestAlert sends a made-up finding to every destination.
+func (s *Server) handleTestAlert(r *http.Request) (int, any) {
+	a := s.opts.Config.Alerts
+	if len(a.Destinations()) == 0 {
+		return http.StatusBadRequest, apiError("no alert destination is set up in the config file")
+	}
+	if err := notify.Send(r.Context(), a, notify.TestMessage()); err != nil {
+		return http.StatusBadGateway, apiError("could not send: " + err.Error())
+	}
+	return http.StatusOK, map[string]any{"sent": a.Destinations()}
 }
 
 // explainQueued waits for the AI to be free and explains one scan.

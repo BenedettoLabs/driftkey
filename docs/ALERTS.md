@@ -1,0 +1,78 @@
+# Alerts
+
+Driftkey can tell you when a **scheduled** scan finds something new, by email,
+Slack, Microsoft Teams or a webhook. Scans you start yourself do not send.
+
+Add an `alerts` section to `~/.config/driftkey/config.yaml`. Passwords and
+webhook addresses are secrets, so the file names the environment variable that
+holds them.
+
+```yaml
+alerts:
+  min_severity: medium          # low, medium, high or critical
+
+  email:
+    host: smtp.example.com
+    port: 587
+    username: driftkey@example.com
+    password_env: DRIFTKEY_SMTP_PASSWORD
+    from: driftkey@example.com
+    to: [you@example.com]
+    tls: starttls               # starttls, tls, or none (this computer only)
+
+  slack:
+    url_env: DRIFTKEY_SLACK_URL   # a Slack incoming webhook
+
+  teams:
+    url_env: DRIFTKEY_TEAMS_URL   # a Teams "when a webhook request is received" workflow
+
+  webhook:
+    url: https://example.com/hook # or url_env
+    secret_env: DRIFTKEY_HOOK_KEY # optional: signs each request
+```
+
+Keep only the destinations you want. Then check them:
+
+```bash
+driftkey alerts test
+```
+
+## What is sent
+
+Host name, severity, check ID, finding title, and the AI's summary if the
+schedule asks the AI. Common kinds of secrets are masked, but a title can
+contain a command line or file path from the host, so send alerts only to
+places allowed to hold that. Collected data is never sent.
+
+A webhook receives `{"subject": "...", "hosts": [{"host", "findings": [{"severity",
+"check_id", "title"}], "ai_summary"}]}`. With `secret_env` set, the header
+`X-Driftkey-Signature: sha256=<hex>` is the HMAC-SHA256 of the body.
+
+## Keep watching in the background
+
+Schedules run while `driftkey ui` or `driftkey watch` is running. `watch` has
+no web interface and suits a service. The service needs the environment
+variables above, and `SSH_AUTH_SOCK` if your key has a passphrase.
+
+Linux, `~/.config/systemd/user/driftkey.service`:
+
+```ini
+[Unit]
+Description=Driftkey scheduled scans
+
+[Service]
+ExecStart=%h/.local/bin/driftkey watch
+EnvironmentFile=%h/.config/driftkey/alerts.env
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user enable --now driftkey
+```
+
+On macOS use a LaunchAgent that runs `driftkey watch`, with the variables under
+`EnvironmentVariables`. Keep any file that holds a secret readable only by you
+(`chmod 600`).

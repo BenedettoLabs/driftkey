@@ -711,7 +711,20 @@
             if (kind === 'group') body.group_id = parseInt(arg, 10);
             if (kind === 'host') body.target = arg;
             send('POST', '/api/schedules', body);
-          } })));
+          } })),
+        alertingLine());
+    }
+
+    function alertingLine() {
+      var to = (state.info && state.info.alerting) || [];
+      if (!to.length) return el('p', { class: 'hint', text: 'To be told about new findings by email, Slack, Teams or webhook, add an alerts section to the config file (see docs/ALERTS.md).' });
+      return el('p', { class: 'hint' },
+        el('span', { text: 'Scheduled scans send new findings by ' + to.join(', ') + '. ' }),
+        el('button', { class: 'btn btn-small', type: 'button', text: 'Send a test alert', onclick: function () {
+          api('/api/alerting/test', { method: 'POST', body: {} }).then(function (d) {
+            notify('Test alert sent by ' + d.sent.join(', ') + '.');
+          }).catch(fail2);
+        } }));
     }
 
     function refresh() {

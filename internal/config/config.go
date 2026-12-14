@@ -17,6 +17,8 @@ type Config struct {
 	Scan  Scan  `yaml:"scan"`
 	Store Store `yaml:"store"`
 	AI    AI    `yaml:"ai"`
+	// Alerts sends word of new findings from scheduled scans.
+	Alerts Alerts `yaml:"alerts"`
 }
 
 // SSH controls how targets are reached.
@@ -88,6 +90,9 @@ func Load(path string) (*Config, error) {
 }
 
 func (c *Config) validate() error {
+	if err := c.Alerts.validate(); err != nil {
+		return err
+	}
 	switch c.Scan.Sudo {
 	case "auto", "always", "never":
 	default:

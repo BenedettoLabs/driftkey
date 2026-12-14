@@ -150,6 +150,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("POST /api/inventory/import", s.api(s.handleImport))
 	mux.HandleFunc("POST /api/check", s.api(s.handleCheck))
 	mux.HandleFunc("POST /api/setup", s.api(s.handleSetup))
+	mux.HandleFunc("POST /api/alerting/test", s.api(s.handleTestAlert))
 	mux.HandleFunc("GET /api/scans", s.api(s.handleListScans))
 	mux.HandleFunc("POST /api/scans", s.api(s.handleScan))
 	mux.HandleFunc("GET /api/scans/{id}", s.api(s.handleGetScan))
@@ -210,6 +211,7 @@ func (s *Server) handleInfo(*http.Request) (int, any) {
 		"version":     s.opts.Version,
 		"ssh_configs": s.sshConfigs(),
 		"ai":          info,
+		"alerting":    s.opts.Config.Alerts.Destinations(),
 	}
 }
 
