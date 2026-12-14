@@ -22,6 +22,20 @@ type harnessAI struct{}
 
 func (harnessAI) Complete(_ context.Context, r ai.Request) (string, error) {
 	time.Sleep(500 * time.Millisecond)
+	if strings.Contains(r.System, "You turn questions about a fleet") {
+		switch {
+		case strings.Contains(r.User, "4444"):
+			return `{"understood":"Hosts with a listening port 4444","query":{"kind":"listener","match":[{"field":"port","op":"equals","value":"4444"}]}}`, nil
+		case strings.Contains(r.User, "auditd"):
+			return `{"understood":"Hosts that do not run auditd","query":{"kind":"process_exe","match":[{"field":"exe","op":"suffix","value":"/auditd"}],"without":true}}`, nil
+		case strings.Contains(r.User, "cpu"):
+			return `{"understood":"Current CPU load","cannot":"Driftkey does not record CPU load."}`, nil
+		}
+		return `{"understood":"High and critical alerts","query":{"kind":"alert","min_severity":"high"}}`, nil
+	}
+	if strings.Contains(r.System, "You answer a question about a fleet") {
+		return `{"answer":"30 of 300 hosts match, every tenth web host. They all run the same unknown program /tmp/.x, so treat them as one incident."}`, nil
+	}
 	if strings.Contains(r.System, "Choose the follow-up checks") {
 		return `{"checks":[{"check":"file_info","host":"web-000","arg":"/tmp/.x","why":"Shows whether the program is still on disk, and its hash."},
 {"check":"package_owner","host":"web-000","arg":"/tmp/.x","why":"A program that no package owns was put there by hand."},

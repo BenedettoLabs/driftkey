@@ -590,3 +590,24 @@ details.fleet-hosts { display: block; }
 .inv-output, .inv-command { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto;
   background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin: 6px 0; color: var(--text); }
 .inv-analysis { padding: 10px 12px; border: 1px solid var(--info-border); background: var(--info-soft); border-radius: 8px; }
+
+/* Ask your fleet */
+.ask-card { display: flex; flex-direction: column; gap: 10px; }
+.ask-form { display: flex; gap: 8px; }
+.ask-input { flex: 1; min-width: 0; font-size: 15px; padding: 8px 10px; }
+.ask-examples { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.ask-recent { margin-top: 12px; }
+.chip-button { cursor: pointer; font: inherit; font-size: 12px; }
+.chip-button:hover { border-color: var(--accent); }
+.ask-note:empty { display: none; }
+.ask-out { margin-top: 16px; }
+.ask-answer { display: flex; flex-direction: column; gap: 10px; }
+.ask-answer h3 { margin: 6px 0 0; font-size: 14px; }
+.ask-understood { margin: 0; font-size: 13px; }
+.ask-text { margin: 0; font-size: 15px; line-height: 1.5; }
+.ask-search summary { cursor: pointer; font-size: 13px; color: var(--muted, inherit); }
+.ask-table td { overflow-wrap: anywhere; }
+.ask-table th:nth-child(1) { width: 18%; }
+.ask-table th:nth-child(3) { width: 14%; }
+.ask-table th:nth-child(4) { width: 18%; }
+.ask-status { color: var(--sev-medium); }

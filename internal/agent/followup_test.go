@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -33,5 +34,14 @@ func TestFollowUpPrompts(t *testing.T) {
 	}
 	if _, err := AnalyzeChecks(context.Background(), fakeProfiler{reply, &got}, in, nil); err == nil {
 		t.Error("no results was accepted")
+	}
+}
+
+func TestNormalizeQuery(t *testing.T) {
+	var q map[string]any
+	_ = json.Unmarshal([]byte(`{"kind":"user","status":"pending","hosts":"web","since_days":"7","without":"true","match":{"field":"uid","op":"gt","value":999}}`), &q)
+	b, _ := json.Marshal(normalizeQuery(q))
+	if string(b) != `{"hosts":["web"],"kind":"user","match":[{"field":"uid","op":"gt","value":"999"}],"since_days":7,"status":["pending"],"without":true}` {
+		t.Errorf("%s", b)
 	}
 }

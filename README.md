@@ -205,6 +205,21 @@ result revealed, so text an attacker plants cannot steer it elsewhere. Files tha
 secrets (private keys, shadow, cloud credentials) are never read, and links are not followed.
 Every command and its output is saved with the investigation.
 
+### Ask your fleet
+
+Ask about every scanned host in plain words, on the **Ask** page or with
+`driftkey ask "which hosts listen on port 4444?"`. The AI turns the question into a
+structured search of what Driftkey already recorded (ports, accounts, scheduled jobs,
+services, SSH keys, startup files, programs seen running and open alerts), Driftkey runs
+it, and the AI answers from the results. Nothing runs on a host. You see how the question
+was read and exactly what was searched, with every row found.
+
+Some questions it handles: "what accounts were added this week?", "which hosts do not run
+auditd?", "which SSH keys are waiting for review?", "show high and critical alerts",
+"jobs in /etc/cron.d". "New" means added after Driftkey's first scan of a host. Without
+AI, pass the search as JSON:
+`driftkey ask --query '{"kind":"user","since_days":7}'` (`driftkey ask --help` lists the fields).
+
 ## AI triage
 
 Driftkey can ask an AI model to explain a scan in plain English and suggest an answer for
