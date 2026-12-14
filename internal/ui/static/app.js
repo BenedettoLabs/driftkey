@@ -284,9 +284,9 @@
       if (!v) { input.focus(); return; }
       startScan(v);
     });
-    return el('section', { class: 'card' },
-      el('h2', { text: 'Scan a host' }), form,
-      el('p', { class: 'hint', text: 'Use a Host alias from your SSH config, or user@host[:port]. Driftkey only runs read-only commands.' }));
+    return el('section', { class: 'card card-compact' },
+      el('div', { class: 'scan-form-row' }, el('h2', { text: 'Scan any host' }), form),
+      el('p', { class: 'hint', text: 'A host from the list, a Host alias from your SSH config, or user@host[:port]. Driftkey only runs read-only commands.' }));
   }
 
   function lastScanText(sum) {
@@ -306,55 +306,131 @@
   function reviewPill(sum) {
     if (!sum || !sum.needs_review) return null;
     return el('a', { class: 'pill pill-review', href: triageHref(sum.target),
-      title: 'Open the triage view for this host', text: 'Needs review: ' + sum.needs_review });
+      title: 'Open the triage view for this host', text: sum.needs_review + ' to review' });
   }
 
-  function hostRow(row) {
+  var hostPrefs = { tab: 'list', q: '', group: '', status: '', sort: 'name', shown: 50 };
+  var hostGroups = null;  // groups with members, for the group filter
+
+  function hostStatus(sum) {
+    if (!sum || !sum.last_scan_id) return 'unscanned';
+    if (sum.active_findings) return 'alerts';
+    if (sum.needs_review) return 'review';
+    return 'ok';
+  }
+
+  function filteredHosts() {
+    var P = hostPrefs;
+    var members = null;
+    if (P.group && hostGroups) {
+      var g = hostGroups.filter(function (x) { return String(x.id) === P.group; })[0];
+      members = {};
+      ((g && g.members) || []).forEach(function (t) { members[t] = true; });
+    }
+    var rows = hostRows().filter(function (r) {
+      if (members && !members[r.target]) return false;
+      if (P.status && hostStatus(r.sum) !== P.status) return false;
+      return matches(P.q, [r.target, r.source, r.sum && r.sum.hostname]);
+    });
+    var sevOrder = function (r) {
+      if (!r.sum || !r.sum.active_findings) return SEVERITIES.length + 1;
+      return sevRank(r.sum.max_severity);
+    };
+    rows.sort(function (a, b) {
+      if (P.sort === 'worst') {
+        var d = sevOrder(a) - sevOrder(b);
+        if (d) return d;
+        d = ((b.sum && b.sum.active_findings) || 0) - ((a.sum && a.sum.active_findings) || 0);
+        if (d) return d;
+      } else if (P.sort === 'oldest') {
+        var ta = a.sum && a.sum.last_scan_id ? a.sum.last_scan_at : '', tb = b.sum && b.sum.last_scan_id ? b.sum.last_scan_at : '';
+        if (ta !== tb) return ta < tb ? -1 : 1;
+      }
+      return a.target < b.target ? -1 : a.target > b.target ? 1 : 0;
+    });
+    return rows;
+  }
+
+  function hostTableRow(row) {
     var busy = isRunning(row.target);
     var sum = row.sum;
-    return el('li', { class: 'host-row' },
-      el('div', { class: 'host-info' },
-        el('div', { class: 'host-alias', title: row.target, text: row.target }),
+    var line = checkLine(row.target);
+    return el('tr', null,
+      el('td', null,
+        el('a', { class: 'host-alias', href: hostHref(row.target), title: row.target, text: row.target }),
         row.source ? el('div', { class: 'host-source', title: row.source, text: row.source }) : null,
-        el('div', { class: 'host-meta' },
-          el('span', { class: sum && sum.last_scan_id ? '' : 'muted', text: lastScanText(sum) }),
-          findingsPill(sum), reviewPill(sum)),
-        checkLine(row.target)),
-      el('div', { class: 'host-actions' },
-        el('button', {
-          class: 'btn btn-small btn-primary', type: 'button', disabled: busy,
-          'aria-label': 'Scan ' + row.target, text: busy ? 'Scanning…' : 'Scan',
-          onclick: function () { startScan(row.target); }
-        }),
-        el('button', {
-          class: 'btn btn-small', type: 'button', 'aria-label': 'Open ' + row.target, text: 'Open',
-          onclick: function () { go(hostHref(row.target)); }
-        }),
-        el('button', {
-          class: 'btn btn-small', type: 'button', 'aria-label': 'Test the connection to ' + row.target, text: 'Test',
-          disabled: !!(state.checks[row.target] && state.checks[row.target].busy),
-          onclick: function () { checkHost(row.target); }
-        }),
-        row.added ? el('button', {
-          class: 'btn btn-small', type: 'button', 'aria-label': 'Edit ' + row.target, text: 'Edit',
-          onclick: function () { editHost(row.added); }
-        }) : null,
-        row.added ? el('button', {
-          class: 'btn btn-small btn-bad', type: 'button', 'aria-label': 'Remove ' + row.target,
-          text: state.removing === row.target ? 'Confirm remove' : 'Remove',
-          onclick: function () { removeHost(row.target); }
-        }) : null));
+        line),
+      el('td', { class: sum && sum.last_scan_id ? '' : 'muted', title: sum && sum.last_scan_id ? fmtTime(sum.last_scan_at) : null,
+        text: sum && sum.last_scan_id ? relTime(sum.last_scan_at) : 'Never' }),
+      el('td', null, findingsPill(sum) || el('span', { class: 'muted', text: '—' })),
+      el('td', null, reviewPill(sum) || el('span', { class: 'muted', text: '—' })),
+      el('td', { class: 'col-actions' },
+        el('div', { class: 'row-actions' },
+          el('button', {
+            class: 'btn btn-small btn-primary', type: 'button', disabled: busy,
+            'aria-label': 'Scan ' + row.target, text: busy ? 'Scanning…' : 'Scan',
+            onclick: function () { startScan(row.target); }
+          }),
+          el('button', {
+            class: 'btn btn-small', type: 'button', 'aria-label': 'Test the connection to ' + row.target, text: 'Test',
+            disabled: !!(state.checks[row.target] && state.checks[row.target].busy),
+            onclick: function () { checkHost(row.target); }
+          }),
+          row.added ? el('button', {
+            class: 'btn btn-small', type: 'button', 'aria-label': 'Edit ' + row.target, text: 'Edit',
+            onclick: function () { editHost(row.added); }
+          }) : null,
+          row.added ? el('button', {
+            class: 'btn btn-small btn-bad', type: 'button', 'aria-label': 'Remove ' + row.target,
+            text: state.removing === row.target ? 'Confirm' : 'Remove',
+            onclick: function () { removeHost(row.target); }
+          }) : null)));
   }
 
   function renderHostList(box) {
     clear(box);
-    var rows = hostRows();
-    if (!rows.length) {
-      box.appendChild(el('p', { class: 'empty-note',
-        text: 'No hosts yet. Add or import them below, or type user@host above to scan a machine directly.' }));
+    var P = hostPrefs;
+    var all = hostRows();
+    if (!all.length) {
+      box.appendChild(el('div', { class: 'empty-card' },
+        el('h2', { text: 'No hosts yet' }),
+        el('p', { text: 'Add or import your hosts, or type user@host above to scan a machine directly.' }),
+        el('button', { class: 'btn btn-primary', type: 'button', text: 'Add hosts', onclick: function () { P.tab = 'add'; redrawHosts(); } })));
       return;
     }
-    box.appendChild(el('ul', { class: 'host-list' }, rows.map(hostRow)));
+    var groupOpts = [['', 'All groups']].concat((hostGroups || []).map(function (g) { return [String(g.id), g.name + ' (' + (g.members || []).length + ')']; }));
+    if (!groupOpts.some(function (o) { return o[0] === P.group; })) P.group = '';
+    var listBox = el('div');
+    var toolbar = el('div', { class: 'toolbar' },
+      searchBox('Search hosts', P.q, function (v) { P.q = v; P.shown = PAGE_SIZE; drawList(); }),
+      picker('Group', P.group, groupOpts, function (v) { P.group = v; P.shown = PAGE_SIZE; drawList(); }),
+      picker('Status', P.status, [['', 'Any'], ['alerts', 'Has alerts'], ['review', 'Needs review'], ['ok', 'All clear'], ['unscanned', 'Not scanned']],
+        function (v) { P.status = v; P.shown = PAGE_SIZE; drawList(); }),
+      picker('Sort', P.sort, [['name', 'Name'], ['worst', 'Worst first'], ['oldest', 'Oldest scan first']],
+        function (v) { P.sort = v; drawList(); }));
+    box.appendChild(toolbar);
+    box.appendChild(listBox);
+    function drawList() {
+      clear(listBox);
+      var rows = filteredHosts();
+      var page = rows.slice(0, P.shown);
+      if (!rows.length) {
+        listBox.appendChild(el('p', { class: 'empty-note', text: 'No host matches these filters.' }));
+        return;
+      }
+      listBox.appendChild(el('div', { class: 'list-head' },
+        el('span', { class: 'muted small', text: rows.length === all.length ? plural(all.length, 'host') : rows.length + ' of ' + plural(all.length, 'host') }),
+        el('button', { class: 'btn btn-small', type: 'button', text: 'Test ' + (page.length === 1 ? 'this connection' : 'these ' + page.length + ' connections'),
+          onclick: function () { checkAll(page.map(function (r) { return r.target; })); } })));
+      listBox.appendChild(el('div', { class: 'table-wrap' }, el('table', { class: 'data-table host-table' },
+        el('colgroup', null, el('col'), el('col', { class: 'c-when' }), el('col', { class: 'c-pill' }), el('col', { class: 'c-pill' }), el('col', { class: 'c-actions' })),
+        el('thead', null, el('tr', null, el('th', { text: 'Host' }), el('th', { text: 'Last scan' }), el('th', { text: 'Findings' }),
+          el('th', { text: 'Review' }), el('th', { class: 'col-actions', text: '' }))),
+        el('tbody', null, page.map(hostTableRow)))));
+      var more = moreBar(page.length, rows.length, function () { P.shown += PAGE_SIZE; drawList(); });
+      if (more) listBox.appendChild(more);
+    }
+    drawList();
   }
 
   // ---------- adding and checking hosts ----------
@@ -553,6 +629,7 @@
     state.hostForm = { editing: h.name, name: h.name, address: h.address, user: h.user, port: String(h.port),
       identity_file: h.identity_file, jump: h.jump, groups: '' };
     state.openSections.add = true;
+    hostPrefs.tab = 'add';
     redrawHosts();
   }
 
@@ -577,6 +654,7 @@
   function renderManage(box, cur) {
     var data = { groups: [], schedules: [] };
     var openGroups = {};
+    var groupFilter = {};
     var confirmDelete = 0;
     var errText = '';
     var form = { scope: 'all', every: 1440, explain: false, name: '' };
@@ -623,10 +701,17 @@
     function groupItem(g) {
       var targets = hostRows().map(function (r) { return r.target; });
       g.members.forEach(function (t) { if (targets.indexOf(t) < 0) targets.push(t); });
-      var det = el('details', { class: 'details', open: !!openGroups[g.id] },
-        el('summary', { text: g.name + ' · ' + plural(g.members.length, 'host') }),
-        el('ul', { class: 'member-list' }, targets.map(function (t) {
-          return el('li', null, el('label', { class: 'group-host-pick' },
+      var isMember = {};
+      g.members.forEach(function (t) { isMember[t] = true; });
+      // Members first, so a big fleet does not bury them.
+      targets.sort(function (a, b) { return (isMember[a] ? 0 : 1) - (isMember[b] ? 0 : 1) || (a < b ? -1 : a > b ? 1 : 0); });
+      var list = el('ul', { class: 'member-list member-scroll' });
+      function drawMembers() {
+        clear(list);
+        var q = groupFilter[g.id] || '';
+        var hits = targets.filter(function (t) { return matches(q, [t]); });
+        hits.slice(0, 200).forEach(function (t) {
+          list.appendChild(el('li', null, el('label', { class: 'group-host-pick' },
             el('input', { type: 'checkbox', checked: g.members.indexOf(t) >= 0, onchange: function (e) {
               var next = g.members.filter(function (x) { return x !== t; });
               if (e.target.checked) next.push(t);
@@ -634,8 +719,16 @@
               send('PUT', '/api/groups/' + g.id + '/members', { members: next });
             } }),
             el('span', { class: 'mono', text: t }),
-            state.known[t] && state.known[t].last_scan_id ? null : el('span', { class: 'muted small', text: 'not scanned yet' })));
-        })),
+            state.known[t] && state.known[t].last_scan_id ? null : el('span', { class: 'muted small', text: 'not scanned yet' }))));
+        });
+        if (hits.length > 200) list.appendChild(el('li', { class: 'muted small', text: (hits.length - 200) + ' more: search to narrow the list.' }));
+        if (!hits.length) list.appendChild(el('li', { class: 'muted small', text: 'No host matches.' }));
+      }
+      drawMembers();
+      var det = el('details', { class: 'details', open: !!openGroups[g.id] },
+        el('summary', { text: g.name + ' · ' + plural(g.members.length, 'host') }),
+        targets.length > 12 ? searchBox('Find a host to add or remove', groupFilter[g.id] || '', function (v) { groupFilter[g.id] = v; drawMembers(); }) : null,
+        list,
         el('div', { class: 'item-actions' },
           el('button', { class: 'btn btn-small', type: 'button', disabled: !g.members.length, text: 'Scan this group',
             onclick: function () {
@@ -739,7 +832,19 @@
     setTimeout(refresh, 15000);
   }
 
+  function hostStats() {
+    var rows = hostRows(), n = { all: rows.length, alerts: 0, review: 0, unscanned: 0 };
+    rows.forEach(function (r) {
+      var st = hostStatus(r.sum);
+      if (st === 'unscanned') n.unscanned++;
+      if (r.sum && r.sum.active_findings) n.alerts++;
+      if (r.sum && r.sum.needs_review) n.review++;
+    });
+    return n;
+  }
+
   function pageHosts(m, cur) {
+    var P = hostPrefs;
     m.appendChild(el('h1', { class: 'page-title', text: 'Hosts' }));
     if (state.scanError) {
       m.appendChild(renderError({ target: state.scanError.target, error: state.scanError.error }));
@@ -747,29 +852,57 @@
     if (!state.hostForm) state.hostForm = blankHost();
     var trust = trustCard();
     if (trust) m.appendChild(trust);
+
+    var tiles = el('div', { class: 'tiles host-tiles' });
+    m.appendChild(tiles);
+    function drawTiles() {
+      clear(tiles);
+      var n = hostStats();
+      [[n.all, 'Hosts', '', ''], [n.alerts, 'With alerts', 'alerts', n.alerts ? 'tile-bad' : ''], [n.review, 'Need review', 'review', n.review ? 'tile-warn' : ''],
+        [n.unscanned, 'Not scanned yet', 'unscanned', '']].forEach(function (t) {
+        tiles.appendChild(el('button', { class: 'tile tile-tab ' + t[3] + (P.tab === 'list' && P.status === t[2] ? ' active' : ''), type: 'button',
+          'aria-label': 'Show ' + t[1].toLowerCase() + ': ' + t[0],
+          onclick: function () { P.tab = 'list'; P.status = t[2]; P.shown = PAGE_SIZE; redrawHosts(); } },
+          el('div', { class: 'tile-value', text: String(t[0]) }), el('div', { class: 'tile-label', text: t[1] })));
+      });
+    }
+
+    var tabs = el('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Hosts sections' },
+      [['list', 'All hosts'], ['add', 'Add hosts'], ['manage', 'Groups and schedules']].map(function (t) {
+        return el('button', { class: 'tab' + (P.tab === t[0] ? ' tab-active' : ''), type: 'button', role: 'tab',
+          'aria-selected': String(P.tab === t[0]), text: t[1], onclick: function () { P.tab = t[0]; redrawHosts(); } });
+      }));
+    m.appendChild(tabs);
+
+    if (P.tab === 'add') {
+      m.appendChild(addHostsCard());
+      drawTiles();
+      loadHosts().then(function () { if (cur()) drawTiles(); }).catch(fail);
+      return;
+    }
+    if (P.tab === 'manage') {
+      var manageBox = el('div', { class: 'manage-cards' });
+      m.appendChild(manageBox);
+      drawTiles();
+      renderManage(manageBox, cur);
+      loadHosts().then(function () { if (cur()) drawTiles(); }).catch(fail);
+      return;
+    }
+
     m.appendChild(scanForm());
     var box = el('div');
-    var card = el('section', { class: 'card' }, el('h2', { text: 'Your hosts' }), box);
+    var card = el('section', { class: 'card card-flush' }, box);
     m.appendChild(card);
-    var names = hostRows().map(function (r) { return r.target; });
-    if (names.length > 1) {
-      card.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: 'Test all connections',
-        onclick: function () { checkAll(names); } }));
-    }
-    var addBox = el('div', { class: 'manage-cards' }, addHostsCard());
-    m.appendChild(addBox);
-    if (state.loaded) renderHostList(box);
+    if (state.loaded) { drawTiles(); renderHostList(box); }
     else box.appendChild(el('p', { class: 'empty-note', text: 'Loading hosts…' }));
     var files = (state.info && state.info.ssh_configs) || [];
     if (files.length) {
-      card.appendChild(el('details', { class: 'details' },
+      m.appendChild(el('details', { class: 'details' },
         el('summary', { text: 'SSH config files searched' }),
         el('ul', null, files.map(function (f) { return el('li', null, el('code', { text: f })); }))));
     }
-    loadHosts().then(function () { if (cur()) renderHostList(box); }).catch(fail);
-    var manageBox = el('div', { class: 'manage-cards' });
-    m.appendChild(manageBox);
-    renderManage(manageBox, cur);
+    Promise.all([loadHosts(), api('/api/groups').then(function (d) { hostGroups = (d && d.groups) || []; }, function () { hostGroups = []; })])
+      .then(function () { if (cur()) { drawTiles(); renderHostList(box); } }).catch(fail);
   }
 
   // ---------- alerts page ----------
@@ -1251,6 +1384,8 @@
 
   // ---------- scan results page ----------
 
+  var scanPrefs = { q: '', failed: false };
+
   function pageScans(m, id, cur) {
     m.appendChild(el('h1', { class: 'page-title', text: 'Scan results' }));
     var listBox = el('div');
@@ -1266,7 +1401,23 @@
       var scans = (d && d.scans) || [];
       var want = id !== null ? id : (scans.length ? scans[0].id : null);
       clear(listBox);
-      listBox.appendChild(scans.length ? historyList(scans, want) : el('p', { class: 'empty-note', text: 'No scans yet. Scan a host and it will show up here.' }));
+      if (!scans.length) listBox.appendChild(el('p', { class: 'empty-note', text: 'No scans yet. Scan a host and it will show up here.' }));
+      else {
+        var shown = el('div');
+        var drawScans = function () {
+          clear(shown);
+          var list = scans.filter(function (x) {
+            return (!scanPrefs.failed || x.status !== 'ok') && matches(scanPrefs.q, [x.target, x.hostname]);
+          });
+          shown.appendChild(list.length ? historyList(list, want) : el('p', { class: 'empty-note', text: 'No scan matches.' }));
+        };
+        listBox.appendChild(el('div', { class: 'scan-filter' },
+          searchBox('Filter by host', scanPrefs.q, function (v) { scanPrefs.q = v; drawScans(); }),
+          el('label', { class: 'check small' }, el('input', { type: 'checkbox', checked: scanPrefs.failed,
+            onchange: function (e) { scanPrefs.failed = e.target.checked; drawScans(); } }), 'Failed only')));
+        listBox.appendChild(shown);
+        drawScans();
+      }
       clear(detail);
       if (want === null) { detail.appendChild(renderWelcome()); return; }
       return api('/api/scans/' + encodeURIComponent(want)).then(function (scan) {
@@ -1532,35 +1683,236 @@
     load();
   }
 
+  var PAGE_SIZE = 50;
+
+  // A search box, as the toolbars on the list pages use it.
+  function searchBox(label, value, oninput) {
+    return el('input', { class: 'input input-search', type: 'search', placeholder: label, 'aria-label': label,
+      value: value, spellcheck: 'false', autocomplete: 'off', oninput: function (e) { oninput(e.target.value); } });
+  }
+
+  function picker(label, value, options, onchange) {
+    return el('label', { class: 'filter' }, el('span', { class: 'filter-label', text: label }),
+      el('select', { class: 'input input-small', 'aria-label': label, onchange: function (e) { onchange(e.target.value); } },
+        options.map(function (o) { return el('option', { value: String(o[0]), text: o[1], selected: String(o[0]) === String(value) }); })));
+  }
+
+  // "Showing 50 of 300" and a button for the next page.
+  function moreBar(shown, total, onmore) {
+    if (total <= shown) return total > PAGE_SIZE ? el('p', { class: 'list-foot muted small', text: 'Showing all ' + total + '.' }) : null;
+    return el('div', { class: 'list-foot' },
+      el('span', { class: 'muted small', text: 'Showing ' + shown + ' of ' + total + '.' }),
+      el('button', { class: 'btn btn-small', type: 'button', text: 'Show ' + Math.min(PAGE_SIZE, total - shown) + ' more', onclick: onmore }));
+  }
+
+  function matches(q, parts) {
+    if (!q) return true;
+    q = q.toLowerCase();
+    return parts.some(function (p) { return p && String(p).toLowerCase().indexOf(q) >= 0; });
+  }
+
+  var triagePrefs = { view: 'items', q: '', kind: '', shown: PAGE_SIZE, hostQ: '', hostShown: PAGE_SIZE };
+
+  // The triage home: every item waiting for review across the fleet, with
+  // items that are the same on several hosts decided once.
   function pageTriageChooser(m, cur) {
     m.appendChild(el('h1', { class: 'page-title', text: 'Triage' }));
-    m.appendChild(el('p', { class: 'muted', text: 'Tell Driftkey which things on a host are normal. Future scans then only flag changes.' }));
+    m.appendChild(el('p', { class: 'muted', text: 'Tell Driftkey which things on your hosts are normal. Future scans then only flag changes. ' +
+      'Items that are exactly the same on several hosts are shown once, so one decision covers them all.' }));
+    var P = triagePrefs;
+    var F = { groups: null, total: 0, items: 0, hosts: 0, error: '', confirm: null, busy: false };
+    var head = el('div');
     var box = el('div');
-    m.appendChild(el('section', { class: 'card' }, el('h2', { text: 'Hosts' }), box));
+    m.appendChild(head);
+    m.appendChild(box);
+
+    function load() {
+      return api('/api/review').then(function (d) {
+        if (!cur()) return;
+        F.groups = (d.groups || []).map(function (g) {
+          return { id: String(g.id), kind: String(g.kind), label: String(g.label || ''), question: String(g.question || g.label || ''),
+            data: g.data && typeof g.data === 'object' ? g.data : {}, held: g.held === true,
+            targets: Array.isArray(g.targets) ? g.targets.map(String) : [] };
+        });
+        F.total = d.total_groups || 0; F.items = d.items || 0; F.hosts = d.hosts || 0;
+        draw();
+      }, function (err) {
+        if (!cur()) return;
+        if (err.status === 401) { showAuthScreen(); return; }
+        if (err.status === 503) { clear(box); box.appendChild(errorCard('Triage is not available', 'The local database is turned off, so there is no baseline to review.')); return; }
+        F.error = err.message; draw();
+      });
+    }
+
+    function decide(g, status) {
+      F.busy = true; F.confirm = null; F.error = '';
+      draw();
+      api('/api/review/decisions', { method: 'POST', body: { group: g.id, status: status, targets: g.targets } }).then(function (d) {
+        if (!cur()) return;
+        var n = (d.updated || []).length, skipped = (d.skipped || []).length;
+        notify((status === 'accepted' ? 'Marked normal' : 'Marked suspicious') + ' on ' + plural(n, 'host') + '.' +
+          (skipped ? ' ' + plural(skipped, 'host') + ' no longer had it waiting.' : ''));
+        F.busy = false;
+        return Promise.all([load(), loadHosts()]);
+      }, function (err) {
+        if (!cur()) return;
+        if (err.status === 401) { showAuthScreen(); return; }
+        F.busy = false; F.error = 'Could not save: ' + err.message; draw();
+      });
+    }
+
+    function hostsLine(g) {
+      var n = g.targets.length;
+      if (n === 1) {
+        return el('div', { class: 'fleet-hosts' },
+          el('span', { class: 'muted', text: 'On ' }), el('a', { href: triageHref(g.targets[0]), text: g.targets[0] }),
+          F.hosts > 2 ? el('span', { class: 'pill pill-warn', title: 'Only one host has this exactly. On a fleet of similar machines, the odd one out is worth a closer look.', text: 'Only on 1 host' }) : null);
+      }
+      var shown = g.targets.slice(0, 12);
+      return el('details', { class: 'fleet-hosts' },
+        el('summary', null, el('strong', { text: 'On ' + n + ' hosts' }), el('span', { class: 'muted', text: ': ' + shown.slice(0, 4).join(', ') + (n > 4 ? ', …' : '') })),
+        el('ul', { class: 'chip-list' }, g.targets.map(function (t) {
+          return el('li', null, el('a', { class: 'chip', href: triageHref(t), text: t }));
+        })));
+    }
+
+    function groupCard(g) {
+      var it = { kind: g.kind, data: g.data, status: g.held ? 'suspicious' : 'pending' };
+      var severe = isSevere(it);
+      var careful = severe || g.held;
+      var keys = Object.keys(g.data).filter(function (k) { return String(g.data[k]) !== ''; }).sort().slice(0, 12);
+      var n = g.targets.length;
+      var where = n === 1 ? '' : ' on all ' + n + ' hosts';
+      var confirming = F.confirm === g.id;
+      return el('article', { class: 'triage-item' + (severe ? ' item-severe' : '') + (g.held ? ' item-flagged' : '') },
+        el('div', { class: 'item-head' },
+          el('span', { class: 'pill', text: KIND_SINGULAR[g.kind] || g.kind }),
+          severe ? sevBadge(g.data.severity) : null,
+          g.held ? el('span', { class: 'pill pill-bad', text: 'Flagged as suspicious by a scan' }) : null),
+        el('p', { class: 'item-question', text: g.question }),
+        el('div', { class: 'item-label mono', title: g.label, text: g.label }),
+        keys.length ? el('dl', { class: 'evidence' }, keys.map(function (k) {
+          var v = String(g.data[k]);
+          return [el('dt', { text: k }), el('dd', { class: 'mono', title: v.length > 200 ? v : null, text: v.length > 200 ? v.slice(0, 200) + '…' : v })];
+        })) : null,
+        hostsLine(g),
+        confirming ? el('div', { class: 'confirm-panel', role: 'alertdialog', 'aria-label': 'Confirm' },
+          el('p', null, el('strong', { text: 'Mark this as normal' + where + '? ' }),
+            severe ? 'This is a high-risk detection. Only do this if you know why it is there.' : 'A scan held this as suspicious. Only do this if you know why it is there.'),
+          el('div', { class: 'item-actions' },
+            el('button', { class: 'btn btn-primary', type: 'button', text: 'Yes, it is normal', onclick: function () { decide(g, 'accepted'); } }),
+            el('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: function () { F.confirm = null; draw(); } }))) :
+        el('div', { class: 'item-actions' },
+          el('button', { class: 'btn btn-small btn-ok', type: 'button', disabled: F.busy, text: 'Normal' + where,
+            'aria-label': 'Normal' + where + ': ' + g.label,
+            onclick: function () { if (careful) { F.confirm = g.id; draw(); } else decide(g, 'accepted'); } }),
+          el('button', { class: 'btn btn-small btn-bad', type: 'button', disabled: F.busy, text: 'Suspicious',
+            'aria-label': 'Suspicious' + where + ': ' + g.label, onclick: function () { decide(g, 'suspicious'); } })));
+    }
+
+    function itemsView() {
+      var kinds = {};
+      F.groups.forEach(function (g) { kinds[g.kind] = (kinds[g.kind] || 0) + 1; });
+      var opts = [['', 'All kinds']].concat(KIND_ORDER.concat(Object.keys(kinds).filter(function (k) { return KIND_ORDER.indexOf(k) < 0; }))
+        .filter(function (k) { return kinds[k]; }).map(function (k) { return [k, (KIND_LABELS[k] || k) + ' (' + kinds[k] + ')']; }));
+      if (!kinds[P.kind]) P.kind = '';
+      var list = F.groups.filter(function (g) {
+        return (!P.kind || g.kind === P.kind) && matches(P.q, [g.label, g.question].concat(g.targets).concat(Object.keys(g.data).map(function (k) { return g.data[k]; })));
+      });
+      var wrap = el('div');
+      wrap.appendChild(el('div', { class: 'toolbar' },
+        searchBox('Search items or hosts', P.q, function (v) { P.q = v; P.shown = PAGE_SIZE; redrawList(); }),
+        picker('Kind', P.kind, opts, function (v) { P.kind = v; P.shown = PAGE_SIZE; draw(); })));
+      var listBox = el('div');
+      wrap.appendChild(listBox);
+      function redrawList() {
+        clear(listBox);
+        list = F.groups.filter(function (g) {
+          return (!P.kind || g.kind === P.kind) && matches(P.q, [g.label, g.question].concat(g.targets).concat(Object.keys(g.data).map(function (k) { return g.data[k]; })));
+        });
+        if (!list.length) { listBox.appendChild(el('p', { class: 'empty-note', text: 'Nothing matches.' })); return; }
+        list.slice(0, P.shown).forEach(function (g) { listBox.appendChild(groupCard(g)); });
+        var more = moreBar(Math.min(P.shown, list.length), list.length, function () { P.shown += PAGE_SIZE; redrawList(); });
+        if (more) listBox.appendChild(more);
+        if (F.total > F.groups.length) listBox.appendChild(el('p', { class: 'muted small', text: (F.total - F.groups.length) + ' more distinct items will show once these are decided.' }));
+      }
+      redrawList();
+      return wrap;
+    }
+
+    function hostsView() {
+      var all = Object.keys(state.known).sort().map(function (t) { return state.known[t]; })
+        .sort(function (a, b) { return (b.needs_review || 0) - (a.needs_review || 0) || (a.target < b.target ? -1 : 1); });
+      var wrap = el('div');
+      if (!all.length) {
+        wrap.appendChild(el('p', { class: 'empty-note', text: 'No scanned hosts yet.' }));
+        return wrap;
+      }
+      wrap.appendChild(el('div', { class: 'toolbar' },
+        searchBox('Search hosts', P.hostQ, function (v) { P.hostQ = v; P.hostShown = PAGE_SIZE; redrawList(); })));
+      var listBox = el('div');
+      wrap.appendChild(listBox);
+      function redrawList() {
+        clear(listBox);
+        var list = all.filter(function (h) { return matches(P.hostQ, [h.target, h.hostname]); });
+        if (!list.length) { listBox.appendChild(el('p', { class: 'empty-note', text: 'No host matches.' })); return; }
+        listBox.appendChild(el('table', { class: 'data-table' },
+          el('thead', null, el('tr', null, el('th', { text: 'Host' }), el('th', { text: 'Last scan' }), el('th', { text: 'Waiting' }), el('th', { class: 'col-actions', text: '' }))),
+          el('tbody', null, list.slice(0, P.hostShown).map(function (h) {
+            return el('tr', null,
+              el('td', null, el('a', { class: 'host-alias', href: triageHref(h.target), text: h.target })),
+              el('td', { class: 'muted', text: lastScanText(h) }),
+              el('td', null, h.needs_review ? el('span', { class: 'pill pill-review', text: String(h.needs_review) }) : el('span', { class: 'muted', text: '0' })),
+              el('td', { class: 'col-actions' }, el('button', { class: 'btn btn-small' + (h.needs_review ? ' btn-primary' : ''), type: 'button', text: 'Review',
+                'aria-label': 'Review ' + h.target, onclick: function () { go(triageHref(h.target)); } })));
+          }))));
+        var more = moreBar(Math.min(P.hostShown, list.length), list.length, function () { P.hostShown += PAGE_SIZE; redrawList(); });
+        if (more) listBox.appendChild(more);
+      }
+      redrawList();
+      return wrap;
+    }
+
     function draw() {
+      if (!cur()) return;
+      clear(head);
       clear(box);
-      var list = Object.keys(state.known).sort().map(function (t) { return state.known[t]; });
-      if (!list.length) {
-        box.appendChild(el('p', { class: 'empty-note', text: 'No scanned hosts yet. Scan a host first, then come back here to review what Driftkey found.' }));
-        box.appendChild(el('button', { class: 'btn btn-primary', type: 'button', text: 'Go to Hosts', onclick: function () { go('#/hosts'); } }));
+      if (F.error) head.appendChild(el('div', { class: 'warn-banner', role: 'alert' }, el('div', { class: 'warn-body', text: F.error })));
+      if (!F.groups) { box.appendChild(renderBusy('Loading items to review…')); return; }
+      if (!Object.keys(state.known).length) {
+        box.appendChild(el('div', { class: 'card empty-card' },
+          el('h2', { text: 'No scanned hosts yet' }),
+          el('p', { text: 'Scan a host first, then come back here to review what Driftkey found.' }),
+          el('button', { class: 'btn btn-primary', type: 'button', text: 'Go to Hosts', onclick: function () { go('#/hosts'); } })));
         return;
       }
-      box.appendChild(el('ul', { class: 'host-list' }, list.map(function (h) {
-        return el('li', { class: 'host-row' },
-          el('div', { class: 'host-info' },
-            el('div', { class: 'host-alias', title: h.target, text: h.target }),
-            el('div', { class: 'host-meta' }, el('span', { class: 'muted', text: lastScanText(h) }),
-              h.needs_review ? el('span', { class: 'pill pill-review', text: 'Needs review: ' + h.needs_review }) : el('span', { class: 'pill pill-ok', text: 'Nothing to review' }))),
-          el('button', { class: 'btn btn-small' + (h.needs_review ? ' btn-primary' : ''), type: 'button', text: 'Review',
-            'aria-label': 'Review ' + h.target, onclick: function () { go(triageHref(h.target)); } }));
-      })));
+        head.appendChild(el('div', { class: 'tiles', role: 'status' },
+        stat(F.items, F.items === 1 ? 'item waiting' : 'items waiting'),
+        stat(F.total, F.total === 1 ? 'distinct item to decide' : 'distinct items to decide'),
+        stat(F.hosts, F.hosts === 1 ? 'host to review' : 'hosts to review')));
+      var tabs = el('div', { class: 'tabs', role: 'tablist' },
+        [['items', 'By item, across hosts'], ['hosts', 'By host']].map(function (t) {
+          return el('button', { class: 'tab' + (P.view === t[0] ? ' tab-active' : ''), type: 'button', role: 'tab', 'aria-selected': String(P.view === t[0]),
+            text: t[1], onclick: function () { P.view = t[0]; draw(); } });
+        }));
+      box.appendChild(tabs);
+      var card = el('section', { class: 'card' });
+      box.appendChild(card);
+      if (P.view === 'hosts') card.appendChild(hostsView());
+      else if (!F.groups.length) {
+        card.appendChild(el('div', { class: 'empty-card' }, el('h2', { text: 'All caught up' }),
+          el('p', { text: 'Nothing is waiting for review on any host. Future scans will only flag what changes.' })));
+      } else card.appendChild(itemsView());
     }
-    if (state.loaded) draw(); else box.appendChild(el('p', { class: 'empty-note', text: 'Loading…' }));
+
+    draw();
+    load();
     loadHosts().then(function () { if (cur()) draw(); }).catch(fail);
   }
 
-
-  // ---------- scan result view ----------
+  function stat(n, label) {
+    return el('div', { class: 'tile' }, el('div', { class: 'tile-value', text: String(n) }), el('div', { class: 'tile-label', text: label }));
+  }
 
   // ---------- scan result view ----------
 

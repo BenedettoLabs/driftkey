@@ -2,8 +2,10 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -53,6 +55,10 @@ func TestHarness(t *testing.T) {
 		Modules:   []collect.Module{{Name: "virtio_net"}, {Name: "vboxguest", Taint: "OE"}},
 		Processes: []collect.Process{{PID: 1, Exe: "/usr/sbin/sshd", Comm: "sshd", User: "root"}, {PID: 9, Exe: "/tmp/.x", Comm: ".x", User: "nobody", Cmdline: "/tmp/.x -l 4444"}},
 	}
+	// DK_UI_HARNESS_HOSTS=300 fills the fleet, to see the pages at scale.
+	if n, _ := strconv.Atoi(os.Getenv("DK_UI_HARNESS_HOSTS")); n > 0 {
+		seedFleet(t, st, facts, n)
+	}
 	s, err := New(Options{Config: cfg, Store: st, Version: "harness",
 		Scan: func(ctx context.Context, _ *config.Config, dest string, o scan.Options) (*scan.Result, error) {
 			return scan.Process(ctx, o.Store, scan.Meta{Target: dest, StartedAt: time.Now()}, facts, nil)
@@ -64,4 +70,35 @@ func TestHarness(t *testing.T) {
 	}
 	os.WriteFile(os.Getenv("DK_UI_TOKEN_FILE"), []byte(s.Token()), 0o600)
 	t.Log(http.ListenAndServe(addr, s.Handler(addr)))
+}
+
+// seedFleet adds n hosts in a few groups and scans each once. Every tenth
+// host runs the planted program, so the alerts repeat across hosts.
+func seedFleet(t *testing.T, st *store.Store, bad collect.Facts, n int) {
+	ctx := context.Background()
+	clean := bad
+	clean.Processes = bad.Processes[:1]
+	clean.Sockets = []collect.Socket{bad.Sockets[0], bad.Sockets[2], bad.Sockets[4]}
+	roles := []string{"web", "db", "cache", "worker", "edge"}
+	var hosts []store.InventoryHost
+	groups := map[string][]string{}
+	for i := 0; i < n; i++ {
+		role := roles[i%len(roles)]
+		name := fmt.Sprintf("%s-%03d", role, i)
+		hosts = append(hosts, store.InventoryHost{Name: name, Address: fmt.Sprintf("10.%d.%d.%d", i/65536, i/256%256, i%256), User: "driftkey", Port: 22})
+		groups[name] = []string{role, []string{"production", "staging"}[i%2]}
+	}
+	if err := st.SaveInventory(ctx, hosts, groups); err != nil {
+		t.Fatal(err)
+	}
+	for i, h := range hosts {
+		f := clean
+		if i%10 == 0 {
+			f = bad
+		}
+		f.Host.Hostname = h.Name
+		if _, err := scan.Process(ctx, st, scan.Meta{Target: h.Name, StartedAt: time.Now()}, f, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
