@@ -1217,6 +1217,9 @@
       var scans = (sc && sc.scans) || [];
       var sum = state.known[target];
       if (sum) renderProfile(about, target, cur);
+      if (sum && sum.last_scan_id && ((sum.active_findings || 0) > 0 || (sum.needs_review || 0) > 0)) {
+        top.appendChild(el('section', { class: 'card' }, investigationBox('host:' + target, { host: target })));
+      }
       if (sum) {
         var latestOk = scans.filter(function (s) { return s.status === 'ok'; })[0];
         top.appendChild(el('div', { class: 'card host-summary' },
@@ -1916,6 +1919,156 @@
     return el('div', { class: 'tile' }, el('div', { class: 'tile-value', text: String(n) }), el('div', { class: 'tile-label', text: label }));
   }
 
+  // ---------- follow-up investigations ----------
+
+  // investigation state per scope ("incident:<id>" or "host:<target>"),
+  // shared by every box showing that scope.
+  var invState = {};
+  var INV_BUSY = { proposing: 'Choosing follow-up checks', running: 'Running the approved checks on the hosts', analyzing: 'Reading the results' };
+
+  // investigationBox lets a person look closer at a case: checks are
+  // proposed, the person approves them, Driftkey runs them read-only and
+  // the AI reads the results.
+  function investigationBox(scope, start) {
+    var box = el('div', { class: 'investigation' });
+    box._scope = scope;
+    box._start = start;
+    renderInv(box);
+    loadInv(scope);
+    return box;
+  }
+
+  function invOf(scope) { return invState[scope] || (invState[scope] = { d: null, picks: {}, err: '' }); }
+
+  function loadInv(scope) {
+    var st = invOf(scope);
+    if (st.timer) return;
+    api('/api/investigations?scope=' + encodeURIComponent(scope)).then(function (d) {
+      st.d = d; st.err = '';
+      refreshInv(scope);
+      var inv = d && d.investigation;
+      if (d && (d.working || (inv && INV_BUSY[inv.status]))) st.timer = setTimeout(function () { st.timer = null; loadInv(scope); }, 3000);
+    }, function (err) {
+      if (err.status === 401) { showAuthScreen(); return; }
+      st.err = err.message; refreshInv(scope);
+    });
+  }
+
+  function refreshInv(scope) {
+    document.querySelectorAll('.investigation').forEach(function (b) { if (b._scope === scope) renderInv(b); });
+  }
+
+  function invPost(scope, path, body) {
+    var st = invOf(scope);
+    st.err = '';
+    st.posting = true;
+    refreshInv(scope);
+    return api(path, { method: 'POST', body: body }).then(function (d) {
+      st.posting = false;
+      st.d = d;
+      refreshInv(scope);
+      if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+      setTimeout(function () { loadInv(scope); }, 1500);
+    }, function (err) {
+      st.posting = false;
+      if (err.status === 401) { showAuthScreen(); return; }
+      st.err = err.message; refreshInv(scope);
+    });
+  }
+
+  function renderInv(box) {
+    var scope = box._scope;
+    var st = invOf(scope);
+    var d = st.d;
+    clear(box);
+    box.appendChild(el('h3', { text: 'Look closer' }));
+    if (st.err) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: st.err }));
+    if (!d) { box.appendChild(el('p', { class: 'muted small', text: 'Loading…' })); return; }
+    var inv = d.investigation;
+    var useAI = !!d.ai;
+    var startBtn = function (label) {
+      return el('button', { class: 'btn btn-small', type: 'button', disabled: !!st.posting, text: label, onclick: function () {
+        st.picks = {};
+        invPost(scope, '/api/investigations', box._start);
+      } });
+    };
+    if (!inv) {
+      box.appendChild(el('p', { class: 'muted small', text: (useAI ? 'The AI suggests' : 'Driftkey suggests') +
+        ' a few read-only follow-up checks, such as who started a process, whether a package owns a program, or who logged in with a key. ' +
+        'You approve each one before it runs over SSH, and ' + (useAI ? 'the AI then reads the results.' : 'you see the results here.') }));
+      box.appendChild(startBtn('Suggest follow-up checks'));
+      return;
+    }
+    (inv.rounds || []).forEach(function (r, ri) { box.appendChild(roundView(scope, inv, r, ri, ri === inv.rounds.length - 1)); });
+    var busy = INV_BUSY[inv.status] || (d.working ? 'Working' : '');
+    if (busy) {
+      box.appendChild(el('p', { class: 'muted', role: 'status' }, el('span', { class: 'spinner spinner-inline' }), ' ' + busy + '…'));
+      return;
+    }
+    if (inv.status === 'failed') box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: 'The investigation stopped: ' + String(inv.error || 'unknown error') }));
+    if (inv.status === 'done' && inv.error) box.appendChild(el('p', { class: 'muted', text: String(inv.error) }));
+    if (inv.status === 'done' || inv.status === 'failed') {
+      box.appendChild(el('p', { class: 'muted small' }, 'Started ' + relTime(inv.created_at) + '. ', startBtn('Start a new investigation')));
+    }
+  }
+
+  function roundView(scope, inv, r, ri, last) {
+    var st = invOf(scope);
+    var wrap = el('div', { class: 'inv-round' });
+    var a = r.analysis;
+    var notes = {};
+    if (a) (a.notes || []).forEach(function (n) { notes[n.result] = n.meaning; });
+    if ((r.results || []).length) {
+      wrap.appendChild(el('div', { class: 'muted small', text: 'Round ' + (ri + 1) + ': results' }));
+      r.results.forEach(function (x, i) {
+        wrap.appendChild(el('div', { class: 'inv-result' + (x.error ? ' inv-error' : '') },
+          el('div', { class: 'inv-result-head' },
+            el('strong', { text: String(x.title || x.check) }),
+            el('span', { class: 'mono small', text: String(x.host) }),
+            x.arg ? el('span', { class: 'mono small inv-arg', text: String(x.arg) }) : null,
+            el('span', { class: 'muted small', text: relTime(x.ran_at) })),
+          notes[i] ? el('p', { class: 'ai-hint', text: 'AI: ' + String(notes[i]) }) : null,
+          x.error ? el('p', { class: 'small inv-error-text', text: 'Could not run: ' + String(x.error) }) : null,
+          el('details', { class: 'details' }, el('summary', { text: 'Output' + (x.truncated ? ' (cut short)' : '') + ' and command' }),
+            el('pre', { class: 'inv-output', text: String(x.output || '(no output)') }),
+            el('div', { class: 'muted small', text: 'Command, as it ran:' }),
+            el('pre', { class: 'inv-command', text: String(x.command || '') }))));
+      });
+    }
+    if (a) {
+      var v = VERDICTS[a.verdict] || VERDICTS.unclear;
+      wrap.appendChild(el('div', { class: 'inv-analysis' },
+        el('div', null, el('span', { class: v[1], text: 'AI: ' + v[0] }), ' ', el('span', { class: 'muted small', text: 'from ' + String(a.model || 'the AI') })),
+        a.warning ? el('div', { class: 'warn-banner', role: 'alert', text: String(a.warning) }) : null,
+        el('p', { class: 'ai-summary', text: String(a.summary || '') }),
+        (a.next_steps || []).length ? el('ol', { class: 'ai-steps' }, a.next_steps.map(function (x) { return el('li', { text: String(x) }); })) : null));
+    }
+    var waiting = last && inv.status === 'proposed' && (r.proposed || []).length && !(r.results || []).length;
+    if (waiting) {
+      var picks = st.picks[inv.id + ':' + ri] || (st.picks[inv.id + ':' + ri] = r.proposed.map(function () { return true; }));
+      var n = picks.filter(Boolean).length;
+      wrap.appendChild(el('div', { class: 'muted small', text: (ri ? 'The AI suggests more checks' : 'Suggested checks') + ' (from ' + String(r.proposed_by === 'rules' ? 'Driftkey\'s rules' : r.proposed_by) + '). Untick any you do not want.' }));
+      if (r.dropped) wrap.appendChild(el('p', { class: 'muted small', text: plural(r.dropped, 'suggestion') + ' left out: they named something Driftkey has not seen on that host, a check that does not exist, or one that already ran.' }));
+      wrap.appendChild(el('ul', { class: 'inv-proposals' }, r.proposed.map(function (c, i) {
+        return el('li', null,
+          el('label', { class: 'inv-pick' },
+            el('input', { type: 'checkbox', checked: !!picks[i], onchange: function (e) { picks[i] = e.target.checked; refreshInv(scope); } }),
+            el('span', null, el('strong', { text: String(c.title || c.check) }), ' on ', el('span', { class: 'mono', text: String(c.host) }),
+              c.arg ? [': ', el('span', { class: 'mono inv-arg', text: String(c.arg) })] : null)),
+          c.why ? el('div', { class: 'muted small inv-why', text: String(c.why) }) : null,
+          el('details', { class: 'details' }, el('summary', { text: 'Exact command' }), el('pre', { class: 'inv-command', text: String(c.command || '') })));
+      })));
+      wrap.appendChild(el('div', { class: 'item-actions' },
+        el('button', { class: 'btn btn-primary btn-small', type: 'button', disabled: !n || !!st.posting, text: 'Run ' + plural(n, 'check'), onclick: function () {
+          var approve = [];
+          picks.forEach(function (p, i) { if (p) approve.push(i); });
+          invPost(scope, '/api/investigations/' + encodeURIComponent(inv.id) + '/run', { approve: approve });
+        } }),
+        el('span', { class: 'muted small', text: 'Read-only. They run over SSH as the scan user, with sudo when the scan uses it.' })));
+    }
+    return wrap;
+  }
+
   // ---------- incidents ----------
 
   var CLUE_NAMES = { ssh_key: 'SSH key', sha256: 'file content', address: 'address', program: 'program', file: 'file', account: 'account' };
@@ -2117,6 +2270,7 @@
           el('div', { class: 'muted small', text: 'Hosts' }),
           hostChips(hosts),
           storyBox(inc),
+          investigationBox('incident:' + inc.id, { incident: inc.id }),
           reportBar(inc),
           el('h3', { text: 'Timeline' }),
           el('p', { class: 'muted small', text: 'Times are when a scan first saw each event, not when it happened.' }),

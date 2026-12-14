@@ -651,3 +651,20 @@ func (inc Incident) Rows() []Row {
 	}
 	return rows
 }
+
+// ForHost makes one case of a host's own signals, for a closer look at a
+// host whose alerts are not linked to others.
+func ForHost(target string, signals []Signal) Incident {
+	var idx []int
+	for i, s := range signals {
+		if s.Target == target && len(idx) < MaxEvents {
+			idx = append(idx, i)
+		}
+	}
+	if len(idx) == 0 {
+		return Incident{Hosts: []string{target}}
+	}
+	inc := assemble(signals, idx, make([][]Clue, len(signals)), map[Clue]bool{})
+	inc.Title = "Alerts and changes on " + target
+	return inc
+}

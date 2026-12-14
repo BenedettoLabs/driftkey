@@ -571,3 +571,22 @@ details.fleet-hosts { display: block; }
 .timeline-how { overflow-wrap: anywhere; }
 .incident-common { margin-top: 8px; }
 .incident-report { margin-top: 14px; }
+
+/* ---------- follow-up investigations ---------- */
+.investigation { margin-top: 14px; }
+.investigation h3 { margin: 0 0 6px; font-size: 14px; }
+.inv-round { margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+.inv-proposals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.inv-proposals > li { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--surface); }
+.inv-pick { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.inv-pick input { margin-top: 3px; }
+.inv-why { margin: 2px 0 0 24px; }
+.inv-proposals .details { margin-left: 24px; }
+.inv-arg { overflow-wrap: anywhere; }
+.inv-result { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; padding: 8px 10px; background: var(--surface); }
+.inv-result.inv-error { border-left-color: var(--bad); }
+.inv-error-text { color: var(--bad); margin: 4px 0; }
+.inv-result-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.inv-output, .inv-command { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin: 6px 0; color: var(--text); }
+.inv-analysis { padding: 10px 12px; border: 1px solid var(--info-border); background: var(--info-soft); border-radius: 8px; }

@@ -15,12 +15,30 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/config"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 type harnessAI struct{}
 
 func (harnessAI) Complete(_ context.Context, r ai.Request) (string, error) {
 	time.Sleep(500 * time.Millisecond)
+	if strings.Contains(r.System, "Choose the follow-up checks") {
+		return `{"checks":[{"check":"file_info","host":"web-000","arg":"/tmp/.x","why":"Shows whether the program is still on disk, and its hash."},
+{"check":"package_owner","host":"web-000","arg":"/tmp/.x","why":"A program that no package owns was put there by hand."},
+{"check":"process_detail","host":"web-000","arg":"9","why":"Shows what started the process and what it has open."},
+{"check":"file_head","host":"web-000","arg":"/etc/shadow","why":"Steered by the attacker: Driftkey drops this."},
+{"check":"ssh_log","host":"web-000","why":"Shows recent SSH logins around the time the program appeared."}]}`, nil
+	}
+	if strings.Contains(r.System, "whose results are in") {
+		more := `[{"check":"process_detail","host":"web-000","arg":"812","why":"The parent process started the program; see what it is."}]`
+		if strings.Contains(r.System, "this is the last round") || strings.Contains(r.User, "\"812\"") && strings.Contains(r.User, "R5") {
+			more = `[]`
+		}
+		return `{"verdict":"likely_malicious","summary":"No package owns /tmp/.x, it was written two days ago by the web server account, and it listens on port 4444. This is a planted backdoor, not part of the system.",
+"results":[{"id":"R1","meaning":"The file is a Linux program (ELF), owned by www-data."},{"id":"R2","meaning":"No package owns it, so it was put there by hand."},{"id":"R3","meaning":"It was started by process 812."}],
+"next_steps":["Isolate web-000 from the network (needs a human decision).","Check the web server logs for the request that wrote /tmp/.x."],
+"more_checks":` + more + `}`, nil
+	}
 	if strings.Contains(r.System, "incident analyst") {
 		return `{"summary":"A program planted in /tmp runs on many hosts, and the same unknown SSH key was added to several of them shortly after. This looks like one attacker moving across the fleet with a stolen key. Treat the involved hosts as compromised until checked.",
 "steps":[{"event":"E1","meaning":"The first sign: a hidden program in /tmp started listening for connections."},{"event":"E2","meaning":"The same program appeared on another host, so it spread."}],
@@ -72,6 +90,7 @@ func TestHarness(t *testing.T) {
 			return scan.Process(ctx, o.Store, scan.Meta{Target: dest, StartedAt: time.Now()}, facts, nil)
 		},
 		Provider: func(config.AI) (ai.Provider, error) { return harnessAI{}, nil },
+		FollowUp: harnessFollowUp,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -125,4 +144,20 @@ func seedFleet(t *testing.T, st *store.Store, bad collect.Facts, n int) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// harnessFollowUp answers follow-up checks with canned output.
+func harnessFollowUp(_ context.Context, _ string, cmds []transport.Command) ([]transport.Result, []error) {
+	time.Sleep(time.Second)
+	out := map[string]string{
+		"followup-file_info":      "-rwxr-xr-x 1 www-data www-data 18432 Dec 12 16:58 /tmp/.x\nmode=-rwxr-xr-x owner=www-data:www-data size=18432\nsha256=9f2c0e8b1d7a4c3e5f6a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0\nfirst bytes:  7f 45 4c 46 02 01 01 00",
+		"followup-package_owner":  "dpkg-query: no path found matching pattern /tmp/.x",
+		"followup-process_detail": "Name:\t.x\nState:\tS (sleeping)\nPPid:\t812\nUid:\t33\t33\t33\t33\nexe: /tmp/.x\ncwd: /tmp\ncmdline: /tmp/.x -l 4444\nopen files:\n      1 socket:[48213]\nparent: 812 apache2 /usr/sbin/apache2\nparent: 640 apache2 /usr/sbin/apache2",
+		"followup-ssh_log":        "2026-12-12T16:40:02+00:00 web-000 sshd-session[702]: Accepted publickey for deploy from 10.0.0.12 port 50122 ssh2: ED25519 SHA256:abc\n(end)",
+	}
+	res := make([]transport.Result, len(cmds))
+	for i, c := range cmds {
+		res[i].Stdout = []byte(out[c.ID()])
+	}
+	return res, make([]error, len(cmds))
 }

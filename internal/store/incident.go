@@ -64,3 +64,51 @@ func (s *Store) ScanTimes(ctx context.Context, hostID int64) (map[int64]time.Tim
 	}
 	return out, rows.Err()
 }
+
+// maxInvestigations bounds the saved investigations; the oldest go first.
+const maxInvestigations = 500
+
+// SaveInvestigation stores an investigation.
+func (s *Store) SaveInvestigation(ctx context.Context, id, scope string, report json.RawMessage) error {
+	if len(report) > 4*maxReport || id == "" || len(id) > 64 || len(scope) > 600 {
+		return errors.New("store: investigation too large")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO investigations(id, scope, report_json, updated_at) VALUES (?,?,?,?)
+		 ON CONFLICT(id) DO UPDATE SET report_json=excluded.report_json, updated_at=excluded.updated_at`,
+		id, scope, string(report), ms(time.Now())); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM investigations WHERE id NOT IN (SELECT id FROM investigations ORDER BY updated_at DESC LIMIT ?)`, maxInvestigations); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Investigation returns a saved investigation, or nil.
+func (s *Store) Investigation(ctx context.Context, id string) (json.RawMessage, error) {
+	return s.oneReport(ctx, `SELECT report_json FROM investigations WHERE id = ?`, id)
+}
+
+// LatestInvestigation returns the newest investigation of a scope, or nil.
+func (s *Store) LatestInvestigation(ctx context.Context, scope string) (json.RawMessage, error) {
+	return s.oneReport(ctx, `SELECT report_json FROM investigations WHERE scope = ? ORDER BY updated_at DESC LIMIT 1`, scope)
+}
+
+func (s *Store) oneReport(ctx context.Context, q string, arg string) (json.RawMessage, error) {
+	var data string
+	err := s.db.QueryRowContext(ctx, q, arg).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(data), nil
+}

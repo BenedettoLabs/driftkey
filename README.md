@@ -190,6 +190,21 @@ most likely happened, how it spread and what to check first.
 incident report in Markdown to complete and share: summary, affected hosts, timeline,
 defanged indicators, next steps, open questions and evidence, with secrets masked.
 
+### Follow-up checks
+
+To look closer at a host's alerts or an incident, use **Look closer** in the dashboard or
+`driftkey investigate <host>` (`--incident <id>` for an incident). Driftkey suggests a few
+read-only checks, such as who started a process, whether a package owns a program, a file's
+hash, or who logged in with a new key. The AI picks them, or fixed rules do without AI.
+You see each exact command and approve it before anything runs. The AI then reads the
+results, gives a verdict, and may suggest a further round (three at most).
+
+The checks come from a fixed catalog (`internal/transport/followup.go`). A check can only
+name a file, process, account or service that a scan saw on that host, or that an earlier
+result revealed, so text an attacker plants cannot steer it elsewhere. Files that hold
+secrets (private keys, shadow, cloud credentials) are never read, and links are not followed.
+Every command and its output is saved with the investigation.
+
 ## AI triage
 
 Driftkey can ask an AI model to explain a scan in plain English and suggest an answer for

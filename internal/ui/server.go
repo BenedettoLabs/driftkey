@@ -62,6 +62,9 @@ type Options struct {
 	Scan func(ctx context.Context, cfg *config.Config, dest string, o scan.Options) (*scan.Result, error)
 	// Provider builds the AI model client; tests replace it. Defaults to ai.New.
 	Provider func(config.AI) (ai.Provider, error)
+	// FollowUp runs follow-up checks on a host; tests replace it. Defaults
+	// to scan.SSHRunner.
+	FollowUp scan.Runner
 }
 
 // Scan is one entry in the scan history.
@@ -107,7 +110,10 @@ type Server struct {
 	profileSlot chan struct{}
 	telling     map[string]bool   // incident ids, guarded by mu
 	tellFailed  map[string]string // incident id -> last error, guarded by mu
-	sched       *scheduler
+	// investigating marks investigations with work in the background,
+	// guarded by mu.
+	investigating map[string]bool
+	sched         *scheduler
 
 	mu     sync.Mutex
 	nextID int
@@ -125,13 +131,16 @@ func New(o Options) (*Server, error) {
 	if o.Provider == nil {
 		o.Provider = ai.New
 	}
+	if o.FollowUp == nil {
+		o.FollowUp = scan.SSHRunner(o.Config, o.Store, o.SSHConfigs)
+	}
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
 	}
 	lifetime, stop := context.WithCancel(context.Background())
 	return &Server{opts: o, token: hex.EncodeToString(b), slots: make(chan struct{}, maxConcurrent), nextID: 1, sched: newScheduler(),
-		lifetime: lifetime, stop: stop, profiling: map[int64]bool{}, telling: map[string]bool{}, tellFailed: map[string]string{}, profileSlot: make(chan struct{}, 1)}, nil
+		lifetime: lifetime, stop: stop, profiling: map[int64]bool{}, telling: map[string]bool{}, investigating: map[string]bool{}, tellFailed: map[string]string{}, profileSlot: make(chan struct{}, 1)}, nil
 }
 
 // Token is the per-run API token.
@@ -152,6 +161,9 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("GET /api/incidents", s.api(s.handleIncidents))
 	mux.HandleFunc("POST /api/incidents/{id}/story", s.api(s.handleTellIncident))
 	mux.HandleFunc("GET /api/incidents/{id}/report", s.api(s.handleIncidentReport))
+	mux.HandleFunc("GET /api/investigations", s.api(s.handleInvestigation))
+	mux.HandleFunc("POST /api/investigations", s.api(s.handleStartInvestigation))
+	mux.HandleFunc("POST /api/investigations/{id}/run", s.api(s.handleRunInvestigation))
 	mux.HandleFunc("GET /api/groups", s.api(s.handleGroups))
 	mux.HandleFunc("POST /api/groups", s.api(s.handleCreateGroup))
 	mux.HandleFunc("PUT /api/groups/{id}/members", s.api(s.handleGroupMembers))

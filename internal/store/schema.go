@@ -116,4 +116,13 @@ var migrations = []string{
 		report_json TEXT NOT NULL,
 		created_at  INTEGER NOT NULL
 	);`,
+	// 7: follow-up investigations: the checks proposed, the ones a person
+	// approved, every command run and its output, and the AI's reading.
+	`CREATE TABLE investigations (
+		id          TEXT PRIMARY KEY,
+		scope       TEXT NOT NULL,
+		report_json TEXT NOT NULL,
+		updated_at  INTEGER NOT NULL
+	);
+	CREATE INDEX investigations_scope ON investigations(scope, updated_at);`,
 }

@@ -150,6 +150,9 @@ func LoadStory(ctx context.Context, st *store.Store, id string) (*agent.Story, e
 // hostRoles says what each host is for, where known.
 func hostRoles(ctx context.Context, st *store.Store, targets []string) map[string]string {
 	roles := map[string]string{}
+	if st == nil {
+		return roles
+	}
 	for _, t := range targets {
 		h, err := st.HostByTarget(ctx, t)
 		if err != nil {
