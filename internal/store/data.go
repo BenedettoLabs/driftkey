@@ -153,7 +153,7 @@ type Saved struct {
 // baseline status and the baseline changes. Because the load and the writes
 // share a transaction, a triage decision posted at the same moment cannot be
 // lost or applied to a stale view.
-func (s *Store) ApplyScan(ctx context.Context, in ScanInput, plan func(base []Item) (Plan, error)) (Saved, error) {
+func (s *Store) ApplyScan(ctx context.Context, in ScanInput, plan func(last json.RawMessage, base []Item) (Plan, error)) (Saved, error) {
 	var out Saved
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		hostID, err := upsertHost(ctx, tx, in)
@@ -165,7 +165,13 @@ func (s *Store) ApplyScan(ctx context.Context, in ScanInput, plan func(base []It
 		if err != nil {
 			return err
 		}
-		p, err := plan(base)
+		// last is the summary of the host's latest good scan, or nil.
+		var last []byte
+		err = tx.QueryRowContext(ctx, `SELECT summary_json FROM scans WHERE host_id=? AND status='ok' ORDER BY started_at DESC, id DESC LIMIT 1`, hostID).Scan(&last)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		p, err := plan(last, base)
 		if err != nil {
 			return err
 		}

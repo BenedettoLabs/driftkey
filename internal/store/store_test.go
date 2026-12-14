@@ -31,7 +31,7 @@ func saveScan(t *testing.T, st *Store, target string, started time.Time, plan Pl
 	saved, err := st.ApplyScan(context.Background(), ScanInput{
 		Target: target, Hostname: "web", Addr: "1.2.3.4:22", User: "root", Kernel: "Linux", Release: "6",
 		StartedAt: started, DurationMS: 12, Counts: js(map[string]int{"processes": 7}), Facts: js(map[string]string{"a": "b"}),
-	}, func([]Item) (Plan, error) { return plan, nil })
+	}, func(json.RawMessage, []Item) (Plan, error) { return plan, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestFactsCompression(t *testing.T) {
 	st := open(t)
 	big := map[string]string{"blob": strings.Repeat("abcdefgh", 30000)}
 	saved, err := st.ApplyScan(ctx, ScanInput{Target: "h", StartedAt: time.Now(), Facts: js(big)},
-		func([]Item) (Plan, error) { return Plan{Mode: ModeDeep}, nil })
+		func(json.RawMessage, []Item) (Plan, error) { return Plan{Mode: ModeDeep}, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,14 +327,14 @@ func TestAcceptAll(t *testing.T) {
 func TestPlanErrorRollsBack(t *testing.T) {
 	ctx := context.Background()
 	st := open(t)
-	_, err := st.ApplyScan(ctx, ScanInput{Target: "h", StartedAt: time.Now()}, func([]Item) (Plan, error) { return Plan{}, errors.New("boom") })
+	_, err := st.ApplyScan(ctx, ScanInput{Target: "h", StartedAt: time.Now()}, func(json.RawMessage, []Item) (Plan, error) { return Plan{}, errors.New("boom") })
 	if err == nil {
 		t.Fatal("want error")
 	}
 	if hs, _ := st.Hosts(ctx); len(hs) != 0 {
 		t.Errorf("host left behind: %v", hs)
 	}
-	_, err = st.ApplyScan(ctx, ScanInput{Target: "h", StartedAt: time.Now()}, func([]Item) (Plan, error) {
+	_, err = st.ApplyScan(ctx, ScanInput{Target: "h", StartedAt: time.Now()}, func(json.RawMessage, []Item) (Plan, error) {
 		return Plan{Mode: ModeDeep, Items: []ItemOp{ins("a", "b", "bogus")}}, nil
 	})
 	if err == nil {
@@ -370,7 +370,7 @@ func TestConcurrentUse(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			_, err := st.ApplyScan(ctx, ScanInput{Target: fmt.Sprint("t", i%3), StartedAt: time.Now()},
-				func([]Item) (Plan, error) {
+				func(json.RawMessage, []Item) (Plan, error) {
 					return Plan{Mode: ModeNormal, Items: []ItemOp{ins("cron", fmt.Sprint(i), StatusPending)}}, nil
 				})
 			errc <- err
@@ -397,7 +397,7 @@ func TestConcurrentUse(t *testing.T) {
 func TestAIReport(t *testing.T) {
 	ctx := context.Background()
 	st := open(t)
-	saved, err := st.ApplyScan(ctx, ScanInput{Target: "web"}, func([]Item) (Plan, error) { return Plan{Mode: ModeDeep}, nil })
+	saved, err := st.ApplyScan(ctx, ScanInput{Target: "web"}, func(json.RawMessage, []Item) (Plan, error) { return Plan{Mode: ModeDeep}, nil })
 	if err != nil {
 		t.Fatal(err)
 	}

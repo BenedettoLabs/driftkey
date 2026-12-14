@@ -44,6 +44,8 @@ type summary struct {
 	NewHostKey   string          `json:"new_host_key,omitempty"`
 	User         string          `json:"user,omitempty"`
 	Addr         string          `json:"addr,omitempty"`
+	// Covered lists the item kinds this and earlier scans have collected.
+	Covered []string `json:"covered,omitempty"`
 }
 
 // Process turns collected facts into a Result. Without a store it only runs
@@ -84,10 +86,12 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 		Kernel: facts.Host.Kernel, Release: facts.Host.Release,
 		StartedAt: m.StartedAt, DurationMS: out.DurationMS,
 		Counts: countsJSON, Errors: out.Errors, Facts: factsJSON,
-	}, func(base []store.Item) (store.Plan, error) {
-		p := planScan(base, current, pf, !m.ReviewAll)
+	}, func(last json.RawMessage, base []store.Item) (store.Plan, error) {
+		covered := coveredBefore(last, base)
+		p := planScan(base, current, pf, !m.ReviewAll, covered)
 		all, sf, removed, added, auto, mode = p.findings, p.stored, p.removed, p.added, p.autoAccepted, p.mode
-		sum, _ := json.Marshal(summary{ItemsAdded: added, AutoAccepted: auto, Removed: removed, NewHostKey: m.NewHostKey, User: m.User, Addr: m.Addr})
+		sum, _ := json.Marshal(summary{ItemsAdded: added, AutoAccepted: auto, Removed: removed, NewHostKey: m.NewHostKey, User: m.User, Addr: m.Addr,
+			Covered: coveredNow(covered, current, errs)})
 		return store.Plan{Mode: p.mode, Findings: sf, Items: p.ops, Summary: sum}, nil
 	})
 	if err != nil {
@@ -129,7 +133,7 @@ type planned struct {
 // kinds whose disappearance is not worth reporting.
 var quietKinds = map[string]bool{baseline.KindFinding: true, baseline.KindProcessExe: true}
 
-func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, autoAccept bool) planned {
+func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, autoAccept bool, covered map[string]bool) planned {
 	p := planned{mode: ModeNormal}
 	status := map[string]string{}
 	baseMap := map[string]baseline.Item{}
@@ -178,22 +182,25 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 
 	for _, it := range delta.Added {
 		st := initial(it)
+		// The first time a kind of item is collected, nothing in it can be
+		// called new: treat it as on a first scan.
+		first := deep || !covered[it.Kind]
 		// The first scan accepts low-risk items itself so nobody has to
 		// approve hundreds of ordinary things; detections and items running
 		// from temporary or deleted files wait for review.
-		if deep && autoAccept && st == store.StatusPending && baseline.LowRisk(it) {
+		if first && autoAccept && st == store.StatusPending && baseline.LowRisk(it) {
 			st = store.StatusAccepted
 			p.autoAccepted++
 		}
 		// A high or critical drift (a new cron job, account, SSH key...)
 		// starts suspicious so no bulk accept can wave it into the baseline.
-		if f, ok := baseline.DriftFinding(it, nil); ok && !deep && f.Severity.Rank() >= checks.High.Rank() {
+		if f, ok := baseline.DriftFinding(it, nil); ok && !first && f.Severity.Rank() >= checks.High.Rank() {
 			st = store.StatusSuspicious
 		}
 		status[it.ID()] = st
 		p.ops = append(p.ops, store.ItemOp{Op: store.OpInsert, Kind: it.Kind, Key: it.Key, Label: it.Label, Data: mustJSON(it.Data), Status: st})
 		p.added++
-		if !deep {
+		if !first {
 			addDrift(it, nil, st)
 		}
 	}
