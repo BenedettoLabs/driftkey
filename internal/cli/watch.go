@@ -34,6 +34,7 @@ func newWatchCmd(g *globalOpts) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer srv.Close()
 			to := strings.Join(cfg.Alerts.Destinations(), ", ")
 			if to == "" {
 				to = "nowhere (add an alerts section to the config)"

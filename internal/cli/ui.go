@@ -57,6 +57,7 @@ func runUI(ctx context.Context, g *globalOpts, o *uiOpts) error {
 	if err != nil {
 		return err
 	}
+	defer srv.Close() // runs before the store closes
 
 	ln, err := net.Listen("tcp", o.addr)
 	if err != nil {

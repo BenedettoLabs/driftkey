@@ -155,6 +155,12 @@ driftkey setup --from <this computer's IP> > setup-target.sh
 ssh admin@server sudo sh < setup-target.sh
 ```
 
+**What each host is for.** With an AI model set up, a host's first scan also
+gets a short description: its purpose, what it offers to the network, who gets
+in and anything odd for that role. You can correct it, and later explanations
+use your words. It is advice from data the host supplied, not a clean bill of
+health.
+
 **Alerts.** Scheduled scans can send new findings by email, Slack, Teams or
 webhook, and `driftkey watch` runs them without a browser. See
 [docs/ALERTS.md](docs/ALERTS.md).

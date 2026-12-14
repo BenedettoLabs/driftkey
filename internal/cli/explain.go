@@ -98,6 +98,25 @@ func explainAfterScan(ctx context.Context, cfg *config.Config, st *store.Store, 
 	return rep
 }
 
+// profileAfterScan describes a host on its first scan. It is shown on stderr
+// so it does not disturb the report, and is kept for later explanations.
+func profileAfterScan(ctx context.Context, cfg *config.Config, st *store.Store, res *scan.Result) {
+	if cfg.AI.Provider == "" {
+		return
+	}
+	p, err := newProvider(cfg.AI)
+	if err != nil {
+		return // explainAfterScan reports it
+	}
+	fmt.Fprintf(os.Stderr, "Asking %s what this host is for...\n", p.Name())
+	prof, err := scan.Profile(ctx, st, p, res.ScanID, cfg.AI.Redact)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "AI host profile failed:", err)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "This looks like: %s (AI, %s confidence)\n", terminalSafe(prof.Purpose), prof.Confidence)
+}
+
 var verdictLabels = map[string]string{
 	agent.VerdictMalicious:  "likely malicious",
 	agent.VerdictSuspicious: "suspicious",

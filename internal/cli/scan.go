@@ -80,6 +80,9 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 
 	r := newReport(res)
 	if st != nil && !o.noAI && res.ScanID != 0 {
+		if res.Mode == store.ModeDeep {
+			profileAfterScan(ctx, cfg, st, res)
+		}
 		r.AI = explainAfterScan(ctx, cfg, st, res)
 	}
 	if o.format == "json" {

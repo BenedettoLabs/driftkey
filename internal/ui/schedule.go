@@ -96,7 +96,7 @@ func (s *Server) startSchedule(ctx context.Context, sc store.Schedule) {
 	s.sched.wg.Add(1)
 	go func() {
 		defer s.sched.wg.Done()
-		sum := s.scanMany(ctx, targets, sc.Explain)
+		sum := s.scanMany(ctx, targets, sc.Explain, false)
 		note := sum.String() + s.alert(ctx, sum.news)
 		_ = s.opts.Store.NoteSchedule(context.WithoutCancel(ctx), sc.ID, note)
 	}()
@@ -145,7 +145,9 @@ func (b batchResult) String() string {
 }
 
 // scanMany scans the targets a few at a time.
-func (s *Server) scanMany(ctx context.Context, targets []string, explain bool) batchResult {
+// With first set, hosts never scanned before are included; their keys must
+// already be trusted, as for every scan made here.
+func (s *Server) scanMany(ctx context.Context, targets []string, explain, first bool) batchResult {
 	var (
 		mu  sync.Mutex
 		sum batchResult
@@ -162,7 +164,7 @@ func (s *Server) scanMany(ctx context.Context, targets []string, explain bool) b
 		go func() {
 			defer wg.Done()
 			defer func() { <-s.sched.slots }()
-			one := s.scanOne(ctx, target, explain)
+			one := s.scanOne(ctx, target, explain, first)
 			mu.Lock()
 			defer mu.Unlock()
 			sum.ok += one.ok
@@ -177,7 +179,7 @@ func (s *Server) scanMany(ctx context.Context, targets []string, explain bool) b
 	return sum
 }
 
-func (s *Server) scanOne(ctx context.Context, target string, explain bool) batchResult {
+func (s *Server) scanOne(ctx context.Context, target string, explain, first bool) batchResult {
 	s.sched.mu.Lock()
 	busy := s.sched.busy[target]
 	s.sched.busy[target] = true
@@ -192,25 +194,30 @@ func (s *Server) scanOne(ctx context.Context, target string, explain bool) batch
 	}()
 
 	st := s.opts.Store
-	h, err := st.HostByTarget(ctx, target)
-	if err != nil {
-		return batchResult{skipped: 1}
-	}
-	prev, err := st.LatestScanID(ctx, h.ID)
-	if err != nil {
-		return batchResult{skipped: 1}
-	}
 	seen := map[string]bool{}
-	old, err := st.Findings(ctx, prev)
-	if err != nil {
-		return batchResult{failed: 1}
+	h, err := st.HostByTarget(ctx, target)
+	var prev int64
+	if err == nil {
+		prev, err = st.LatestScanID(ctx, h.ID)
 	}
-	// Only what was already an alert counts as seen: something accepted before
-	// that now raises one, such as an edited file, is new.
-	for _, f := range old {
-		if f.BaselineStatus != store.FindingBaselined {
-			seen[f.CheckID+"\x00"+f.Key+"\x00"+f.Title] = true
+	switch {
+	case errors.Is(err, store.ErrNotFound) && first:
+		// A first scan: nothing to compare with.
+	case err != nil:
+		return batchResult{skipped: 1}
+	default:
+		old, err := st.Findings(ctx, prev)
+		if err != nil {
+			return batchResult{failed: 1}
 		}
+		// Only what was already an alert counts as seen: something accepted before
+		// that now raises one, such as an edited file, is new.
+		for _, f := range old {
+			if f.BaselineStatus != store.FindingBaselined {
+				seen[f.CheckID+"\x00"+f.Key+"\x00"+f.Title] = true
+			}
+		}
+
 	}
 
 	started := time.Now()
@@ -222,6 +229,11 @@ func (s *Server) scanOne(ctx context.Context, target string, explain bool) batch
 		return batchResult{failed: 1}
 	}
 	out := batchResult{ok: 1}
+	if res.Mode == store.ModeDeep && res.ScanID != 0 {
+		if rec, _, _, err := st.GetScan(ctx, res.ScanID); err == nil {
+			s.startProfile(rec.HostID, res.ScanID)
+		}
+	}
 	news := notify.Host{Name: target}
 	for _, f := range res.Findings {
 		if f.BaselineStatus != store.FindingBaselined && !seen[f.CheckID+"\x00"+f.Key+"\x00"+f.Title] {
@@ -425,7 +437,7 @@ func (s *Server) handleScanGroup(r *http.Request) (int, any) {
 	s.sched.wg.Add(1)
 	go func() {
 		defer s.sched.wg.Done()
-		s.scanMany(ctx, g.Members, false)
+		s.scanMany(ctx, g.Members, false, true)
 	}()
 	return http.StatusOK, map[string]any{"started": len(g.Members)}
 }

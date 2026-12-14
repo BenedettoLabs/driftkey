@@ -640,7 +640,7 @@
           el('button', { class: 'btn btn-small', type: 'button', disabled: !g.members.length, text: 'Scan this group',
             onclick: function () {
               send('POST', '/api/groups/' + g.id + '/scan').then(function (d) {
-                if (d) notify('Scanning ' + g.name + ' in the background. Hosts never scanned before are skipped.', '#/alerts', 'Alerts');
+                if (d) notify('Scanning ' + g.name + ' in the background. A host with an untrusted key will fail until you test it and trust the key.', '#/alerts', 'Alerts');
               });
             } }),
           el('button', { class: 'btn btn-small btn-bad', type: 'button', text: confirmDelete === g.id ? 'Confirm: delete group and its schedules' : 'Delete group',
@@ -1060,6 +1060,8 @@
     if (state.scanError && state.scanError.target === target) m.appendChild(renderError(state.scanError));
     var top = el('div');
     var hist = el('div');
+    var about = el('div');
+    m.appendChild(about);
     m.appendChild(top);
     m.appendChild(el('section', { class: 'card' }, el('h2', { text: 'Scan history' }), hist));
     hist.appendChild(el('p', { class: 'empty-note', text: 'Loading…' }));
@@ -1079,6 +1081,7 @@
       }
       var scans = (sc && sc.scans) || [];
       var sum = state.known[target];
+      if (sum) renderProfile(about, target, cur);
       if (sum) {
         var latestOk = scans.filter(function (s) { return s.status === 'ok'; })[0];
         top.appendChild(el('div', { class: 'card host-summary' },
@@ -1090,6 +1093,74 @@
       }
       hist.appendChild(historyList(scans, null));
     });
+  }
+
+  // renderProfile shows what the host is for: the owner's words if given,
+  // otherwise the AI's description.
+  function renderProfile(box, target, cur) {
+    var base = '/api/hosts/' + encodeURIComponent(target);
+    var editing = false;
+    var groups = [];
+    function load() {
+      return Promise.all([api(base + '/profile'), api('/api/groups')]).then(function (res) {
+        if (!cur()) return;
+        groups = (res[1] && res[1].groups) || [];
+        draw(res[0]);
+        if (res[0].working) setTimeout(function () { if (cur() && !editing) load().catch(fail); }, 4000);
+      });
+    }
+    function section(title, list) {
+      if (!list || !list.length) return null;
+      return el('div', null, el('div', { class: 'muted small', text: title }),
+        el('ul', { class: 'profile-list' }, list.map(function (x) { return el('li', { text: x }); })));
+    }
+    function draw(d) {
+      clear(box);
+      var p = d.profile;
+      var ai = state.info && state.info.ai && state.info.ai.configured;
+      if (!p && !d.role && !ai) return;
+      var card = el('section', { class: 'card' }, el('h2', { text: 'What this host is' }));
+      box.appendChild(card);
+      if (d.role) card.appendChild(el('p', null, el('strong', { text: d.role }), el('span', { class: 'muted small', text: ' your description' })));
+      if (p) {
+        card.appendChild(el('p', null, el(d.role ? 'span' : 'strong', { text: (d.role ? 'AI’s reading: ' : '') + p.purpose }),
+          el('span', { class: 'muted small', text: ' AI, ' + p.confidence + ' confidence' })));
+        card.appendChild(el('div', { class: 'field-grid profile-grid' },
+          section('Why', p.evidence), section('Offers to the network', p.exposed), section('Who gets in', p.access), section('Worth checking', p.oddities)));
+        card.appendChild(el('p', { class: 'hint', text: 'Written by an AI from data the host supplied. It can be wrong, and it does not mean the host is clean.' }));
+      } else if (d.working) {
+        card.appendChild(el('p', { class: 'muted', role: 'status', text: 'The AI is looking at this host…' }));
+      }
+      var actions = el('div', { class: 'item-actions' });
+      card.appendChild(actions);
+      var group = p && p.suggested_group;
+      var member = group && groups.some(function (g) {
+        return g.name.toLowerCase() === group.toLowerCase() && g.members.indexOf(target) >= 0;
+      });
+      if (group && !member) {
+        actions.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: 'Add to group “' + group + '”', onclick: function () {
+          api(base + '/groups', { method: 'POST', body: { name: group } }).then(load).catch(fail);
+        } }));
+      }
+      actions.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: d.role ? 'Change my description' : 'Describe it myself', onclick: function () {
+        editing = true;
+        var input = el('input', { class: 'input', type: 'text', maxlength: '200', value: d.role || (p ? p.purpose : ''), 'aria-label': 'What this host is' });
+        var f = el('form', { class: 'scan-form', autocomplete: 'off' }, input, el('button', { class: 'btn', type: 'submit', text: 'Save' }));
+        f.addEventListener('submit', function (e) {
+          e.preventDefault();
+          editing = false;
+          api(base + '/role', { method: 'PUT', body: { role: input.value } }).then(load).catch(fail);
+        });
+        card.appendChild(f);
+        input.focus();
+      } }));
+      if (ai && !d.working) {
+        actions.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: p ? 'Ask the AI again' : 'Ask the AI what this is', onclick: function () {
+          api(base + '/profile', { method: 'POST', body: {} }).then(load).catch(fail);
+        } }));
+      }
+    }
+    load().catch(fail);
   }
 
   // ---------- scanning ----------

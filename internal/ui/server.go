@@ -99,7 +99,13 @@ type Server struct {
 	slots chan struct{}
 
 	aiBusy atomic.Bool // one AI request at a time
-	sched  *scheduler
+	// lifetime ends, and background is waited on, when the server closes.
+	lifetime    context.Context
+	stop        context.CancelFunc
+	background  sync.WaitGroup
+	profiling   map[int64]bool // host id, guarded by mu
+	profileSlot chan struct{}
+	sched       *scheduler
 
 	mu     sync.Mutex
 	nextID int
@@ -121,7 +127,9 @@ func New(o Options) (*Server, error) {
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
 	}
-	return &Server{opts: o, token: hex.EncodeToString(b), slots: make(chan struct{}, maxConcurrent), nextID: 1, sched: newScheduler()}, nil
+	lifetime, stop := context.WithCancel(context.Background())
+	return &Server{opts: o, token: hex.EncodeToString(b), slots: make(chan struct{}, maxConcurrent), nextID: 1, sched: newScheduler(),
+		lifetime: lifetime, stop: stop, profiling: map[int64]bool{}, profileSlot: make(chan struct{}, 1)}, nil
 }
 
 // Token is the per-run API token.
@@ -156,6 +164,10 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("GET /api/scans/{id}", s.api(s.handleGetScan))
 	mux.HandleFunc("POST /api/scans/{id}/ai", s.api(s.handleExplain))
 	mux.HandleFunc("GET /api/hosts/{target}/scans", s.api(s.handleHostScans))
+	mux.HandleFunc("GET /api/hosts/{target}/profile", s.api(s.handleProfile))
+	mux.HandleFunc("POST /api/hosts/{target}/profile", s.api(s.handleMakeProfile))
+	mux.HandleFunc("PUT /api/hosts/{target}/role", s.api(s.handleSetRole))
+	mux.HandleFunc("POST /api/hosts/{target}/groups", s.api(s.handleAddToGroup))
 	mux.HandleFunc("GET /api/hosts/{target}/baseline", s.api(s.handleBaseline))
 	mux.HandleFunc("POST /api/hosts/{target}/baseline/decisions", s.api(s.handleDecisions))
 	return s.guard(addr, mux)
@@ -405,6 +417,12 @@ func (s *Server) handleScan(r *http.Request) (int, any) {
 	} else {
 		sc.Status, sc.Result = "ok", res
 		sc.ID, sc.Mode = int(res.ScanID), res.Mode
+		// A host's first scan is when to ask what it is for.
+		if s.opts.Store != nil && res.Mode == store.ModeDeep && res.ScanID != 0 {
+			if rec, _, _, err := s.opts.Store.GetScan(r.Context(), res.ScanID); err == nil {
+				s.startProfile(rec.HostID, res.ScanID)
+			}
+		}
 	}
 	if s.opts.Store != nil {
 		return http.StatusOK, sc

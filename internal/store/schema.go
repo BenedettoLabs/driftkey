@@ -102,4 +102,11 @@ var migrations = []string{
 		jump          TEXT NOT NULL DEFAULT '',
 		added_at      INTEGER NOT NULL
 	);`,
+	// 5: what each host is for: the AI's description, and the user's
+	// correction, which wins.
+	`CREATE TABLE host_profiles (
+		host_id     INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+		report_json TEXT NOT NULL DEFAULT '',
+		role        TEXT NOT NULL DEFAULT ''
+	);`,
 }
