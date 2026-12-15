@@ -164,6 +164,8 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+/* A link that looks like a button keeps the button's text colour. */
+a.btn.btn-primary { color: var(--accent-fg); text-decoration: none; }
 .btn-small { padding: 3px 10px; font-size: 12px; }
 
 .scan-form { display: flex; gap: 8px; }

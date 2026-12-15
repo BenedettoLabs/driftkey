@@ -2849,7 +2849,9 @@
     }
 
     function load() {
-      return api('/api/incidents').then(function (d) {
+      // The hosts tell an empty list apart from nothing scanned yet.
+      return Promise.all([api('/api/incidents'), loadHosts().catch(function () {})]).then(function (got) {
+        var d = got[0];
         if (!cur()) return;
         data = d || {};
         var incs = data.incidents || [];
@@ -3180,6 +3182,15 @@
       if (errText) list.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: errText }));
       if (!data) return;
       var incs = data.incidents || [];
+      // With nothing scanned, "no incidents" would read as a clean result.
+      var scanned = Object.keys(state.known).some(function (t) { return hostStatus(state.known[t]) !== 'unscanned'; });
+      if (!incs.length && state.loaded && !scanned) {
+        list.appendChild(el('section', { class: 'card' },
+          el('h2', { text: 'Start by scanning a host' }),
+          el('p', { text: 'Add a Linux server you are allowed to scan, then scan it. The first scan learns what is normal there; later scans show what changed, and anything that looks connected appears here.' }),
+          el('a', { class: 'btn btn-small btn-primary', href: '#/hosts', text: 'Add a host' })));
+        return;
+      }
       if (!incs.length) {
         list.appendChild(el('div', { class: 'alerts-summary all-clear', text: 'No incidents. No alerts or new changes share a clue across your hosts.' }));
         list.appendChild(el('p', { class: 'empty-note' }, 'Single alerts are on the ', el('a', { href: '#/alerts', text: 'Alerts' }), ' page.'));
