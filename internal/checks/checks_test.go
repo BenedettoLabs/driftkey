@@ -458,6 +458,8 @@ func TestP7OddLibraries(t *testing.T) {
 	}{
 		{"memfd in a daemon", "sshd", "memfd", "/memfd:x (deleted)", High},
 		{"memfd in chrome", "chrome", "memfd", "/memfd:x", Low},
+		{"java code cache under another name", "runner-app", "memfd,deleted", "/memfd:doublemapper (deleted)", Low},
+		{"look-alike memfd name", "app", "memfd", "/memfd:doublemapper2", High},
 		{"temp in a daemon", "nginx", "temp,deleted", "/tmp/evil.so (deleted)", High},
 		{"temp in java", "java", "temp,deleted", "/tmp/libnetty-123.so (deleted)", Low},
 		{"temp in python", "python3.12", "temp", "/tmp/x.so", Low},

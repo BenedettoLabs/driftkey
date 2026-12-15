@@ -43,6 +43,12 @@ type Scan struct {
 	Timeout time.Duration `yaml:"timeout"`
 	// Sudo is "auto" (use passwordless sudo if available), "always" or "never".
 	Sudo string `yaml:"sudo"`
+	// MemoryChecks turns the process memory checks (P6 to P8) on or off. They
+	// read /proc for every process and cost well under a second per hundred.
+	MemoryChecks bool `yaml:"memory_checks"`
+	// SUIDSearch turns the search of the file systems for set-user-id
+	// programs (A3) on or off. It is the slowest step on a big disk.
+	SUIDSearch bool `yaml:"suid_search"`
 }
 
 // Store configures the local database.
@@ -67,7 +73,7 @@ func Default() *Config {
 			ConfigFiles: []string{"~/.ssh/config"},
 			KnownHosts:  "~/.local/share/driftkey/known_hosts",
 		},
-		Scan:  Scan{Timeout: 120 * time.Second, Sudo: "auto"},
+		Scan:  Scan{Timeout: 120 * time.Second, Sudo: "auto", MemoryChecks: true, SUIDSearch: true},
 		Store: Store{Path: "~/.local/share/driftkey/driftkey.db", Retention: "90d"},
 		AI:    AI{Redact: true},
 		MCP:   MCP{SaveAnswers: "auto"},

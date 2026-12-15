@@ -26,6 +26,8 @@ type scanOpts struct {
 	sshConfigs []string
 	reviewAll  bool
 	acceptNew  bool
+	noMemory   bool
+	noSUID     bool
 }
 
 func newScanCmd(g *globalOpts) *cobra.Command {
@@ -46,6 +48,8 @@ func newScanCmd(g *globalOpts) *cobra.Command {
 	cmd.Flags().StringArrayVar(&o.sshConfigs, "ssh-config", nil, "extra OpenSSH client config file (repeatable, globs allowed)")
 	cmd.Flags().BoolVar(&o.reviewAll, "review-all", false, "on a first scan, leave every item for review instead of accepting low-risk ones automatically")
 	cmd.Flags().BoolVar(&o.acceptNew, "accept-new-host-keys", false, "trust a host seen for the first time without asking (for scripts); a changed key is still refused")
+	cmd.Flags().BoolVar(&o.noMemory, "no-memory", false, "skip the process memory checks (debugger, odd libraries, preload)")
+	cmd.Flags().BoolVar(&o.noSUID, "no-suid", false, "skip the search for set-user-id programs (the slowest step on a big disk)")
 	return cmd
 }
 
@@ -56,6 +60,12 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 	cfg, err := g.load()
 	if err != nil {
 		return err
+	}
+	if o.noMemory {
+		cfg.Scan.MemoryChecks = false
+	}
+	if o.noSUID {
+		cfg.Scan.SUIDSearch = false
 	}
 	st, err := openStore(ctx, cfg)
 	if err != nil {

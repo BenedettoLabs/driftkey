@@ -48,9 +48,24 @@ type Facts struct {
 	ProcMem []ProcAnomaly `json:"proc_memory,omitempty"`
 }
 
+// Options turns off the collectors that take the most time and work on a big
+// host. A skipped collector is reported in the returned errors, so a scan
+// that skipped one is never taken as proof that something is gone.
+type Options struct {
+	SkipProcessMemory bool
+	SkipSUID          bool
+}
+
+var errSkipped = errors.New("skipped by your settings")
+
 // All runs every collector against t. A collector that fails is recorded in
 // the returned errors and the others still run.
 func All(ctx context.Context, t transport.Transport) (Facts, []error) {
+	return AllWith(ctx, t, Options{})
+}
+
+// AllWith is All with some collectors turned off.
+func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []error) {
 	f := Facts{CollectedAt: time.Now().UTC()}
 	var errs []error
 	record := func(name string, err error) {
@@ -83,10 +98,22 @@ func All(ctx context.Context, t transport.Transport) (Facts, []error) {
 	step("authorized_keys", func() (err error) { f.Keys, err = AuthorizedKeys(ctx, t); return })
 	step("files", func() (err error) { f.Files, err = WatchedFiles(ctx, t); return })
 	step("modules", func() (err error) { f.Modules, err = Modules(ctx, t); return })
-	step("process_memory", func() (err error) { f.ProcMem, err = ProcessMemory(ctx, t); return })
+	step("process_memory", func() (err error) {
+		if o.SkipProcessMemory {
+			return errSkipped
+		}
+		f.ProcMem, err = ProcessMemory(ctx, t)
+		return
+	})
 	// Last: searching the file systems is the slowest step on a big disk, and
 	// must not use up the time the others need.
-	step("suid", func() (err error) { f.SUID, err = SUID(ctx, t); return })
+	step("suid", func() (err error) {
+		if o.SkipSUID {
+			return errSkipped
+		}
+		f.SUID, err = SUID(ctx, t)
+		return
+	})
 	return f, errs
 }
 

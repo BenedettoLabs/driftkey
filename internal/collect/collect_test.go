@@ -431,3 +431,29 @@ func TestParseProcessMemoryFixture(t *testing.T) {
 		t.Errorf("list = %+v", list)
 	}
 }
+
+func TestAllWithSkipsCollectors(t *testing.T) {
+	ft := &fakeTransport{
+		os:   transport.OSInfo{Kernel: "Linux", Hostname: "web"},
+		out:  map[string]transport.Result{"processes": {Stdout: fixture(t, "processes_ubuntu.txt")}},
+		errs: map[string]error{"procmem": errors.New("ran"), "suid": errors.New("ran")},
+	}
+	_, errs := AllWith(context.Background(), ft, Options{SkipProcessMemory: true, SkipSUID: true})
+	var got []string
+	for _, e := range errs {
+		got = append(got, e.Error())
+	}
+	joined := strings.Join(got, "\n")
+	if !strings.Contains(joined, "process_memory: skipped by your settings") || !strings.Contains(joined, "suid: skipped by your settings") ||
+		strings.Contains(joined, "ran") {
+		t.Errorf("errors = %q", got)
+	}
+	_, errs = AllWith(context.Background(), ft, Options{})
+	joined = ""
+	for _, e := range errs {
+		joined += e.Error() + "\n"
+	}
+	if !strings.Contains(joined, "process_memory: ran") || !strings.Contains(joined, "suid: ran") {
+		t.Errorf("errors without skipping = %q", joined)
+	}
+}

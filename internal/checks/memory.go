@@ -112,6 +112,18 @@ func dotnetBundle(path string) bool {
 	return ok && strings.HasPrefix(rest, ".net/") && !strings.Contains(path, "/../")
 }
 
+// benignMemfd reports the memory files that Java's code cache and other JIT
+// compilers map as executable under any program name.
+func benignMemfd(path string) bool {
+	path = trimDeleted(path)
+	for _, n := range []string{"/memfd:doublemapper", "/memfd:JITCode", "/memfd:jit"} {
+		if path == n || strings.HasPrefix(path, n+":") {
+			return true
+		}
+	}
+	return false
+}
+
 func inHome(path string) bool {
 	return strings.HasPrefix(path, "/home/") || strings.HasPrefix(path, "/root/")
 }
@@ -134,7 +146,7 @@ func librarySeverity(comm, path, flags string) Severity {
 	}
 	switch {
 	case has("memfd"):
-		if isRuntime(comm) {
+		if isRuntime(comm) || benignMemfd(path) {
 			return Low
 		}
 		return High

@@ -192,7 +192,9 @@ func Run(ctx context.Context, cfg *config.Config, dest string, o Options) (*Resu
 	}
 	defer t.Close()
 
-	facts, errs := collect.All(ctx, t)
+	facts, errs := collect.AllWith(ctx, t, collect.Options{
+		SkipProcessMemory: !cfg.Scan.MemoryChecks, SkipSUID: !cfg.Scan.SUIDSearch,
+	})
 	return Process(ctx, o.Store, Meta{
 		Target: res.Target, User: res.User, Addr: res.Addr, NewHostKey: res.NewHostKey, StartedAt: res.StartedAt,
 		ReviewAll: o.ReviewAll,

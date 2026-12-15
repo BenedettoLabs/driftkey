@@ -74,7 +74,11 @@ make build
 
 `scan` keeps its results in a local database (see [Baselines](#baselines-and-triage)).
 It prints what it collected (processes, sockets, users, cron, systemd units,
-SSH keys) and any findings, grouped by severity. It exits 0 when there
+SSH keys) and any findings, grouped by severity.
+`--no-memory` skips the process memory checks and `--no-suid` the search for set-user-id
+programs, which is the slowest step on a big disk (`scan.memory_checks` and `scan.suid_search`
+in the config file do the same, for scheduled scans too). A scan that skipped something says so.
+It exits 0 when there
 are no findings, 2 when it reports findings, and 1 when the scan itself failed.
 
 ## Checks
