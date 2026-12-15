@@ -67,7 +67,7 @@ type Check interface {
 
 // All returns every check, in ID order.
 func All() []Check {
-	return []Check{deletedExe{}, hiddenLocation{}, suspiciousParent{}, fakeKernelThread{}, reverseShell{}, preload{}, riskySUID{}}
+	return []Check{deletedExe{}, hiddenLocation{}, suspiciousParent{}, fakeKernelThread{}, reverseShell{}, tracedProcess{}, oddLibrary{}, procPreload{}, preload{}, riskySUID{}}
 }
 
 // RunAll runs every check and returns the findings, highest severity first,

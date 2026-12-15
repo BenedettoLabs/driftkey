@@ -44,6 +44,8 @@ type Facts struct {
 	Files       []WatchedFile `json:"files"`
 	Modules     []Module      `json:"modules"`
 	SUID        []SUIDFile    `json:"suid"`
+	// ProcMem lists what is odd about processes' memory and environment.
+	ProcMem []ProcAnomaly `json:"proc_memory,omitempty"`
 }
 
 // All runs every collector against t. A collector that fails is recorded in
@@ -82,6 +84,7 @@ func All(ctx context.Context, t transport.Transport) (Facts, []error) {
 	step("files", func() (err error) { f.Files, err = WatchedFiles(ctx, t); return })
 	step("modules", func() (err error) { f.Modules, err = Modules(ctx, t); return })
 	step("suid", func() (err error) { f.SUID, err = SUID(ctx, t); return })
+	step("process_memory", func() (err error) { f.ProcMem, err = ProcessMemory(ctx, t); return })
 	return f, errs
 }
 

@@ -3278,7 +3278,7 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
-  var CHECK_COUNT = 5;  // checks P1 to P5
+  var CHECK_COUNT = 8;  // checks P1 to P8
 
   var SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
 

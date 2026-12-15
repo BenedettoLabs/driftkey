@@ -10,7 +10,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 apt-get update -qq
 apt-get install -y -qq docker.io podman uidmap slirp4netns nodejs default-jre-headless nginx php-fpm \
-  postfix socat python3-venv busybox-static tmux screen rsync >/dev/null
+  postfix socat python3-venv busybox-static tmux screen rsync strace libjemalloc2 redis-server >/dev/null
 
 for u in acme portal ci deploy; do id "$u" >/dev/null 2>&1 || useradd --create-home --shell /bin/bash "$u"; done
 
@@ -45,15 +45,42 @@ cat > /srv/node-api/index.js <<'APP'
 require('child_process').exec('sleep 100000', () => {});
 require('http').createServer((q, r) => r.end('api\n')).listen(3100, '127.0.0.1');
 APP
+# The build server also unpacks a native library into /tmp and deletes the
+# file once it is loaded, as JNA and Netty do.
 cat > /opt/ci/Agent.java <<'APP'
+import java.nio.file.*;
 public class Agent {
   public static void main(String[] a) throws Exception {
+    Path lib = Files.createTempFile("libnative-", ".so");
+    try (var s = Files.newDirectoryStream(Paths.get("/usr/lib/aarch64-linux-gnu"), "libz.so.1")) {
+      for (Path p : s) Files.copy(p, lib, StandardCopyOption.REPLACE_EXISTING);
+    }
+    System.load(lib.toString());
+    Files.delete(lib);
     new ProcessBuilder("sh", "-c", "sleep 100000; echo build").inheritIO().start().waitFor();
   }
 }
 APP
 unit node-api www-data "/usr/bin/node /srv/node-api/index.js"
 unit ci-agent ci "/usr/bin/java -Xmx64m /opt/ci/Agent.java"
+
+# A Node service started with jemalloc forced in, as many Node and Ruby
+# deployments do.
+sed s/3100/3101/ /srv/node-api/index.js | grep -v exec > /srv/node-api/index2.js
+cat > /etc/systemd/system/cache2.service <<UNIT
+[Service]
+User=www-data
+Environment=LD_PRELOAD=libjemalloc.so.2
+ExecStart=/usr/bin/node /srv/node-api/index2.js
+[Install]
+WantedBy=multi-user.target
+UNIT
+# A Python extension module in a virtual environment, loaded by a worker.
+ext=/srv/portal/.venv/lib/python3/site-packages/speedups
+install -d -o portal -g portal "$ext"
+cp /usr/lib/aarch64-linux-gnu/libz.so.1 "$ext/_speedups.so"
+chown portal:portal "$ext/_speedups.so"
+unit pyworker portal "/srv/portal/.venv/bin/python -c \"import ctypes,time; ctypes.CDLL('$ext/_speedups.so'); time.sleep(10**6)\""
 
 # A PHP page that runs a slow external tool, which is a shell started by the
 # PHP workers.
@@ -84,7 +111,7 @@ chown -R deploy:deploy /home/deploy
 
 systemctl daemon-reload
 fpm=$(systemctl list-unit-files --no-legend "php*-fpm.service" | awk "NR==1{print \$1}")
-systemctl enable --now acmed portal node-api ci-agent forward nginx "$fpm" postfix docker >/dev/null
+systemctl enable --now acmed portal node-api ci-agent forward nginx "$fpm" postfix docker cache2 pyworker >/dev/null
 systemctl restart nginx
 
 start() { # user, program...: run a program detached
@@ -101,6 +128,9 @@ setsid nohup /app/.venv/bin/python3 -e "$sleepjs" </dev/null >/dev/null 2>&1 &
 setsid nohup /tmp/.mount_ab12cd/usr/bin/app -e "$sleepjs" </dev/null >/dev/null 2>&1 &
 setsid nohup /tmp/go-build2468013579/b001/exe/main -e "$sleepjs" </dev/null >/dev/null 2>&1 &
 start deploy tmux new-session -d -s work
+
+# An administrator tracing a service for a while.
+systemd-run -q --unit dk-strace strace -p "$(pgrep -o -x nginx)" -o /dev/null || true
 
 # A request that keeps a PHP worker busy, and a client that holds a
 # connection open through the forwarder.

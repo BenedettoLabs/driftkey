@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -372,5 +373,61 @@ func TestParseModules(t *testing.T) {
 	mods := ParseModules(fixture(t, "modules_ubuntu.txt"))
 	if len(mods) != 3 || mods[2].Name != "vboxguest" || mods[2].Taint != "OE" || mods[0].Taint != "" {
 		t.Errorf("modules = %+v", mods)
+	}
+}
+
+func TestParseProcessMemory(t *testing.T) {
+	good := "library\t10\ttemp,deleted\t/tmp/a b.so (deleted)\n" +
+		"traced\t11\t77\tgdb\n" +
+		"preload\t12\tLD_PRELOAD\t/tmp/x.so:/usr/lib/y.so\n"
+	list, err := ParseProcessMemory([]byte(good + "#END\n"))
+	if err != nil || len(list) != 3 {
+		t.Fatalf("got %d, %v", len(list), err)
+	}
+	if list[0].Value != "/tmp/a b.so (deleted)" || list[0].Flags != "temp,deleted" || list[1].Flags != "77" || list[2].Value != "/tmp/x.so:/usr/lib/y.so" {
+		t.Errorf("list = %+v", list)
+	}
+	for name, tc := range map[string]struct {
+		in      string
+		n       int
+		wantErr bool
+	}{
+		"empty":          {"", 0, true},
+		"no end marker":  {good, 3, true},
+		"short record":   {"library\t10\ttemp\n#END\n", 0, false},
+		"bad pid":        {"library\tx\ttemp\t/tmp/a\n#END\n", 0, false},
+		"zero pid":       {"library\t0\ttemp\t/tmp/a\n#END\n", 0, false},
+		"unknown kind":   {"other\t10\ta\tb\n#END\n", 0, false},
+		"bad tracer pid": {"traced\t10\tabc\tgdb\n#END\n", 0, false},
+		"tab in value":   {"library\t10\ttemp\t/tmp/a\tb\n#END\n", 1, false},
+		"noise":          {"garbage\n\x00\xff\n" + good + "#END\n", 3, false},
+		"stops at end":   {good + "#END\n" + good, 3, false},
+		"no awk":         {"#NOAWK\n" + good + "#END\n", 3, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := ParseProcessMemory([]byte(tc.in))
+			if len(got) != tc.n || (err != nil) != tc.wantErr {
+				t.Errorf("got %d, err %v; want %d, err %v", len(got), err, tc.n, tc.wantErr)
+			}
+		})
+	}
+	if l, _ := ParseProcessMemory([]byte("library\t10\ttemp\t/tmp/a\x01b\xff\n#END\n")); len(l) != 1 || strings.ContainsAny(l[0].Value, "\x01") {
+		t.Errorf("value not cleaned: %+v", l)
+	}
+}
+
+func TestParseProcessMemoryFixture(t *testing.T) {
+	list, err := ParseProcessMemory(fixture(t, "procmem_ubuntu.txt"))
+	if err != nil || len(list) != 4 {
+		t.Fatalf("got %d, %v", len(list), err)
+	}
+	want := []ProcAnomaly{
+		{PID: 445376, Kind: "library", Flags: "hidden", Value: "/srv/portal/.venv/lib/python3/site-packages/speedups/_speedups.so"},
+		{PID: 450625, Kind: "traced", Flags: "450646", Value: "strace"},
+		{PID: 450786, Kind: "library", Flags: "temp,deleted", Value: "/tmp/libnative-850602644696569537.so (deleted)"},
+		{PID: 451010, Kind: "preload", Flags: "LD_PRELOAD", Value: "libjemalloc.so.2"},
+	}
+	if !reflect.DeepEqual(list, want) {
+		t.Errorf("list = %+v", list)
 	}
 }

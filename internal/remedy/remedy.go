@@ -96,6 +96,47 @@ func For(f checks.Finding) *Guide {
 			Verify: "Rescan the host. A reverse shell means someone had a live session: plan a full investigation, not just this fix.",
 			Note:   evidenceNote,
 		}
+	case "P6":
+		tracer := digits(e["tracer_pid"])
+		g = &Guide{
+			Investigate: []Step{
+				{Text: "See the process and the program that is attached to it.", Command: "ps -o pid,ppid,user,lstart,cmd -p " + pid + "; ps -o pid,ppid,user,lstart,cmd -p " + tracer},
+				{Text: "Find who started the debugger.", Command: "pstree -sp " + tracer + "; last -n 20"},
+			},
+			Contain: []Step{
+				{Text: "If nobody on your team is debugging it, stop the attached program.", Command: "sudo kill " + tracer},
+				{Text: "A debugger can read passwords and keys out of the process. If it was not yours, restart the process and change the credentials it handles."},
+			},
+			Verify: "Rescan the host: the process should have no debugger attached.",
+			Note:   evidenceNote,
+		}
+	case "P7":
+		g = &Guide{
+			Investigate: []Step{
+				{Text: "List the odd libraries the process has loaded.", Command: "sudo grep -E 'deleted|/tmp/|/var/tmp/|/dev/shm/|memfd:|/\\.' /proc/" + pid + "/maps"},
+				{Text: "See the process, its parent and when it started.", Command: "ps -o pid,ppid,user,lstart,cmd -p " + pid},
+				{Text: "Check whether a package owns the library file, if it still exists.", Command: "dpkg -S " + q(e["library"]) + " || rpm -qf " + q(e["library"])},
+			},
+			Contain: []Step{
+				{Text: "Save a copy of the library if it is still on disk, then stop the process.", Command: "sudo cp " + q(e["library"]) + " /root/evidence-" + pid + ".so; sudo kill " + pid},
+			},
+			Verify: "Rescan the host: the finding should be gone. If it comes back, something restarts the process with the same library.",
+			Note:   evidenceNote,
+		}
+	case "P8":
+		g = &Guide{
+			Investigate: []Step{
+				{Text: "See the library settings the process was started with.", Command: "sudo tr '\\0' '\\n' < /proc/" + pid + "/environ | grep -E '^LD_(PRELOAD|AUDIT)='"},
+				{Text: "See the process, its parent and when it started.", Command: "ps -o pid,ppid,user,lstart,cmd -p " + pid},
+				{Text: "Check whether a package owns the library.", Command: "dpkg -S " + q(e["library"]) + " || rpm -qf " + q(e["library"])},
+			},
+			Contain: []Step{
+				{Text: "Find what sets it: the service's Environment= lines, a shell startup file or a wrapper script, and remove it there."},
+				{Text: "Stop the process once you have the evidence.", Command: "sudo kill " + pid},
+			},
+			Verify: "Rescan the host. Restart the service from a clean setting and check that the finding does not return.",
+			Note:   evidenceNote,
+		}
 	case "N1":
 		port := digits(e["port"])
 		g = &Guide{

@@ -67,6 +67,63 @@ done
 printf "#END\n"
 `
 
+// procmemScript prints what is odd about each process's memory and
+// environment, one tab-separated line each:
+//
+//	traced   pid  tracer-pid  tracer-name
+//	library  pid  flags       path   (an executable file mapping that is deleted, in a temporary or hidden folder, or from memory;
+//	                                 deleted system libraries are left out, they are what a package update leaves)
+//	preload  pid  variable    value  (LD_PRELOAD or LD_AUDIT in the process's own environment)
+//
+// followed by "#END". Only these lines leave the host: the rest of a process's
+// environment is read here and dropped, because it can hold secrets. A system
+// without awk prints "#NOAWK" and skips the library lines.
+const procmemScript = cfunc + `prog=$(cat <<"AWK"
+{
+  path = $6
+  for (i = 7; i <= NF; i++) path = path " " $i
+  if (substr(path, 1, 1) != "/" || substr($2, 3, 1) != "x" || path == exe) next
+  if (path ~ /^\/(SYSV|anon_hugepage|dev\/zero|drm)/) next
+  f = ""
+  if (path ~ /^\/memfd:/) f = "memfd"
+  else if (path ~ /^\/(tmp|var\/tmp|dev\/shm)\//) f = "temp"
+  else if (path ~ /\/\.[^\/.]|\/\.\.[^\/]/) f = "hidden"
+  if (path ~ / \(deleted\)$/) f = (f == "" ? "deleted" : f ",deleted")
+  if (f == "deleted" && path ~ /^\/(usr|lib)/) next
+  if (f == "" || seen[path]++ || ++n > 20) next
+  printf "library\t%s\t%s\t%s\n", pid, f, path
+}
+AWK
+)
+awk=1
+command -v awk >/dev/null 2>&1 || { awk=; printf "#NOAWK\n"; }
+for d in /proc/[0-9]*; do
+  p=${d#/proc/}
+  if [ "$p" = "$$" ]; then continue; fi
+  t=0
+  while read -r k v; do
+    case $k in
+      TracerPid:) t=$v;;
+    esac
+  done 2>/dev/null < "$d/status" || continue
+  case $t in
+    0|"") ;;
+    *[!0-9]*) ;;
+    *) tc=; IFS= read -r tc 2>/dev/null < "/proc/$t/comm"; v=$tc; c; printf "traced\t%s\t%s\t%s\n" "$p" "$t" "$v";;
+  esac
+  if [ -n "$awk" ]; then
+    v=$(readlink "$d/exe" 2>/dev/null); c
+    awk -v pid="$p" -v exe="$v" -v n=0 "$prog" "$d/maps" 2>/dev/null | head -n 20
+  fi
+  tr "\0" "\n" 2>/dev/null < "$d/environ" | while IFS= read -r l; do
+    case $l in
+      LD_PRELOAD=*|LD_AUDIT=*) k=${l%%=*}; v=${l#*=}; c; printf "preload\t%s\t%s\t%s\n" "$p" "$k" "$v";;
+    esac
+  done
+done
+printf "#END\n"
+`
+
 // socketsScript lists TCP and UDP sockets with ss. Old ss has no -H (its
 // header line is skipped by the parser), and minimal systems have only
 // netstat.

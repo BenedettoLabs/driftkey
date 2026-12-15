@@ -51,6 +51,9 @@ FreeBSD, macOS and Windows targets are not supported.
 | Kernel modules | Yes | Yes | Yes | Yes | Code |
 | Set-user-ID programs | Yes | Yes | Yes | Yes | Code |
 
+The process memory checks (P6 to P8) were also run on Ubuntu 22.04 and 26.04, Debian 12 and Alpine, which cover
+the `awk` of Ubuntu and Debian (mawk, gawk) and of BusyBox.
+
 To repeat the tests: `lab/lab.sh distro <lima-template> ...`
 
 **False-alarm testing.** Two lab servers were filled with ordinary software and scanned,
@@ -72,15 +75,18 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   activated script) looks like a bind shell and is reported as critical.
 - Busy machines can raise alerts for legitimate agents that run from `/tmp` or hand a
   script a network socket.
-- Driftkey checks what is on a host and how its processes are set up, not what is in
-  their memory. It does not read memory maps, so code injected into a legitimate
-  program, memory that is both writable and executable, a deleted library still loaded,
-  and a process whose program was hollowed out are not detected. It also does not read a
-  process's own `LD_PRELOAD` setting, check whether another process is debugging it, or
-  scan for malware signatures. It does catch programs started from memory or whose file
-  was deleted (P1), libraries forced in through `/etc/ld.so.preload` (S5), new kernel
-  modules (S6), and a hijacked service that starts a shell or hands one a network
-  connection (P3, P5).
+- Driftkey does not scan process memory for malware. It reads what the system reports
+  about each process: whether a debugger is attached (P6), which executable libraries are
+  loaded from deleted files, temporary or hidden folders, or memory (P7), and whether
+  `LD_PRELOAD` or `LD_AUDIT` is set in its own environment (P8), as well as programs
+  started from memory or whose file was deleted (P1), libraries forced in through
+  `/etc/ld.so.preload` (S5), new kernel modules (S6), and a hijacked service that starts a
+  shell or hands one a network connection (P3, P5). It does not detect code injected into
+  anonymous memory, memory that is both writable and executable, or a process whose
+  program was hollowed out, and it does not scan for malware signatures.
+- Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
+  A program that overwrites its own environment, as Redis and some other servers do,
+  hides its `LD_PRELOAD` setting from P8.
 - Accounts from LDAP, SSSD or other directory services are not listed.
 - Not collected: `at` jobs, the scripts in `/etc/cron.hourly` and its
   siblings, `/etc/anacrontab`, and OpenRC runlevel settings.

@@ -30,7 +30,7 @@ func runCheck(t *testing.T, id string, f collect.Facts) []Finding {
 }
 
 func TestChecksMetadata(t *testing.T) {
-	want := map[string]string{"P1": "T1070.004", "P2": "T1105", "P3": "T1505.003", "P4": "T1036.004", "P5": "T1059.004", "S5": "T1574.006", "A3": "T1548.001"}
+	want := map[string]string{"P1": "T1070.004", "P2": "T1105", "P3": "T1505.003", "P4": "T1036.004", "P5": "T1059.004", "P6": "T1055.008", "P7": "T1055.001", "P8": "T1574.006", "S5": "T1574.006", "A3": "T1548.001"}
 	got := map[string]string{}
 	for _, c := range All() {
 		got[c.ID()] = c.Technique()
@@ -410,4 +410,124 @@ func TestA3RiskySUID(t *testing.T) {
 			t.Errorf("%s: %+v", tc.path, got)
 		}
 	}
+}
+
+func memFacts(procs []collect.Process, mem ...collect.ProcAnomaly) collect.Facts {
+	f := facts(procs...)
+	f.ProcMem = mem
+	return f
+}
+
+func TestP6TracedProcess(t *testing.T) {
+	for _, tc := range []struct {
+		name, comm, tracer string
+		sev                Severity
+	}{
+		{"gdb on an app", "myapp", "gdb", Low},
+		{"strace on an app", "nginx", "strace", Low},
+		{"unknown tracer", "myapp", "xyz", Medium},
+		{"no tracer name", "myapp", "", Medium},
+		{"strace on sshd", "sshd", "strace", High},
+		{"unknown tracer on sudo", "sudo", "xyz", High},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := memFacts([]collect.Process{proc(10, 1, tc.comm, "/usr/sbin/"+tc.comm, tc.comm)},
+				collect.ProcAnomaly{PID: 10, Kind: "traced", Flags: "77", Value: tc.tracer})
+			got := runCheck(t, "P6", f)
+			if len(got) != 1 || got[0].Severity != tc.sev || got[0].Evidence["tracer_pid"] != "77" {
+				t.Fatalf("got %+v, want one %v finding", got, tc.sev)
+			}
+			if strings.Contains(got[0].Key, "10") && !strings.Contains(got[0].Key, "/usr/sbin/") {
+				t.Errorf("key must not hold the pid: %q", got[0].Key)
+			}
+		})
+	}
+	t.Run("not traced, other kinds, unknown process", func(t *testing.T) {
+		f := memFacts(nil, collect.ProcAnomaly{PID: 5, Kind: "library", Flags: "temp", Value: "/tmp/x.so"},
+			collect.ProcAnomaly{PID: 6, Kind: "traced", Flags: "9", Value: "gdb"})
+		if got := runCheck(t, "P6", f); len(got) != 1 || got[0].Severity != Low {
+			t.Errorf("got %+v", got)
+		}
+	})
+}
+
+func TestP7OddLibraries(t *testing.T) {
+	for _, tc := range []struct {
+		name, comm, flags, path string
+		sev                     Severity
+	}{
+		{"memfd in a daemon", "sshd", "memfd", "/memfd:x (deleted)", High},
+		{"memfd in chrome", "chrome", "memfd", "/memfd:x", Low},
+		{"temp in a daemon", "nginx", "temp,deleted", "/tmp/evil.so (deleted)", High},
+		{"temp in java", "java", "temp,deleted", "/tmp/libnetty-123.so (deleted)", Low},
+		{"temp in python", "python3.12", "temp", "/tmp/x.so", Low},
+		{"pyinstaller", "app", "temp", "/tmp/_MEI4gh2/libz.so", Low},
+		{"dev shm in a daemon", "redis-server", "temp", "/dev/shm/a.so", High},
+		{"hidden in venv", "python3", "hidden", "/app/.venv/lib/python3.12/site-packages/numpy/_m.so", Low},
+		{"hidden in home", "app", "hidden", "/home/u/.local/lib/x.so", Medium},
+		{"hidden in tool folder", "app", "hidden", "/home/u/.nvm/versions/node/v22/lib/x.so", Low},
+		{"hidden in opt", "app", "hidden", "/opt/.x/lib.so", High},
+		{"deleted in opt", "app", "deleted", "/opt/app/lib/libfoo.so (deleted)", Medium},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := memFacts([]collect.Process{proc(10, 1, tc.comm, "/usr/bin/"+tc.comm, tc.comm)},
+				collect.ProcAnomaly{PID: 10, Kind: "library", Flags: tc.flags, Value: tc.path})
+			got := runCheck(t, "P7", f)
+			if len(got) != 1 || got[0].Severity != tc.sev {
+				t.Fatalf("got %+v, want one %v finding", got, tc.sev)
+			}
+			if strings.Contains(got[0].Key, "(deleted)") {
+				t.Errorf("key: %q", got[0].Key)
+			}
+		})
+	}
+	t.Run("one finding per process, worst library first, stable key", func(t *testing.T) {
+		mk := func(n string) collect.Facts {
+			return memFacts([]collect.Process{proc(10, 1, "nginx", "/usr/sbin/nginx", "nginx")},
+				collect.ProcAnomaly{PID: 10, Kind: "library", Flags: "deleted", Value: "/opt/a/lib" + n + ".so (deleted)"},
+				collect.ProcAnomaly{PID: 10, Kind: "library", Flags: "temp", Value: "/tmp/evil" + n + ".so"})
+		}
+		a, b := runCheck(t, "P7", mk("1")), runCheck(t, "P7", mk("22"))
+		if len(a) != 1 || a[0].Severity != High || !strings.Contains(a[0].Title, "/tmp/evil1.so") || !strings.Contains(a[0].Title, "1 more") {
+			t.Fatalf("got %+v", a)
+		}
+		if a[0].Key != b[0].Key {
+			t.Errorf("keys differ for the same library with another number: %q %q", a[0].Key, b[0].Key)
+		}
+	})
+}
+
+func TestP8ProcessPreload(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		sev         Severity
+	}{
+		{"jemalloc in system dir", "/usr/lib/aarch64-linux-gnu/libjemalloc.so.2", Low},
+		{"jemalloc by bare name", "libjemalloc.so.2", Low},
+		{"other bare name", "libfoo.so", Medium},
+		{"other system lib", "/usr/lib/libfoo.so", Medium},
+		{"tmp library", "/tmp/.x.so", High},
+		{"dev shm", "/dev/shm/a.so", High},
+		{"home library", "/home/u/lib.so", High},
+		{"hidden folder elsewhere", "/opt/.x/lib.so", High},
+		{"relative path traversal", "/usr/lib/../../tmp/x.so", High},
+		{"unknown location", "/srv/data/x.so", High},
+		{"two libraries, worst wins", "/usr/lib/libjemalloc.so.2:/tmp/x.so", High},
+		{"separated by spaces", "libjemalloc.so.2 libfaketime.so.1", Low},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := memFacts([]collect.Process{proc(10, 1, "redis-server", "/usr/bin/redis-server", "redis-server")},
+				collect.ProcAnomaly{PID: 10, Kind: "preload", Flags: "LD_PRELOAD", Value: tc.value})
+			got := runCheck(t, "P8", f)
+			if len(got) != 1 || got[0].Severity != tc.sev {
+				t.Fatalf("got %+v, want one %v finding", got, tc.sev)
+			}
+		})
+	}
+	t.Run("empty value", func(t *testing.T) {
+		f := memFacts(nil, collect.ProcAnomaly{PID: 10, Kind: "preload", Flags: "LD_PRELOAD", Value: "  "})
+		if got := runCheck(t, "P8", f); len(got) != 0 {
+			t.Errorf("got %+v", got)
+		}
+	})
 }

@@ -92,6 +92,12 @@ func WatchedFiles() Command {
 	return script("watched-files", watchedFilesScript, true)
 }
 
+// ProcessMemory lists processes with a debugger attached, executable
+// libraries from odd places, and a preload set in their own environment.
+func ProcessMemory() Command {
+	return script("procmem", procmemScript, true)
+}
+
 // KernelModules reads the loaded kernel modules.
 func KernelModules() Command {
 	return Command{id: "modules", argv: []string{"cat", "/proc/modules"}}
