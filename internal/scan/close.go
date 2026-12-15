@@ -19,7 +19,7 @@ import (
 )
 
 // ErrStillThere means an incident cannot be resolved yet.
-var ErrStillThere = errors.New("still on the host")
+var ErrStillThere = errors.New("Not resolved yet")
 
 // ClosedRecord is what is kept of a closed incident.
 type ClosedRecord struct {
