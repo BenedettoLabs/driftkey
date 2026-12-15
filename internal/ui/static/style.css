@@ -114,6 +114,10 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .topbar-right { position: relative; display: flex; align-items: center; }
 .topbar-right svg { vertical-align: -3px; }
 .settings-link { text-decoration: none; }
+.maker { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; color: var(--muted); margin-right: 14px; }
+.maker svg { color: var(--accent); flex: none; }
+.maker-about { font-size: 15px; color: var(--text); margin: 0 0 10px; }
+@media (max-width: 640px) { .topbar .maker-name { display: none; } }
 .settings-link[aria-current="page"] { border-color: var(--accent); color: var(--accent); }
 .settings-page { display: flex; flex-direction: column; gap: 14px; max-width: 720px; margin-top: 16px; }
 .settings-row { display: flex; align-items: center; gap: 12px; margin: 8px 0; }

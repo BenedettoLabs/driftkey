@@ -63,6 +63,8 @@ SSH config.
 
 ## Build from source
 
+You need the Go version named in `go.mod`, or newer.
+
 ```sh
 make build
 ./bin/driftkey scan myserver          # any host alias from ~/.ssh/config
@@ -79,7 +81,7 @@ are no findings, 2 when it reports findings, and 1 when the scan itself failed.
 
 | ID | ATT&CK | Severity | What it looks for |
 |----|--------|----------|-------------------|
-| P1 | T1070.004 | high (medium under /usr, /lib) | process whose program file was deleted |
+| P1 | T1070.004 | high (medium under /usr, /lib; low if a newer file replaced it there) | process whose program file was deleted |
 | P2 | T1105 | high | process running from /tmp, /var/tmp, /dev/shm or a hidden path |
 | P3 | T1505.003 | high | shell or download tool started by nginx, apache, php-fpm, a database, java or node |
 | P4 | T1036.004 | high | process disguised as a kernel thread (`[kworker/...]` with a real program behind it) |
@@ -90,9 +92,15 @@ are no findings, 2 when it reports findings, and 1 when the scan itself failed.
 | S3 | T1098.004 | high | new SSH authorized key |
 | A1 | T1136.001 | high (critical for uid 0) | new local account |
 | X1 | T1036 | low | program running that was never seen on this host |
+| S4 | T1546.004 | medium (high for risky lines) | new or changed shell startup file |
+| A2 | T1548.003 | high | new or changed sudo rules |
+| S5 | T1574.006 | critical | any library in `/etc/ld.so.preload` |
+| S6 | T1547.006 | medium (high if unsigned or out of tree) | new kernel module |
+| A3 | T1548.001 | high | set-user-id program in a temporary, home or hidden folder, or a new one anywhere |
 
-P1-P5 look at one scan. N1, S1-S3, A1 and X1 compare the scan with the host's baseline, so
-they only appear once a baseline exists.
+P1-P5, S5 and A3's folder rule look at one scan. N1, S1-S4, S6, A1, A2, X1 and new
+set-user-id programs compare the scan with the host's baseline, so they only appear once a
+baseline exists.
 
 ### Baselines and triage
 
@@ -207,7 +215,7 @@ optional AI explanation when something new appears. Schedules run while the web
 interface is running, and only scan hosts you have already scanned once by hand.
 
 **Supported systems.** Linux targets; tested on Ubuntu, Rocky, Fedora, openSUSE and
-Alpine (arm64). See the
+Alpine and Debian (mostly arm64). See the
 [coverage matrix](docs/COVERAGE.md) for other distributions and known gaps.
 
 ### Incidents across hosts
@@ -356,4 +364,4 @@ every scenario in `lab/scenarios/` and prints PASS or FAIL for each. To try one 
 
 Apache License 2.0. See [LICENSE](LICENSE).
 
-Driftkey is built by Benedetto Labs.
+Driftkey is built by BenedettoLabs.

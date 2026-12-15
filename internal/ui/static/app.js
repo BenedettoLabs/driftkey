@@ -2273,6 +2273,10 @@
     function aboutCard() {
       var c = card('About');
       var i = state.info || {};
+      // The logo is drawn once, in the top bar, and copied here.
+      var mark = document.querySelector('.topbar .maker svg');
+      c.body.appendChild(el('p', { class: 'maker maker-about' }, mark ? mark.cloneNode(true) : null,
+        el('span', { text: 'Driftkey by BenedettoLabs' })));
       var hosts = i.host_limit ? i.hosts_used + ' of ' + i.host_limit : '';
       c.body.appendChild(el('dl', { class: 'settings-about small' }, [['Version', i.version], ['Edition', i.edition], ['Hosts', hosts], ['Your data', i.data_path]].map(function (row) {
         return row[1] ? [el('dt', { text: row[0] }), el('dd', { class: row[0] === 'Your data' ? 'mono' : '', text: String(row[1]) })] : null;

@@ -55,8 +55,9 @@ To repeat the tests: `lab/lab.sh distro <lima-template> ...`
 
 ## Known gaps
 
-- A program replaced by a package update while it is still running is reported as
-  "deleted program" until it is restarted.
+- A program replaced by a package update while it is still running is reported at low
+  severity until it is restarted. If the update removed the file or moved it, as a new
+  version folder does, it still shows as a deleted program.
 - Busy machines can raise alerts for legitimate agents that run from `/tmp` or hand a
   script a network socket.
 - Accounts from LDAP, SSSD or other directory services are not listed.

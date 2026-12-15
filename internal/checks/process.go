@@ -76,8 +76,24 @@ func (c deletedExe) Run(f collect.Facts) []Finding {
 		}
 		path := trimDeleted(p.Exe)
 		sev := High
-		if underAny(path, "/usr/", "/lib/", "/lib32/", "/lib64/") {
+		system := underAny(path, "/usr/", "/lib/", "/lib32/", "/lib64/")
+		if system {
 			sev = Medium
+		}
+		// A new file in a system folder, which only root can write, is what
+		// a package update leaves behind.
+		if system && p.Replaced {
+			ev := evidence(p)
+			ev["replaced"] = "yes"
+			out = append(out, Finding{
+				CheckID: c.ID(), Technique: c.Technique(), Severity: Low,
+				Title: "Program was replaced while still running: " + path,
+				Detail: "A newer file is at the program's path, which is what a package upgrade leaves until the service " +
+					"restarts. Restart it. If nothing was upgraded, find out who replaced the file: it takes root.",
+				Evidence: ev,
+				Key:      exeKey(c.ID(), p),
+			})
+			continue
 		}
 		out = append(out, Finding{
 			CheckID: c.ID(), Technique: c.Technique(), Severity: sev,

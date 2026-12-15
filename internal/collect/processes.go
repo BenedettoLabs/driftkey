@@ -27,6 +27,8 @@ type Process struct {
 	FD1     string `json:"fd1"`
 	FD2     string `json:"fd2"`
 	Cmdline string `json:"cmdline"`
+	// Replaced says a deleted program's path holds a file again.
+	Replaced bool `json:"replaced,omitempty"`
 }
 
 // Processes lists running processes, resolving owners with users.
@@ -42,7 +44,7 @@ func Processes(ctx context.Context, t transport.Transport, users []User) ([]Proc
 
 // ParseProcesses parses the output of the process script: one line per
 // process with ten tab-separated fields (pid, ppid, uid, comm, exe, cwd,
-// fd0, fd1, fd2, cmdline), then "#END". Lines that do not fit are skipped.
+// fd0, fd1, fd2, cmdline) and sometimes an eleventh, "replaced", then "#END". Lines that do not fit are skipped.
 // The result is returned with an error when the end marker is missing.
 func ParseProcesses(out []byte) ([]Process, error) {
 	var (
@@ -61,7 +63,8 @@ func ParseProcesses(out []byte) ([]Process, error) {
 			return false
 		}
 		f := strings.Split(line, "\t")
-		if len(f) != 10 {
+		replaced := len(f) == 11 && f[10] == "replaced"
+		if len(f) != 10 && !replaced {
 			skipped++
 			return true
 		}
@@ -76,7 +79,7 @@ func ParseProcesses(out []byte) ([]Process, error) {
 			PID: pid, PPID: ppid, UID: uid,
 			Comm: clean(f[3]), Exe: clean(f[4]), Cwd: clean(f[5]),
 			FD0: clean(f[6]), FD1: clean(f[7]), FD2: clean(f[8]),
-			Cmdline: strings.TrimSpace(clean(f[9])),
+			Cmdline: strings.TrimSpace(clean(f[9])), Replaced: replaced,
 		})
 		return true
 	})

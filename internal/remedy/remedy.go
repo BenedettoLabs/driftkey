@@ -41,6 +41,17 @@ func For(f checks.Finding) *Guide {
 	var g *Guide
 	switch f.CheckID {
 	case "P1", "P2", "P4":
+		if f.CheckID == "P1" && e["replaced"] == "yes" {
+			g = &Guide{
+				Investigate: []Step{
+					{Text: "Check that a package update replaced it.", Command: "grep -h -i -E 'upgrade|updated' /var/log/dpkg.log /var/log/dnf.rpm.log 2>/dev/null | tail -n 30"},
+					{Text: "Find the service the process belongs to.", Command: "systemctl status " + pid},
+				},
+				Contain: []Step{{Text: "Restart that service, or the host, so the new program runs."}},
+				Verify:  "Rescan the host: the finding should be gone.",
+			}
+			break
+		}
 		exe := strings.TrimSuffix(e["exe"], " (deleted)")
 		g = &Guide{
 			Investigate: []Step{

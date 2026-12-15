@@ -40,6 +40,11 @@ func TestChecksMetadata(t *testing.T) {
 	}
 }
 
+func replaced(p collect.Process) collect.Process {
+	p.Replaced = true
+	return p
+}
+
 func TestP1DeletedExecutable(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -50,6 +55,8 @@ func TestP1DeletedExecutable(t *testing.T) {
 		{"deleted in tmp", proc(10, 1, "x", "/tmp/.x (deleted)", "x"), High, "P1:/tmp/.x"},
 		{"deleted in home", proc(10, 1, "x", "/home/u/bin/x (deleted)", "x"), High, "P1:/home/u/bin/x"},
 		{"deleted by upgrade in usr", proc(10, 1, "sshd", "/usr/sbin/sshd (deleted)", "sshd"), Medium, "P1:/usr/sbin/sshd"},
+		{"replaced by an update", replaced(proc(10, 1, "sshd", "/usr/sbin/sshd (deleted)", "sshd")), Low, "P1:/usr/sbin/sshd"},
+		{"replaced outside the system folders", replaced(proc(10, 1, "x", "/tmp/.x (deleted)", "x")), High, "P1:/tmp/.x"},
 		{"deleted in lib", proc(10, 1, "x", "/lib/systemd/systemd-logind (deleted)", "x"), Medium, "P1:/lib/systemd/systemd-logind"},
 		{"library-like name is not /lib/", proc(10, 1, "x", "/library/x (deleted)", "x"), High, "P1:/library/x"},
 		{"memfd", proc(10, 1, "x", "/memfd:payload (deleted)", "x"), High, "P1:/memfd:payload"},

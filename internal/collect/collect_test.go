@@ -78,6 +78,7 @@ func TestParseProcessesHostileInput(t *testing.T) {
 		"noise then good": {"garbage\n\x00\xff\xfe\n" + good + "#END\n", 1, false},
 		"binary in value": {"5\t1\t0\ts\xffh\t/bin/sh\t/\t\t\t\tsh\x01\n#END\n", 1, false},
 		"stops at end":    {good + "#END\n" + good, 1, false},
+		"replaced":        {strings.TrimSuffix(good, "\n") + "\treplaced\n#END\n", 1, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			procs, err := ParseProcesses([]byte(tc.in))

@@ -26,7 +26,10 @@ printf "DKMARK %s\n" "$M"
 
 // processesScript prints one tab-separated line per process:
 //
-//	pid ppid uid comm exe cwd fd0 fd1 fd2 cmdline
+//	pid ppid uid comm exe cwd fd0 fd1 fd2 cmdline [replaced]
+//
+// The last field is added when the program file was removed but a file is at
+// its path again, as after a package update.
 //
 // followed by a final "#END" line so a cut-off run is detectable. It skips
 // its own shell and any process that vanishes while being read.
@@ -48,7 +51,11 @@ const processesScript = cfunc + `for d in /proc/[0-9]*; do
   v=$(readlink "$d/fd/1" 2>/dev/null); c; f1=$v
   v=$(readlink "$d/fd/2" 2>/dev/null); c; f2=$v
   v=$(tr "[:cntrl:]" " " 2>/dev/null < "$d/cmdline" | head -c 4096)
-  printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" "$p" "$ppid" "$uid" "$comm" "$exe" "$cwd" "$f0" "$f1" "$f2" "$v"
+  r=
+  case $exe in
+    *" (deleted)") if [ -f "$d/root${exe%" (deleted)"}" ]; then r="\treplaced"; fi;;
+  esac
+  printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s%b\n" "$p" "$ppid" "$uid" "$comm" "$exe" "$cwd" "$f0" "$f1" "$f2" "$v" "$r"
 done
 printf "#END\n"
 `
