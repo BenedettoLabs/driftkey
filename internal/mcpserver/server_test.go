@@ -289,8 +289,39 @@ func TestProposeChecks(t *testing.T) {
 	if len(inv.Rounds[0].Results) != 0 {
 		t.Error("something ran")
 	}
-	if _, isErr := call(t, cs, "propose_checks", map[string]any{"host": "web-1", "checks": []map[string]string{{"check": "ssh_log", "why": "x"}}}); !isErr {
-		t.Error("proposed over checks already waiting")
+	// Checks still waiting are joined, not repeated.
+	text, isErr = call(t, cs, "propose_checks", map[string]any{"host": "web-1", "checks": []map[string]string{
+		{"check": "ssh_log", "why": "x"}, {"check": "user_info", "arg": "backdoor", "why": "again"}}})
+	if isErr || !strings.Contains(text, `"waiting_for_approval":2`) || !strings.Contains(text, "already proposed") {
+		t.Errorf("join waiting: %v %s", isErr, text)
+	}
+	joined, _ := scan.LoadInvestigation(ctx, st, "", scan.HostScope("web-1"))
+	if joined.ID != inv.ID || len(joined.Rounds) != 1 || len(joined.Rounds[0].Proposed) != 2 {
+		t.Fatalf("joined: %+v", joined)
+	}
+	// After a run, the next proposal is a new round of the same case.
+	run := func(_ context.Context, _ string, cmds []transport.Command) ([]transport.Result, []error) {
+		return make([]transport.Result, len(cmds)), make([]error, len(cmds))
+	}
+	if err := joined.Run(ctx, run, []int{0}); err != nil {
+		t.Fatal(err)
+	}
+	if err := joined.Save(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	if text, isErr := call(t, cs, "propose_checks", map[string]any{"host": "web-1", "checks": []map[string]string{{"check": "ssh_log", "why": "x"}}}); !isErr {
+		t.Errorf("proposed while results are being read: %s", text)
+	}
+	joined.Status = scan.InvDone
+	if err := joined.Save(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	if text, isErr := call(t, cs, "propose_checks", map[string]any{"host": "web-1", "checks": []map[string]string{{"check": "ssh_log", "why": "x"}}}); isErr {
+		t.Errorf("next round: %s", text)
+	}
+	next, _ := scan.LoadInvestigation(ctx, st, "", scan.HostScope("web-1"))
+	if next.ID != inv.ID || len(next.Rounds) != 2 || len(next.Rounds[0].Results) != 1 || next.Status != scan.InvProposed {
+		t.Errorf("earlier results kept: %+v", next)
 	}
 	acts, _ := st.ActivitySince(ctx, 0, 100)
 	found := false

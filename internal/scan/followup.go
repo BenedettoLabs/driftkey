@@ -58,6 +58,8 @@ type FollowCheck struct {
 	Why   string `json:"why"`
 	// Command is the command line that will run, for the person approving.
 	Command string `json:"command"`
+	// By names the assistant that proposed it, when one did.
+	By string `json:"by,omitempty"`
 }
 
 // FollowResult is a check that ran: an audit record of the command and its
@@ -228,6 +230,14 @@ func (inv *Investigation) acceptWhy(props []agent.CheckProposal) ([]FollowCheck,
 	for _, h := range inv.Incident.Hosts {
 		hosts[h] = true
 	}
+	// Checks already waiting count toward the limit and are not repeated.
+	room := MaxChecksAtOnce
+	if w := inv.waiting(); w != nil {
+		for _, x := range w.Proposed {
+			done[x.Host+"\x00"+x.Check+"\x00"+x.Arg] = true
+		}
+		room -= len(w.Proposed)
+	}
 	out := []FollowCheck{}
 	var rej []Rejected
 	for _, p := range props {
@@ -241,8 +251,8 @@ func (inv *Investigation) acceptWhy(props []agent.CheckProposal) ([]FollowCheck,
 			reason = "that host is not part of this case"
 		case done[k]:
 			reason = "already proposed or run"
-		case len(out) >= MaxChecksAtOnce:
-			reason = fmt.Sprintf("at most %d checks at once", MaxChecksAtOnce)
+		case len(out) >= room:
+			reason = fmt.Sprintf("at most %d checks can wait at once", MaxChecksAtOnce)
 		case spec.Arg != transport.ArgNone && !contains(inv.Allowed[p.Host][spec.Arg], p.Arg):
 			reason = "Driftkey has not seen that " + spec.Arg + " on this host in the case"
 		}
@@ -263,35 +273,89 @@ func (inv *Investigation) acceptWhy(props []agent.CheckProposal) ([]FollowCheck,
 	return out, rej
 }
 
-// ErrCaseBusy means the case already has an investigation in progress.
-var ErrCaseBusy = errors.New("this case already has checks waiting for approval or running; ask the person to finish them in the dashboard first")
+// ErrCaseBusy means the case is in the middle of a step.
+var ErrCaseBusy = errors.New("this case has checks being chosen, run or read right now; try again in a minute")
 
-// ProposeForAssistant starts an investigation of an incident, or of one
-// host, whose first round holds checks an AI assistant proposed. Nothing
-// runs: the round waits for a person to approve it in the dashboard, like
-// any other proposal, and only checks Driftkey would offer are kept.
-func ProposeForAssistant(ctx context.Context, st *store.Store, incidentID, target string, props []agent.CheckProposal, by string) (*Investigation, []Rejected, error) {
+// maxKeptRounds bounds how long one investigation grows before an assistant's
+// next proposal starts a fresh one.
+const maxKeptRounds = 10
+
+// ProposeForAssistant adds checks an AI assistant proposed to a case. Checks
+// already waiting are joined; after a finished round they form the next one,
+// so earlier results stay in view. Otherwise a new investigation starts.
+// Nothing runs: a person approves them in the dashboard, and only checks
+// Driftkey would offer are kept. It returns the checks it added.
+func ProposeForAssistant(ctx context.Context, st *store.Store, incidentID, target string, props []agent.CheckProposal, by string) (*Investigation, []FollowCheck, []Rejected, error) {
 	inv, err := NewInvestigation(ctx, st, incidentID, target)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	prev, err := LoadInvestigation(ctx, st, "", inv.Scope)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	if prev != nil && prev.Status != InvDone && prev.Status != InvFailed {
-		return nil, nil, ErrCaseBusy
+	if prev != nil {
+		switch prev.Status {
+		case InvProposed, InvDone:
+			if prev.Status == InvProposed || len(prev.Rounds) < maxKeptRounds {
+				prev.addAllowed(inv.Allowed)
+				prev.Incident, prev.Title = inv.Incident, inv.Title
+				inv = prev
+			}
+		case InvFailed:
+		default:
+			return nil, nil, nil, ErrCaseBusy
+		}
 	}
 	checks, rej := inv.acceptWhy(props)
 	if len(checks) == 0 {
-		return nil, rej, errors.New("none of the proposed checks can be offered")
+		return nil, nil, rej, errors.New("none of the proposed checks can be offered")
 	}
-	inv.Rounds = append(inv.Rounds, Round{Proposed: checks, ProposedBy: by, Dropped: len(rej), Results: []FollowResult{}})
-	inv.Status = InvProposed
+	for i := range checks {
+		checks[i].By = by
+	}
+	if w := inv.waiting(); w != nil {
+		w.Proposed = append(w.Proposed, checks...)
+		w.Dropped += len(rej)
+	} else {
+		inv.Rounds = append(inv.Rounds, Round{Proposed: checks, ProposedBy: by, Dropped: len(rej), Results: []FollowResult{}})
+	}
+	inv.Status, inv.Error = InvProposed, ""
 	if err := inv.Save(ctx, st); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return inv, rej, nil
+	return inv, checks, rej, nil
+}
+
+// waiting is the round whose checks nobody has run yet, if there is one.
+func (inv *Investigation) waiting() *Round {
+	if inv.Status != InvProposed || len(inv.Rounds) == 0 {
+		return nil
+	}
+	if r := &inv.Rounds[len(inv.Rounds)-1]; len(r.Results) == 0 {
+		return r
+	}
+	return nil
+}
+
+// addAllowed keeps what earlier results revealed and adds what the case
+// shows now.
+func (inv *Investigation) addAllowed(now map[string]map[string][]string) {
+	if inv.Allowed == nil {
+		inv.Allowed = map[string]map[string][]string{}
+	}
+	for host, kinds := range now {
+		if inv.Allowed[host] == nil {
+			inv.Allowed[host] = map[string][]string{}
+		}
+		for kind, values := range kinds {
+			for _, v := range values {
+				if !contains(inv.Allowed[host][kind], v) {
+					inv.Allowed[host][kind] = append(inv.Allowed[host][kind], v)
+				}
+			}
+		}
+	}
 }
 
 // CheckOptions lists, per host of a case, the arguments a follow-up check

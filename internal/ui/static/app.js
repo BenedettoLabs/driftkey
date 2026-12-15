@@ -2015,6 +2015,23 @@
     document.querySelectorAll('.investigation').forEach(function (b) { if (b._scope === scope) renderInv(b); });
   }
 
+  // An assistant may add checks while the page is open, so look again when
+  // the person comes back to it.
+  window.addEventListener('focus', function () {
+    var seen = {};
+    document.querySelectorAll('.investigation').forEach(function (b) {
+      if (seen[b._scope]) return;
+      seen[b._scope] = true;
+      var st = invOf(b._scope);
+      if (st.timer || st.posting) return;
+      api('/api/investigations?scope=' + encodeURIComponent(b._scope)).then(function (d) {
+        if (JSON.stringify(d) === JSON.stringify(st.d)) return;
+        st.d = d;
+        refreshInv(b._scope);
+      }, function () {});
+    });
+  });
+
   function invPost(scope, path, body) {
     var st = invOf(scope);
     st.err = '';
@@ -2114,7 +2131,8 @@
     }
     var waiting = last && inv.status === 'proposed' && (r.proposed || []).length && !(r.results || []).length;
     if (waiting) {
-      var picks = st.picks[inv.id + ':' + ri] || (st.picks[inv.id + ':' + ri] = r.proposed.map(function () { return true; }));
+      var picks = st.picks[inv.id + ':' + ri] || (st.picks[inv.id + ':' + ri] = []);
+      while (picks.length < r.proposed.length) picks.push(true);
       var n = picks.filter(Boolean).length;
       wrap.appendChild(el('div', { class: 'muted small', text: (ri ? 'The AI suggests more checks' : 'Suggested checks') + ' (from ' + String(r.proposed_by === 'rules' ? 'Driftkey\'s rules' : r.proposed_by) + '). Untick any you do not want.' }));
       if (r.dropped) wrap.appendChild(el('p', { class: 'muted small', text: plural(r.dropped, 'suggestion') + ' left out: they named something Driftkey has not seen on that host, a check that does not exist, or one that already ran.' }));
@@ -2125,6 +2143,7 @@
             el('span', null, el('strong', { text: String(c.title || c.check) }), ' on ', el('span', { class: 'mono', text: String(c.host) }),
               c.arg ? [': ', el('span', { class: 'mono inv-arg', text: String(c.arg) })] : null)),
           c.why ? el('div', { class: 'muted small inv-why', text: String(c.why) }) : null,
+          c.by && c.by !== r.proposed_by ? el('div', { class: 'muted small inv-why', text: 'Added by ' + String(c.by) }) : null,
           el('details', { class: 'details' }, el('summary', { text: 'Exact command' }), el('pre', { class: 'inv-command', text: String(c.command || '') })));
       })));
       wrap.appendChild(el('div', { class: 'item-actions' },

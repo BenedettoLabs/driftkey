@@ -90,7 +90,7 @@ func (h *handlers) proposeChecks(ctx context.Context, in proposeInput) (outcome,
 	if c := clientFrom(ctx); c != "" {
 		by = "AI assistant (" + clip(c, 60) + ")"
 	}
-	inv, rej, err := scan.ProposeForAssistant(ctx, h.o.Store, id, host, props, by)
+	inv, added, rej, err := scan.ProposeForAssistant(ctx, h.o.Store, id, host, props, by)
 	if err != nil {
 		if len(rej) > 0 {
 			var why []string
@@ -105,10 +105,10 @@ func (h *handlers) proposeChecks(ctx context.Context, in proposeInput) (outcome,
 	if host != "" {
 		where = "the host page for " + host
 	}
-	n := len(inv.Rounds[0].Proposed)
+	n := len(added)
 	data := map[string]any{
-		"waiting_for_approval": n,
-		"checks":               inv.Rounds[0].Proposed,
+		"waiting_for_approval": len(inv.Rounds[len(inv.Rounds)-1].Proposed),
+		"added":                added,
 		"rejected":             rej,
 		"where":                "Driftkey dashboard, " + where,
 		"note":                 "Nothing has run. Tell the person the checks are waiting for their approval in the dashboard; the results will appear there.",
