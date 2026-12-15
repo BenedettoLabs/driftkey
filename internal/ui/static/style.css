@@ -591,6 +591,8 @@ details.fleet-hosts { display: block; }
   background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin: 6px 0; color: var(--text); }
 .inv-analysis { padding: 10px 12px; border: 1px solid var(--info-border); background: var(--info-soft); border-radius: 8px; }
 
+.inv-handoff { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+
 /* Ask your fleet */
 .ask-card { display: flex; flex-direction: column; gap: 10px; }
 .ask-form { display: flex; gap: 8px; }

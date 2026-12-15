@@ -15,6 +15,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/collect"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 func testStore(t *testing.T) *store.Store {
@@ -89,7 +90,7 @@ func TestTools(t *testing.T) {
 			t.Errorf("%s does not take question and thread: %s", tl.Name, schema)
 		}
 	}
-	if strings.Join(names, ",") != "available_checks,fleet_overview,get_host,get_incident,incident_report,list_hosts,list_incidents,propose_checks,save_answer,search_fleet" {
+	if strings.Join(names, ",") != "available_checks,fleet_overview,get_check_results,get_host,get_incident,incident_report,list_hosts,list_incidents,propose_checks,save_answer,search_fleet" {
 		t.Errorf("tools: %v", names)
 	}
 
@@ -304,6 +305,42 @@ func TestProposeChecks(t *testing.T) {
 	}
 	if !found {
 		t.Error("no review link on the proposal")
+	}
+}
+
+func TestCheckResults(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	cs := connect(t, New(Options{Store: st, Who: "nick", Redact: true}))
+	if text, isErr := call(t, cs, "get_check_results", map[string]any{"host": "web-1"}); !isErr || !strings.Contains(text, "propose_checks") {
+		t.Errorf("nothing saved yet: %v %s", isErr, text)
+	}
+	if text, isErr := call(t, cs, "propose_checks", map[string]any{"host": "web-1", "checks": []map[string]string{{"check": "ssh_log", "why": "x"}}}); isErr {
+		t.Fatal(text)
+	}
+	text, _ := call(t, cs, "get_check_results", map[string]any{"host": "web-1"})
+	if !strings.Contains(text, "No check has run yet") || !strings.Contains(text, `"waiting_for_approval"`) {
+		t.Errorf("waiting: %s", text)
+	}
+
+	inv, err := scan.LoadInvestigation(ctx, st, "", scan.HostScope("web-1"))
+	if err != nil || inv == nil {
+		t.Fatal(err)
+	}
+	out := "password=hunter2\n" + strings.Repeat("a", 2*maxResultOutput)
+	run := func(_ context.Context, _ string, cmds []transport.Command) ([]transport.Result, []error) {
+		return []transport.Result{{Stdout: []byte(out)}}, []error{nil}
+	}
+	if err := inv.Run(ctx, run, []int{0}); err != nil {
+		t.Fatal(err)
+	}
+	inv.Status = scan.InvDone
+	if err := inv.Save(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	text, isErr := call(t, cs, "get_check_results", map[string]any{"investigation": inv.ID})
+	if isErr || !strings.Contains(text, `"truncated":true`) || strings.Contains(text, "hunter2") || len(text) > 2*maxResultOutput {
+		t.Errorf("results (bounded, redacted): %v %d %.300s", isErr, len(text), text)
 	}
 }
 
