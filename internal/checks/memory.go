@@ -92,9 +92,24 @@ func isRuntime(comm string) bool {
 	return false
 }
 
-// pyInstaller and similar single-file packagers unpack into /tmp/_MEIxxxxxx.
+// unpackedLibrary reports a library that a self-contained program unpacked
+// itself: PyInstaller (/tmp/_MEIxxxxxx), AppImage and go run folders, and .NET
+// single-file apps (a .net folder in /tmp or a home folder).
 func unpackedLibrary(path string) bool {
-	return strings.HasPrefix(path, "/tmp/_MEI") || selfUnpacked(path)
+	return strings.HasPrefix(path, "/tmp/_MEI") || strings.HasPrefix(path, "/tmp/.net/") || selfUnpacked(path) || dotnetBundle(path)
+}
+
+// dotnetBundle reports a path in the folder where .NET single-file apps
+// extract themselves, ~/.net.
+func dotnetBundle(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/root/")
+	if !ok {
+		var home string
+		if home, ok = strings.CutPrefix(path, "/home/"); ok {
+			_, rest, ok = strings.Cut(home, "/")
+		}
+	}
+	return ok && strings.HasPrefix(rest, ".net/") && !strings.Contains(path, "/../")
 }
 
 func inHome(path string) bool {
@@ -130,7 +145,7 @@ func librarySeverity(comm, path, flags string) Severity {
 		return High
 	case has("hidden"):
 		switch {
-		case developerTool(path) || inDotVenv(path):
+		case developerTool(path) || inDotVenv(path) || dotnetBundle(path):
 			return Low
 		case inHome(path):
 			return Medium

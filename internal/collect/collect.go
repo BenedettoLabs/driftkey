@@ -83,8 +83,10 @@ func All(ctx context.Context, t transport.Transport) (Facts, []error) {
 	step("authorized_keys", func() (err error) { f.Keys, err = AuthorizedKeys(ctx, t); return })
 	step("files", func() (err error) { f.Files, err = WatchedFiles(ctx, t); return })
 	step("modules", func() (err error) { f.Modules, err = Modules(ctx, t); return })
-	step("suid", func() (err error) { f.SUID, err = SUID(ctx, t); return })
 	step("process_memory", func() (err error) { f.ProcMem, err = ProcessMemory(ctx, t); return })
+	// Last: searching the file systems is the slowest step on a big disk, and
+	// must not use up the time the others need.
+	step("suid", func() (err error) { f.SUID, err = SUID(ctx, t); return })
 	return f, errs
 }
 
