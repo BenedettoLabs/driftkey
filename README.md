@@ -365,6 +365,6 @@ every scenario in `lab/scenarios/` and prints PASS or FAIL for each. To try one 
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 Driftkey is built by BenedettoLabs.
