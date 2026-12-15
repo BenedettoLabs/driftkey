@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 
 	"github.com/spf13/cobra"
 
@@ -18,6 +19,16 @@ var (
 	version = "dev"
 	commit  = "none"
 )
+
+// A build made by `go install` has no -ldflags, but Go records the version.
+func init() {
+	if version != "dev" {
+		return
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		version = info.Main.Version
+	}
+}
 
 type globalOpts struct {
 	configPath string

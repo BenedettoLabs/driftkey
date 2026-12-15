@@ -13,7 +13,29 @@ of any skill level: a solo admin checking a VPS, a homelab, a small IT team with
 security operations center (SOC), or an analyst who wants a fast live-response first look
 before a full forensic collection.
 
-> **Status:** early development (milestone 5 of 6). Not ready for production use.
+> **Status:** early release. See [what it has been tested on](docs/COVERAGE.md) and what it misses.
+
+## Install
+
+Driftkey runs on macOS and Linux. Download the archive for your computer from the
+[releases page](https://github.com/BenedettoLabs/driftkey/releases) and check it against
+`checksums.txt`. Then unpack it and put `driftkey` somewhere on your `PATH`:
+
+```sh
+shasum -a 256 -c checksums.txt --ignore-missing
+tar -xzf driftkey_*.tar.gz
+sudo install driftkey_*/driftkey /usr/local/bin/
+```
+
+The macOS builds are not signed by Apple, so macOS blocks a download from a browser. Either
+allow it under System Settings → Privacy & Security, or install with Go instead:
+
+```sh
+go install github.com/BenedettoLabs/driftkey/cmd/driftkey@latest
+```
+
+Then `driftkey ui` opens the dashboard, and `driftkey scan myserver` scans a host from your
+SSH config.
 
 ### What Driftkey is, and isn't
 
@@ -35,7 +57,7 @@ before a full forensic collection.
 3. **Check** for attacker techniques (mapped to MITRE ATT&CK) and diff against the host's baseline.
 4. **Explain** findings with the AI model of your choice: Claude, any OpenAI-compatible API, or a local model.
 
-## Quick start (development)
+## Build from source
 
 ```sh
 make build
