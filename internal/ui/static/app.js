@@ -1959,7 +1959,7 @@
     $('ai-mode-label').hidden = false;
   }
 
-  function handoff(prompt) {
+  function handoff(prompt, heading) {
     if (!usesOwn()) return document.createDocumentFragment();
     var text = prompt + UNTRUSTED;
     var note = el('span', { class: 'muted small', role: 'status' });
@@ -1969,7 +1969,7 @@
     fallback.hidden = true;
     return el('div', { class: 'inv-handoff' },
       el('div', { class: 'item-actions' },
-        el('strong', { text: 'Continue with your AI assistant' }),
+        el('strong', { text: heading || 'Continue with your AI assistant' }),
         el('button', { class: 'btn btn-small', type: 'button', text: 'Copy prompt', title: 'For an assistant connected with driftkey mcp',
           onclick: function () { copyPrompt(function () { return text; }, note, fallback); } }),
         note),
@@ -2124,13 +2124,16 @@
       return;
     }
     var ran = (inv.rounds || []).some(function (r) { return (r.results || []).length; });
-    if (inIncident) {
-      // The incident has one prompt, at the top.
+    if (ran && inIncident) {
+      box.appendChild(handoff('Use Driftkey to review the follow-up checks I ran on incident "' + String(box._start.incident) + '". Call get_check_results with investigation "' + String(inv.id) + '", ' +
+        'and get_incident for the events. Tell me what the results confirm or rule out, how serious it is and what I should do next. ' +
+        'If a closer look would help, propose more checks and I will approve them in the dashboard. ' +
+        'Then update your account on the incident with save_incident_story.', 'Have your assistant review these results'));
     } else if (ran) {
       box.appendChild(handoff('Use Driftkey to review the follow-up checks I ran. Call get_check_results with investigation "' + String(inv.id) + '". ' +
         'Tell me what the results show, how serious it is and what I should do next. ' +
         'If a closer look would help, propose more checks and I will approve them in the dashboard.'));
-    } else if (inv.status === 'done' || inv.status === 'failed') {
+    } else if (!inIncident && (inv.status === 'done' || inv.status === 'failed')) {
       box.appendChild(handoff(propose));
     }
     if (inv.status === 'failed') box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: 'The investigation stopped: ' + String(inv.error || 'unknown error') }));
