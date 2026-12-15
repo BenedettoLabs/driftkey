@@ -6,9 +6,9 @@ misses. Last updated 2026-12-14.
 ## Distributions
 
 **Tested** means a clean first scan ran with no collector errors and all eleven
-lab attack scenarios were detected, on a minimal cloud image. **Not tested**
+lab attack scenarios were detected, on a minimal cloud image unless noted. **Not tested**
 means Driftkey has code for that family's paths and tools but has not been run
-there, so treat results with caution. Every test so far was on arm64.
+there, so treat results with caution. Tests were on arm64 unless noted.
 
 | Distribution | Kernel tested | Status |
 |---|---|---|
@@ -18,15 +18,17 @@ there, so treat results with caution. Every test so far was on arm64.
 | Fedora 45 | 7.2 | **Tested** |
 | openSUSE Leap 15.6 | 6.4 | **Tested** |
 | Alpine 3.24 (no systemd, no `ss`) | 6.18 | **Tested** |
-| Ubuntu 22.04, 24.04 | | Not tested |
+| Ubuntu 22.04 LTS | 5.15 | **Tested**; also on x86_64 on a GitHub runner |
+| Ubuntu 24.04 LTS | 6.8 | **Tested**; also on x86_64 on a GitHub runner |
+| Debian 12 | 6.1 | **Tested** |
 | Debian 11 | | Not tested: the image did not boot on the test machine |
-| Debian 12, 13 | | Not tested |
+| Debian 13 | | Not tested |
 | RHEL, AlmaLinux, Oracle Linux 8 | | Not tested: AlmaLinux 8 did not boot on the test machine |
 | RHEL, AlmaLinux, Oracle Linux 9, 10 | | Not tested (Rocky 9 is closely related) |
 | SLES 15, 16 | | Not tested (openSUSE Leap 15.6 is closely related) |
 | Arch Linux | | Not tested |
 | CentOS 6 and 7, Ubuntu 18.04 and older | | Not tested, see old systems below |
-| Any distribution on x86_64 | | Not tested |
+| Other distributions on x86_64 | | Not tested |
 
 FreeBSD, macOS and Windows targets are not supported.
 
@@ -53,6 +55,10 @@ To repeat the tests: `lab/lab.sh distro <lima-template> ...`
 
 ## Known gaps
 
+- A program replaced by a package update while it is still running is reported as
+  "deleted program" until it is restarted.
+- Busy machines can raise alerts for legitimate agents that run from `/tmp` or hand a
+  script a network socket.
 - Accounts from LDAP, SSSD or other directory services are not listed.
 - Not collected: `at` jobs, the scripts in `/etc/cron.hourly` and its
   siblings, `/etc/anacrontab`, and OpenRC runlevel settings.
