@@ -79,7 +79,8 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 	}
 
 	r := newReport(res)
-	if st != nil && !o.noAI && res.ScanID != 0 {
+	// Someone who chose their own assistant gets no automatic model calls.
+	if st != nil && !o.noAI && res.ScanID != 0 && scan.ModelAllowed(ctx, st) {
 		if res.Mode == store.ModeDeep {
 			profileAfterScan(ctx, cfg, st, res)
 		}

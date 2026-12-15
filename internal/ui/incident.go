@@ -52,7 +52,7 @@ func (s *Server) handleIncidents(r *http.Request) (int, any) {
 			stories[inc.ID] = st
 		}
 	}
-	_, aiErr := s.opts.Provider(s.opts.Config.AI)
+	_, aiErr := s.provider(r.Context())
 	return http.StatusOK, map[string]any{"incidents": incs, "stories": stories, "working": working, "failed": failed, "widespread": common, "ai": aiErr == nil}
 }
 
@@ -62,7 +62,7 @@ func (s *Server) handleTellIncident(r *http.Request) (int, any) {
 	if s.opts.Store == nil {
 		return http.StatusServiceUnavailable, apiError("the store is disabled")
 	}
-	p, err := s.opts.Provider(s.opts.Config.AI)
+	p, err := s.provider(r.Context())
 	if err != nil {
 		return http.StatusBadRequest, apiError(err.Error())
 	}

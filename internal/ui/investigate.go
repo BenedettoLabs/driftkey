@@ -23,7 +23,7 @@ func (s *Server) investigationReply(inv *scan.Investigation) map[string]any {
 		working = s.investigating[inv.ID]
 		s.mu.Unlock()
 	}
-	_, aiErr := s.opts.Provider(s.opts.Config.AI)
+	_, aiErr := s.provider(context.Background())
 	return map[string]any{"investigation": inv, "working": working, "ai": aiErr == nil, "catalog": transport.FollowUps}
 }
 
@@ -146,7 +146,7 @@ func (s *Server) investigate(id string, step func(ctx context.Context, inv *scan
 		if err != nil || inv == nil {
 			return
 		}
-		p, err := s.opts.Provider(s.opts.Config.AI)
+		p, err := s.provider(ctx)
 		if err != nil {
 			p = nil
 		}

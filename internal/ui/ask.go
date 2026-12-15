@@ -14,7 +14,7 @@ import (
 
 // handleAskSchema tells the Ask page what a structured search can use.
 func (s *Server) handleAskSchema(r *http.Request) (int, any) {
-	_, aiErr := s.opts.Provider(s.opts.Config.AI)
+	_, aiErr := s.provider(r.Context())
 	return http.StatusOK, map[string]any{"ai": aiErr == nil, "fields": fleet.Fields, "kinds": fleet.KindNames, "ops": fleet.Ops}
 }
 
@@ -43,7 +43,7 @@ func (s *Server) handleAsk(r *http.Request) (int, any) {
 	var p ai.Provider
 	if req.Question != "" {
 		var err error
-		if p, err = s.opts.Provider(s.opts.Config.AI); err != nil {
+		if p, err = s.provider(r.Context()); err != nil {
 			if req.Query == nil {
 				return http.StatusBadRequest, apiError(scan.ErrNeedAI.Error())
 			}

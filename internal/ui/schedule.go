@@ -297,10 +297,6 @@ func (s *Server) handleTestAlert(r *http.Request) (int, any) {
 
 // explainQueued waits for the AI to be free and explains one scan.
 func (s *Server) explainQueued(ctx context.Context, scanID int64) bool {
-	p, err := s.opts.Provider(s.opts.Config.AI)
-	if err != nil {
-		return false
-	}
 	for !s.aiBusy.CompareAndSwap(false, true) {
 		select {
 		case <-ctx.Done():
@@ -309,6 +305,10 @@ func (s *Server) explainQueued(ctx context.Context, scanID int64) bool {
 		}
 	}
 	defer s.aiBusy.Store(false)
+	p, err := s.provider(ctx)
+	if err != nil {
+		return false
+	}
 	_, err = scan.Explain(ctx, s.opts.Store, p, scanID, s.opts.Config.AI.Redact)
 	return err == nil
 }

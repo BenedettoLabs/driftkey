@@ -149,4 +149,9 @@ var migrations = []string{
 	// outdated build still running in the assistant's app.
 	`ALTER TABLE activity ADD COLUMN review TEXT NOT NULL DEFAULT '';
 	ALTER TABLE activity ADD COLUMN outdated INTEGER NOT NULL DEFAULT 0;`,
+	// 11: choices the person makes in the dashboard.
+	`CREATE TABLE settings (
+		name  TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	);`,
 }

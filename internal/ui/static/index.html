@@ -31,7 +31,16 @@
         <span class="wordmark">Driftkey</span>
         <span class="tagline">Agentless host triage</span>
       </div>
-      <div id="version" class="version"></div>
+      <div class="topbar-right">
+        <label id="ai-mode-label" class="ai-mode" hidden>AI in Driftkey
+          <select id="ai-mode" class="input">
+            <option value="builtin">Built-in AI</option>
+            <option value="own">My own assistant</option>
+            <option value="both">Both</option>
+          </select>
+        </label>
+        <div id="version" class="version"></div>
+      </div>
     </header>
 
     <nav class="nav" aria-label="Main">

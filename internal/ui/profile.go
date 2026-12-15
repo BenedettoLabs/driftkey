@@ -51,7 +51,7 @@ func (s *Server) handleMakeProfile(r *http.Request) (int, any) {
 	if code != 0 {
 		return code, body
 	}
-	if _, err := s.opts.Provider(s.opts.Config.AI); err != nil {
+	if _, err := s.provider(r.Context()); err != nil {
 		return http.StatusBadRequest, apiError(err.Error())
 	}
 	id, err := s.opts.Store.LatestScanID(r.Context(), h.ID)
@@ -64,8 +64,7 @@ func (s *Server) handleMakeProfile(r *http.Request) (int, any) {
 
 // startProfile describes a host in the background.
 func (s *Server) startProfile(hostID, scanID int64) {
-	p, err := s.opts.Provider(s.opts.Config.AI)
-	if err != nil {
+	if _, err := s.provider(s.lifetime); err != nil {
 		return
 	}
 	s.mu.Lock()
@@ -91,6 +90,11 @@ func (s *Server) startProfile(hostID, scanID int64) {
 		case s.profileSlot <- struct{}{}:
 			defer func() { <-s.profileSlot }()
 		case <-ctx.Done():
+			return
+		}
+		// Asked again here: the choice may have changed while queued.
+		p, err := s.provider(ctx)
+		if err != nil {
 			return
 		}
 		// A failure leaves no profile; the page offers to try again.

@@ -790,7 +790,7 @@
         data.schedules.length ? el('ul', { class: 'host-list' }, data.schedules.map(function (sc) {
           return el('li', { class: 'host-row' },
             el('div', { class: 'host-info' },
-              el('div', { class: 'host-alias', text: scopeText(sc) + ', ' + intervalText(sc.every_minutes) + (sc.explain ? ', with AI' : '') }),
+              el('div', { class: 'host-alias', text: scopeText(sc) + ', ' + intervalText(sc.every_minutes) + (sc.explain && !ownOnly() ? ', with AI' : '') }),
               el('div', { class: 'host-meta' },
                 el('span', { class: 'muted', text: sc.last_run ? 'Last run ' + relTime(sc.last_run) + (sc.last_note ? ': ' + sc.last_note : '') : 'Not run yet' }),
                 el('span', { class: 'muted', text: 'next ' + fmtTime(sc.next_run) }))),
@@ -1259,6 +1259,7 @@
       clear(box);
       var p = d.profile;
       var ai = state.info && state.info.ai && state.info.ai.configured;
+      if (!p && !d.role && !ai && !usesOwn()) return;
       var card = el('section', { class: 'card' }, el('h2', { text: 'What this host is' }));
       box.appendChild(card);
       if (d.role) card.appendChild(el('p', null, el('strong', { text: d.role }), el('span', { class: 'muted small', text: ' your description' })));
@@ -1944,7 +1945,22 @@
     navigator.clipboard.writeText(text).then(function () { note.textContent = 'Copied. Paste it into your assistant.'; }, failed);
   }
 
+  // The person chooses, in the top bar, the built-in AI, their own
+  // assistant, or both; only what they chose is offered.
+  function aiMode() { return (state.info && state.info.ai && state.info.ai.mode) || 'both'; }
+  function usesOwn() { return aiMode() !== 'builtin'; }
+  function ownOnly() { return aiMode() === 'own'; }
+
+  function showAIMode() {
+    var ai = state.info && state.info.ai;
+    if (!ai) return;
+    $('ai-mode').value = aiMode();
+    $('ai-mode').options[0].textContent = ai.available ? 'Built-in AI' : 'Built-in AI (not set up)';
+    $('ai-mode-label').hidden = false;
+  }
+
   function handoff(prompt) {
+    if (!usesOwn()) return document.createDocumentFragment();
     var text = prompt + UNTRUSTED;
     var note = el('span', { class: 'muted small', role: 'status' });
     var pre = el('pre', { class: 'inv-command', text: text });
@@ -2199,7 +2215,8 @@
   function pageAssistant(m, cur) {
     var ui = assistantUI;
     m.appendChild(el('h1', { class: 'page-title', text: 'Assistant' }));
-    m.appendChild(el('p', { class: 'muted page-lede', text: 'Ask about your hosts here with the built-in AI, or from any AI assistant connected through MCP. ' +
+    m.appendChild(el('p', { class: 'muted page-lede', text: (ownOnly() ? 'Ask about your hosts from any AI assistant connected through MCP. ' :
+      usesOwn() ? 'Ask about your hosts here with the built-in AI, or from any AI assistant connected through MCP. ' : 'Ask about your hosts here with the built-in AI. ') +
       'Every question and answer lands on this page, by topic. Answers come only from what Driftkey recorded: nothing runs on a host and nothing changes.' }));
     var composer = el('div', { class: 'card ask-card' });
     m.appendChild(composer);
@@ -2271,14 +2288,14 @@
       input.dataset.where = where;
       var busy = ui.busy === where;
       input.disabled = !!ui.busy;
-      var builtIn = aiReady !== false;
+      var builtIn = aiReady !== false && !ownOnly();
       var form = el('form', { class: 'ask-form', onsubmit: function (e) { e.preventDefault(); if (builtIn) ask(input.value, topic); } },
         input, builtIn ? el('button', { class: 'btn btn-primary', type: 'submit', text: 'Ask', disabled: !!ui.busy }) : null);
       var note = el('span', { class: 'muted small', role: 'status' });
       var fallback = el('pre', { class: 'inv-command' });
       fallback.hidden = true;
       var own = el('div', { class: 'item-actions' },
-        el('span', { class: 'muted small', text: 'Or continue with your AI assistant:' }),
+        el('span', { class: 'muted small', text: builtIn ? 'Or continue with your AI assistant:' : 'For your AI assistant:' }),
         el('button', { class: 'btn btn-small', type: 'button', text: 'Copy prompt', title: 'For an assistant connected with driftkey mcp',
           onclick: function () {
             copyPrompt(function () {
@@ -2287,7 +2304,7 @@
             }, note, fallback);
           } }),
         note);
-      return el('div', { class: 'ask-block' }, form, own, fallback,
+      return el('div', { class: 'ask-block' }, form, usesOwn() ? own : null, fallback,
         busy ? el('p', { class: 'muted', role: 'status' }, el('span', { class: 'spinner spinner-inline' }), ' Asking ' + model + '. A local model can take a minute…') : null,
         ui.err[where] ? el('div', { class: 'warn-banner', role: 'alert', text: ui.err[where] }) : null);
     }
@@ -2295,11 +2312,18 @@
     function drawComposer() {
       var focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.where === 'new';
       clear(composer);
+      if (ownOnly()) {
+        composer.appendChild(el('h2', { class: 'ask-title', text: 'Ask about your hosts' }));
+        composer.appendChild(el('p', { class: 'muted', text: 'Type a question and copy it into your own assistant, connected with driftkey mcp (run driftkey mcp --setup for the settings). Its answers show up below.' }));
+        composer.appendChild(questionForm('new', 'Which hosts listen on port 4444?', ''));
+        if (focused) { var typed = composer.querySelector('input'); if (typed) typed.focus(); }
+        return;
+      }
       if (aiReady === false) {
         composer.appendChild(el('h2', { class: 'ask-title', text: 'Ask about your hosts' }));
         composer.appendChild(el('p', { class: 'muted', text: 'No built-in AI is set up. Either connect an AI assistant you already use through MCP ' +
           '(run driftkey mcp --setup for the settings; its questions show up below), or set an AI provider with driftkey init: an API key, or a model you run yourself such as Ollama.' }));
-        composer.appendChild(questionForm('new', 'Type a question to copy for your assistant', ''));
+        if (usesOwn()) composer.appendChild(questionForm('new', 'Type a question to copy for your assistant', ''));
         return;
       }
       composer.appendChild(questionForm('new', 'Ask about your hosts, like: which hosts listen on port 4444?', ''));
@@ -2416,7 +2440,7 @@
         var head = el('button', { class: 'topic-head', type: 'button', 'aria-expanded': open ? 'true' : 'false', onclick: function () { flip(ui.topics, t.key); } },
           el('span', { class: 'topic-title', text: t.title ? String(t.title) : 'Lookups without a question' }),
           el('span', { class: 'muted topic-meta', text: countText(nq, asks) + ' · ' + String(t.who || '') + (t.client ? ' · ' + String(t.client) : '') + ' · ' + span }));
-        var followUp = open && aiReady !== null && t.client === DASHBOARD_CLIENT ? questionForm(t.key, 'Ask a follow-up', t.key, t.title) : null;
+        var followUp = open && aiReady !== null && (aiReady || usesOwn()) && t.client === DASHBOARD_CLIENT ? questionForm(t.key, 'Ask a follow-up', t.key, t.title) : null;
         list.appendChild(el('section', { class: 'card topic' }, head,
           open ? el('div', { class: 'topic-body' }, asks.map(function (k, i) { return askView(t, k, i); }), followUp) : null));
       });
@@ -2490,12 +2514,12 @@
         box.appendChild(own);
         return box;
       }
-      if (failed) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: 'The AI could not tell the story: ' + failed }));
+      if (failed && !ownOnly()) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: 'The AI could not tell the story: ' + failed }));
       if (!story) {
         if (data.ai) {
           box.appendChild(el('p', { class: 'muted', text: 'Have the AI read every event below and explain what most likely happened, how it spread and what to check first. Secrets are masked before anything is sent.' }));
           box.appendChild(el('button', { class: 'btn btn-primary', type: 'button', text: failed ? 'Try again' : 'Tell the story with AI', onclick: function () { tell(inc); } }));
-        } else {
+        } else if (!ownOnly()) {
           box.appendChild(el('p', { class: 'muted', text: 'AI stories are off. To turn them on, run driftkey init in a terminal (it sets up a free local Ollama model, Claude or OpenAI), then restart the dashboard.' }));
         }
         box.appendChild(own);
@@ -2538,7 +2562,7 @@
       return el('div', { class: 'incident-report' },
         el('h3', { text: 'Report' }),
         el('p', { class: 'muted small', text: 'A draft incident report in Markdown: summary, affected hosts, timeline, indicators (defanged), next steps, open questions and evidence. ' +
-          (story ? 'It includes the AI story above.' : 'Ask for the AI story first to include it.') + ' Secrets are masked when ai.redact is on.' }),
+          (story ? 'It includes the AI story above.' : ownOnly() ? '' : 'Ask for the AI story first to include it.') + ' Secrets are masked when ai.redact is on.' }),
         el('div', { class: 'item-actions' },
           el('button', { class: 'btn btn-small', type: 'button', text: 'Download report draft', onclick: function () {
             fetchReport().then(function (d) {
@@ -2868,6 +2892,10 @@
       }
       if (errText) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: errText }));
       if (!rep) {
+        if (ownOnly()) {
+          box.appendChild(own);
+          return;
+        }
         if (aiInfo.configured) {
           box.appendChild(el('p', { class: 'muted', text: 'Have ' + String(aiInfo.model) + ' explain these results in plain English and suggest answers for the items waiting for review. Secrets are masked before anything is sent.' }));
           box.appendChild(el('button', { class: 'btn btn-primary', type: 'button', text: 'Explain with AI', onclick: ask }));
@@ -3392,12 +3420,21 @@
       if (/(?:^#|&)token=/.test(location.hash || '')) { initToken(); location.reload(); }
     });
     window.addEventListener('hashchange', route);
+    $('ai-mode').addEventListener('change', function () {
+      api('/api/settings/ai', { method: 'PUT', body: { mode: $('ai-mode').value } }).then(function (d) {
+        if (state.info) state.info.ai = d.ai;
+        showAIMode();
+        route();
+      }).catch(function (err) { showAIMode(); fail(err); });
+    });
     api('/api/info').then(function (d) {
       state.info = d;
       $('version').textContent = d && d.version ? 'version ' + d.version : '';
-    }).catch(fail);
-    loadHosts().catch(fail);
-    route();
+      showAIMode();
+    }).catch(fail).then(function () {
+      loadHosts().catch(fail);
+      route();
+    });
   }
 
   init();

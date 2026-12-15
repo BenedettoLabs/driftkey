@@ -18,7 +18,7 @@ func (fakeAI) Name() string { return "fake/m" }
 
 func TestAIEndpoints(t *testing.T) {
 	s, h, _ := storeServer(t)
-	if rec := do(t, h, "GET", "/api/info", s.Token(), testAddr, ""); !strings.Contains(rec.Body.String(), `"ai":{"configured":false}`) {
+	if rec := do(t, h, "GET", "/api/info", s.Token(), testAddr, ""); !strings.Contains(rec.Body.String(), `"ai":{"available":false,"configured":false,"mode":"own"}`) {
 		t.Errorf("info without AI: %s", rec.Body.String())
 	}
 	if rec := do(t, h, "POST", "/api/scans/1/ai", s.Token(), testAddr, ""); rec.Code != 400 {

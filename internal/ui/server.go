@@ -153,6 +153,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(static))
 	mux.HandleFunc("GET /api/info", s.api(s.handleInfo))
+	mux.HandleFunc("PUT /api/settings/ai", s.api(s.handleSetAIMode))
 	mux.HandleFunc("GET /api/hosts", s.api(s.handleHosts))
 	mux.HandleFunc("GET /api/alerts", s.api(s.handleAlerts))
 	mux.HandleFunc("POST /api/alerts/decisions", s.api(s.handleGroupDecision))
@@ -233,20 +234,11 @@ func (s *Server) api(fn func(*http.Request) (int, any)) http.HandlerFunc {
 	}
 }
 
-func (s *Server) handleInfo(*http.Request) (int, any) {
-	info := map[string]any{"configured": false}
-	if s.opts.Config.AI.Provider != "" && s.opts.Store != nil {
-		p, err := s.opts.Provider(s.opts.Config.AI)
-		if err != nil {
-			info["error"] = err.Error()
-		} else {
-			info["configured"], info["model"] = true, p.Name()
-		}
-	}
+func (s *Server) handleInfo(r *http.Request) (int, any) {
 	return http.StatusOK, map[string]any{
 		"version":     s.opts.Version,
 		"ssh_configs": s.sshConfigs(),
-		"ai":          info,
+		"ai":          s.aiInfo(r.Context()),
 		"alerting":    s.opts.Config.Alerts.Destinations(),
 	}
 }
@@ -260,7 +252,7 @@ func (s *Server) handleExplain(r *http.Request) (int, any) {
 	if err != nil {
 		return http.StatusNotFound, apiError("no such scan")
 	}
-	p, err := s.opts.Provider(s.opts.Config.AI)
+	p, err := s.provider(r.Context())
 	if err != nil {
 		return http.StatusBadRequest, apiError(err.Error())
 	}
