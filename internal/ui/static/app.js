@@ -853,7 +853,8 @@
   function pageHosts(m, cur) {
     var P = hostPrefs;
     m.appendChild(el('h1', { class: 'page-title', text: 'Hosts' }));
-    m.appendChild(el('p', { class: 'muted page-lede' }, el('a', { href: '#/scans', text: 'All scan results' })));
+    m.appendChild(el('p', { class: 'muted page-lede' }, 'Add, scan and schedule your servers here, and open one to see what it is and what is on it. ',
+      el('a', { href: '#/scans', text: 'All scan results' })));
     if (state.scanError) {
       m.appendChild(renderError({ target: state.scanError.target, error: state.scanError.error }));
     }
@@ -919,6 +920,7 @@
 
   function pageAlerts(m, cur) {
     m.appendChild(el('h1', { class: 'page-title', text: 'Alerts' }));
+    m.appendChild(el('p', { class: 'muted page-lede', text: 'Look here after Incidents, for detections that stand on their own. Deal with each one, or mark it as expected if it is meant to be there.' }));
     var head = el('div', { class: 'alerts-summary', role: 'status', text: 'Loading alerts…' });
     var filters = el('div', { class: 'alert-filters' });
     var list = el('div', { class: 'alert-list' });
@@ -1413,6 +1415,7 @@
 
   function pageScans(m, id, cur) {
     m.appendChild(el('h1', { class: 'page-title', text: 'Scan results' }));
+    m.appendChild(el('p', { class: 'muted page-lede', text: 'The raw record of each scan. Come here when you need the evidence behind something, or want to export it.' }));
     var listBox = el('div');
     var detail = el('div', { class: 'scan-detail' });
     m.appendChild(el('div', { class: 'scans-layout' },
@@ -1490,6 +1493,7 @@
     if (!target) { pageTriageChooser(m, cur); return; }
     m.appendChild(el('p', { class: 'crumbs' }, el('a', { href: '#/triage', text: '← All hosts' }), ' · ', el('a', { href: hostHref(target), text: 'Host page' })));
     m.appendChild(el('h1', { class: 'page-title', text: 'Baseline: ' + target }));
+    m.appendChild(el('p', { class: 'muted page-lede', text: 'Teach Driftkey what is normal on this host, so later scans flag only what is new.' }));
     var box = el('div');
     var other = el('p', { class: 'muted small' });
     m.appendChild(other);
@@ -1749,8 +1753,7 @@
   // items that are the same on several hosts decided once.
   function pageTriageChooser(m, cur) {
     m.appendChild(el('h1', { class: 'page-title', text: 'Baseline' }));
-    m.appendChild(el('p', { class: 'muted', text: 'Tell Driftkey which things on your hosts are normal. Future scans then only flag changes. ' +
-      'Items that are exactly the same on several hosts are shown once, so one decision covers them all.' }));
+    m.appendChild(el('p', { class: 'muted page-lede', text: 'Teach Driftkey what is normal, after adding a host or making a planned change. Nothing here is urgent: it lets later scans flag only what is new.' }));
     var P = triagePrefs;
     var F = { groups: null, total: 0, items: 0, hosts: 0, error: '', confirm: null, busy: false };
     var head = el('div');
@@ -2306,9 +2309,9 @@
   function pageAssistant(m, cur) {
     var ui = assistantUI;
     m.appendChild(el('h1', { class: 'page-title', text: 'Assistant' }));
-    m.appendChild(el('p', { class: 'muted page-lede', text: (ownOnly() ? 'Ask about your hosts from any AI assistant connected through MCP. ' :
-      usesOwn() ? 'Ask about your hosts here with the built-in AI, or from any AI assistant connected through MCP. ' : 'Ask about your hosts here with the built-in AI. ') +
-      'Every question and answer lands on this page, by topic. Answers come only from what Driftkey recorded: nothing runs on a host and nothing changes.' }));
+    m.appendChild(el('p', { class: 'muted page-lede', text: 'Ask questions about your hosts here when no page answers them directly. ' +
+      (ownOnly() ? 'Use any AI assistant connected through MCP; ' : usesOwn() ? 'Use the built-in AI or your own assistant; ' : '') +
+      'questions and answers are kept by topic. Nothing runs on a host.' }));
     var composer = el('div', { class: 'card ask-card' });
     m.appendChild(composer);
     var list = el('div', { class: 'topic-list', 'aria-live': 'polite' });
@@ -2545,8 +2548,7 @@
   function pageIncidents(m, cur, wanted) {
     if (wanted) incidentOpen[wanted] = true;
     m.appendChild(el('h1', { class: 'page-title', text: 'Incidents' }));
-    m.appendChild(el('p', { class: 'muted page-lede', text: 'Alerts and new changes that share a clue, such as the same SSH key, file, remote address, program or account, ' +
-      'or that turned up on the same host at about the same time. Start here: understand what happened, check it, respond, then close it.' }));
+    m.appendChild(el('p', { class: 'muted page-lede', text: 'Start here. Each incident is a set of alerts and changes that look connected: understand what happened, check it, respond, then close it.' }));
     var list = el('div', { class: 'incident-list' });
     m.appendChild(list);
     list.appendChild(el('p', { class: 'muted', role: 'status', text: 'Linking alerts across hosts…' }));
