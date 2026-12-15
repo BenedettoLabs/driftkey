@@ -22,7 +22,7 @@ func (e *HostLimitError) Error() string {
 	if e.Adding > 1 {
 		more = fmt.Sprintf(" This would add %d.", e.Adding)
 	}
-	return fmt.Sprintf("Driftkey Community manages up to %d hosts and %d are in use.%s Remove one you no longer need. Managing more needs Driftkey Enterprise.",
+	return fmt.Sprintf("Driftkey Community manages up to %d hosts and %d are in use.%s Remove one you no longer need to make room.",
 		license.MaxHosts, e.Used, more)
 }
 

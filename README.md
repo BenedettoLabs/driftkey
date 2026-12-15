@@ -82,10 +82,10 @@ are no findings, 2 when it reports findings, and 1 when the scan itself failed.
 | ID | ATT&CK | Severity | What it looks for |
 |----|--------|----------|-------------------|
 | P1 | T1070.004 | high (medium under /usr, /lib; low if a newer file replaced it there) | process whose program file was deleted |
-| P2 | T1105 | high | process running from /tmp, /var/tmp, /dev/shm or a hidden path |
+| P2 | T1105 | high (low in a developer tool folder such as `.nvm`) | process running from /tmp, /var/tmp, /dev/shm or a hidden path |
 | P3 | T1505.003 | high | shell or download tool started by nginx, apache, php-fpm, a database, java or node |
 | P4 | T1036.004 | high | process disguised as a kernel thread (`[kworker/...]` with a real program behind it) |
-| P5 | T1059.004 | critical | shell, nc, socat, python or perl with stdin/stdout on a network socket |
+| P5 | T1059.004 | critical | shell, nc, socat, python or perl with stdin/stdout on a network socket (not a local one) |
 | N1 | T1571 | medium (high if the program runs from /tmp, /dev/shm, /var/tmp or was deleted) | new listening port compared with the baseline |
 | S1 | T1053.003 | high | new cron entry |
 | S2 | T1543.002 | high under /etc/systemd/system or a user directory, else medium | new or changed systemd unit |

@@ -89,6 +89,24 @@ func TestP1DeletedExecutable(t *testing.T) {
 	}
 }
 
+func TestP2DeveloperToolsAreLow(t *testing.T) {
+	for exe, want := range map[string]Severity{
+		"/home/u/.nvm/versions/node/v22/bin/node": Low,
+		"/root/.vscode-server/bin/1a2b/node":      Low,
+		"/home/u/.cargo/bin/tool":                 Low,
+		"/home/u/.nvm/versions/.x/miner":          High,
+		"/home/u/.cache/miner":                    High,
+		"/tmp/.vscode-server/node":                High,
+		"/opt/.nvm/versions/node":                 High,
+		"/home/u/.cargo/bin/../../../tmp/x":       High,
+	} {
+		got := runCheck(t, "P2", facts(proc(10, 1, "x", exe, "x")))
+		if len(got) != 1 || got[0].Severity != want {
+			t.Errorf("%s: got %+v, want one finding of %v", exe, got, want)
+		}
+	}
+}
+
 func TestP2RunsFromUnusualLocation(t *testing.T) {
 	for _, tc := range []struct {
 		exe  string

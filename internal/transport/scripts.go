@@ -29,11 +29,18 @@ printf "DKMARK %s\n" "$M"
 //	pid ppid uid comm exe cwd fd0 fd1 fd2 cmdline [replaced]
 //
 // The last field is added when the program file was removed but a file is at
-// its path again, as after a package update.
+// its path again, as after a package update. A descriptor on a local (Unix)
+// socket, such as a service's line to the system log, reads "unix:[inode]", so
+// that "socket:[inode]" is left for network sockets.
 //
 // followed by a final "#END" line so a cut-off run is detectable. It skips
 // its own shell and any process that vanishes while being read.
-const processesScript = cfunc + `for d in /proc/[0-9]*; do
+const processesScript = cfunc + `l() {
+  case $v in "socket:["*"]") n=${v#socket:?}; n=${n%?}
+    if awk -v n="$n" "\$7 == n { f = 1; exit } END { exit !f }" "$d/net/unix" 2>/dev/null; then v="unix:[$n]"; fi;;
+  esac
+}
+for d in /proc/[0-9]*; do
   p=${d#/proc/}
   if [ "$p" = "$$" ]; then continue; fi
   ppid=; uid=
@@ -47,9 +54,9 @@ const processesScript = cfunc + `for d in /proc/[0-9]*; do
   v=$comm; c; comm=$v
   v=$(readlink "$d/exe" 2>/dev/null); c; exe=$v
   v=$(readlink "$d/cwd" 2>/dev/null); c; cwd=$v
-  v=$(readlink "$d/fd/0" 2>/dev/null); c; f0=$v
-  v=$(readlink "$d/fd/1" 2>/dev/null); c; f1=$v
-  v=$(readlink "$d/fd/2" 2>/dev/null); c; f2=$v
+  v=$(readlink "$d/fd/0" 2>/dev/null); c; l; f0=$v
+  v=$(readlink "$d/fd/1" 2>/dev/null); c; l; f1=$v
+  v=$(readlink "$d/fd/2" 2>/dev/null); c; l; f2=$v
   v=$(tr "[:cntrl:]" " " 2>/dev/null < "$d/cmdline" | head -c 4096)
   r=
   case $exe in

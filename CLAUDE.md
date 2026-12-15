@@ -11,7 +11,7 @@
 - Parsers get unit tests against saved output in `testdata/facts/`. Checks (`internal/checks`) are pure functions of `collect.Facts` with table-driven tests on hand-built facts.
 - Lab: `lab/lab.sh` drives Lima VMs on macOS (Apple Silicon). VMs use plain mode so nothing on the Mac is mounted. Attack scenarios go in `lab/scenarios/<name>/` as `plant.sh`, `cleanup.sh` (idempotent) and `expect` (check IDs that must fire); `lab/lab.sh test` runs them all.
 - `internal/scan` runs one scan; the CLI (`scan`) and the web UI (`ui`) both call it. `internal/ui` serves the UI: loopback only, per-run token in the URL fragment, Host header check, strict CSP. Frontend is vanilla JS in `internal/ui/static/` (embedded, no build step); insert API data only with textContent, never innerHTML.
-- License: Apache 2.0. Enterprise features will live in a separate private repo.
+- License: Apache 2.0.
 - `internal/store` is the only SQLite user (modernc.org/sqlite, no cgo). Schema changes are new steps appended to `migrations` in `schema.go`; never edit a shipped step. Multi-statement changes use one transaction (`ApplyScan`, `Decide`, `AcceptAll`) so the CLI and the UI server can share the file.
 - `internal/baseline` derives baseline items from `collect.Facts` (pure) and builds the drift findings N1, S1, S2, S3, A1, X1. They are pure functions of items, not part of `checks.All`. `scan.Process` is the one place that diffs, decides deep or normal mode, and saves; tests call it with hand-built facts.
 - Item keys must be stable (no pids) and bounded: hash long values with `part`.

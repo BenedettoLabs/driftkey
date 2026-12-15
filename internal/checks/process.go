@@ -140,16 +140,50 @@ func (c hiddenLocation) Run(f collect.Facts) []Finding {
 		default:
 			continue
 		}
+		sev := High
+		detail := "This program lives in " + why + ". Attackers drop downloaded tools there because it needs no special " +
+			"permissions and is easy to overlook. Legitimate software rarely runs from these places."
+		if developerTool(path) {
+			sev = Low
+			detail = "This program lives in a hidden folder that developer tools such as editors and version managers use. " +
+				"Check that the account's owner installed it: an attacker can hide in the same place."
+		}
 		out = append(out, Finding{
-			CheckID: c.ID(), Technique: c.Technique(), Severity: High,
-			Title: "Process is running from an unusual location: " + path,
-			Detail: "This program lives in " + why + ". Attackers drop downloaded tools there because it needs no special " +
-				"permissions and is easy to overlook. Legitimate software rarely runs from these places.",
+			CheckID: c.ID(), Technique: c.Technique(), Severity: sev,
+			Title:    "Process is running from an unusual location: " + path,
+			Detail:   detail,
 			Evidence: evidence(p),
 			Key:      exeKey(c.ID(), p),
 		})
 	}
 	return out
+}
+
+// toolFolders are the hidden folders in a home folder where common developer
+// tools keep their programs.
+var toolFolders = []string{
+	".vscode-server/", ".cursor-server/", ".nvm/versions/", ".cargo/bin/", ".rustup/toolchains/",
+	".pyenv/versions/", ".rbenv/versions/", ".sdkman/candidates/", ".volta/", ".bun/bin/", ".deno/bin/",
+}
+
+// developerTool reports a program in one of a user's developer tool folders.
+func developerTool(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/root/")
+	if !ok {
+		var home string
+		if home, ok = strings.CutPrefix(path, "/home/"); ok {
+			_, rest, ok = strings.Cut(home, "/")
+		}
+	}
+	if !ok || strings.Contains(path, "/../") {
+		return false
+	}
+	for _, d := range toolFolders {
+		if after, found := strings.CutPrefix(rest, d); found && !hasHiddenComponent(after) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasHiddenComponent(path string) bool {
