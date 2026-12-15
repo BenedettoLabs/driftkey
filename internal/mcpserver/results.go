@@ -27,6 +27,7 @@ type resultsInput struct {
 }
 
 type resultRow struct {
+	Result      int       `json:"result"`
 	Host        string    `json:"host"`
 	Check       string    `json:"check"`
 	Arg         string    `json:"arg,omitempty"`
@@ -81,7 +82,7 @@ func (h *handlers) checkResults(ctx context.Context, in resultsInput) (outcome, 
 			}
 			left -= len(out)
 			ran++
-			row.Results = append(row.Results, resultRow{Host: x.Host, Check: x.Check, Arg: x.Arg, Command: x.Command,
+			row.Results = append(row.Results, resultRow{Result: j, Host: x.Host, Check: x.Check, Arg: x.Arg, Command: x.Command,
 				Output: out, ExitCode: x.ExitCode, Error: x.Error, Truncated: cut, RanAt: x.RanAt, BuiltInNote: notes[j]})
 		}
 		rounds[i] = row

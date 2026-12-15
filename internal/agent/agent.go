@@ -507,3 +507,7 @@ func anyAimed(m map[string]string) bool {
 	}
 	return false
 }
+
+// Aimed reports whether text from a host is written to instruct an AI, so
+// advice from any assistant can be marked the way the built-in AI's is.
+func Aimed(label string, data map[string]string) bool { return aimedAtAI(label) || anyAimed(data) }

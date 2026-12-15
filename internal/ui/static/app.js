@@ -1301,8 +1301,15 @@
         } }));
       }
       card.appendChild(handoff('Use Driftkey to tell me what the host "' + String(target) + '" is for. Call get_host, then search_fleet limited to that host for its listening ports, services and accounts. ' +
-        'Say what it most likely does, the evidence, what it offers to the network, who can get in and what is worth checking.'));
+        'Say what it most likely does, the evidence, what it offers to the network, who can get in and what is worth checking. ' +
+        'Then post it with save_host_profile so it shows on the host page.'));
     }
+    // Pick up a description an assistant posted while the page was open.
+    function onFocus() {
+      if (!cur()) { window.removeEventListener('focus', onFocus); return; }
+      if (!editing) load().catch(function () {});
+    }
+    window.addEventListener('focus', onFocus);
     load().catch(fail);
   }
 
@@ -2033,10 +2040,11 @@
     var parts = [];
     if (read !== null) {
       var v = VERDICTS[rounds[read].analysis.verdict] || VERDICTS.unclear;
-      parts.push(el('span', { class: v[1], text: 'AI: ' + v[0] }));
+      var who = String(rounds[read].analysis.model || '').indexOf('AI assistant') === 0 ? 'Your assistant: ' : 'AI: ';
+      parts.push(el('span', { class: v[1], text: who + v[0] }));
       if (read < ran) parts.push('from before the latest checks');
     } else if (ran >= 0) {
-      parts.push(el('strong', { text: 'Checks have run; see Verify' }));
+      parts.push(el('strong', { text: 'Checks have run; not reviewed yet' }));
     } else {
       parts.push(el('strong', { text: 'Not verified yet' }));
     }
@@ -2128,11 +2136,12 @@
       box.appendChild(handoff('Use Driftkey to review the follow-up checks I ran on incident "' + String(box._start.incident) + '". Call get_check_results with investigation "' + String(inv.id) + '", ' +
         'and get_incident for the events. Tell me what the results confirm or rule out, how serious it is and what I should do next. ' +
         'If a closer look would help, propose more checks and I will approve them in the dashboard. ' +
-        'Then update your account on the incident with save_incident_story.', 'Have your assistant review these results'));
+        'Then post your verdict with save_check_review, with a note on each important result, and update your account with save_incident_story.', 'Have your assistant review these results'));
     } else if (ran) {
       box.appendChild(handoff('Use Driftkey to review the follow-up checks I ran. Call get_check_results with investigation "' + String(inv.id) + '". ' +
         'Tell me what the results show, how serious it is and what I should do next. ' +
-        'If a closer look would help, propose more checks and I will approve them in the dashboard.'));
+        'If a closer look would help, propose more checks and I will approve them in the dashboard. ' +
+        'Then post your verdict with save_check_review, with a note on each important result.'));
     } else if (!inIncident && (inv.status === 'done' || inv.status === 'failed')) {
       box.appendChild(handoff(propose));
     }
@@ -2263,7 +2272,7 @@
   // the lookups behind them folded away.
   var TOOL_NAMES = { fleet_overview: 'Fleet overview', list_hosts: 'Listed hosts', get_host: 'Looked at a host', search_fleet: 'Searched the fleet',
     list_incidents: 'Listed incidents', get_incident: 'Looked at an incident', incident_report: 'Drafted an incident report', save_answer: 'Saved an answer',
-    ask: 'Asked the built-in AI', save_incident_story: 'Saved an incident story', available_checks: 'Looked at follow-up checks', propose_checks: 'Proposed follow-up checks', get_check_results: 'Read check results' };
+    ask: 'Asked the built-in AI', save_incident_story: 'Saved an incident story', save_check_review: 'Posted a verdict', save_host_profile: 'Described a host', save_triage: 'Posted triage advice', available_checks: 'Looked at follow-up checks', propose_checks: 'Proposed follow-up checks', get_check_results: 'Read check results' };
 
   // reviewLink points at the page where a person approves what an
   // assistant left waiting ("host:<name>" or "incident:<id>").
@@ -2364,7 +2373,7 @@
           onclick: function () {
             copyPrompt(function () {
               var q = input.value.trim();
-              return q ? 'Use Driftkey to answer this about my hosts: ' + q + (title ? '\nIt follows up on the topic "' + String(title) + '".' : '') + '\n' + UNTRUSTED.trim() : '';
+              return q ? 'Use Driftkey to answer this about my hosts: ' + q + (title ? '\nIt follows up on the topic "' + String(title) + '".' : '') + '\nSave your answer with save_answer so it shows in Driftkey.\n' + UNTRUSTED.trim() : '';
             }, note, fallback);
           } }),
         note);
@@ -2728,7 +2737,7 @@
           handoff('Use Driftkey to help me with incident "' + String(inc.id) + '". Call get_incident, and get_check_results for that incident to see any checks I have run. ' +
             'Tell me what most likely happened and how confident you are, what the checks show, and what I should do next. ' +
             'If a closer look would help, propose checks and I will approve them in the dashboard. ' +
-            'Save your account of what happened with save_incident_story, so it shows on the incident.'),
+            'Save your account of what happened with save_incident_story, including a note for each important event, so it shows on the incident.'),
           storyBox(inc),
           el('h3', { text: 'Timeline' }),
           el('p', { class: 'muted small', text: 'Times are when a scan first saw each event, not when it happened.' }),
@@ -2957,7 +2966,7 @@
     }
 
     var own = handoff('Use Driftkey to triage the host "' + String(scan.target) + '". Call get_host and explain its open alerts and the items waiting for review in plain English: ' +
-      'which look normal, which look suspicious, which need my confirmation, and what to do next.');
+      'which look normal, which look suspicious, which need my confirmation, and what to do next. Then post it with save_triage so it shows on these pages.');
 
     function draw() {
       clear(box);
@@ -3011,6 +3020,16 @@
 
     if (!scan.ai && !hasWork) return null;
     draw();
+    // Pick up advice an assistant posted while the page was open.
+    function onFocus() {
+      if (!box.isConnected) { window.removeEventListener('focus', onFocus); return; }
+      if (busy) return;
+      api('/api/scans/' + encodeURIComponent(scan.id)).then(function (d) {
+        var next = d && (d.scan || d).ai;
+        if (next && JSON.stringify(next) !== JSON.stringify(scan.ai)) { scan.ai = next; draw(); }
+      }, function () {});
+    }
+    window.addEventListener('focus', onFocus);
     return box;
   }
 
