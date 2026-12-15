@@ -22,7 +22,7 @@ there, so treat results with caution. Tests were on arm64 unless noted.
 | Ubuntu 24.04 LTS | 6.8 | **Tested**; also on x86_64 on a GitHub runner |
 | Debian 12 | 6.1 | **Tested** |
 | Debian 11 | | Not tested: the image did not boot on the test machine |
-| Debian 13 | | Not tested |
+| Debian 13 | 6.12 | **Tested** |
 | RHEL, AlmaLinux, Oracle Linux 8 | | Not tested: AlmaLinux 8 did not boot on the test machine |
 | RHEL, AlmaLinux, Oracle Linux 9, 10 | | Not tested (Rocky 9 is closely related) |
 | SLES 15, 16 | | Not tested (openSUSE Leap 15.6 is closely related) |
