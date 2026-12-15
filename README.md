@@ -82,7 +82,7 @@ summaries and findings are kept.
    don't have to approve hundreds of things. Findings, and listeners or programs running from
    temporary or deleted files, wait for review as `pending`; high and critical findings start
    as `suspicious`. Add `--review-all` to review every item yourself instead.
-2. **Triage.** `driftkey triage <host>` asks, in plain English, whether each pending item is
+2. **Triage** (the dashboard calls this Baseline). `driftkey triage <host>` asks, in plain English, whether each pending item is
    expected: yes, no (suspicious), skip, or accept all remaining of that kind. Decisions are
    saved as you go. `--list` prints what is pending; `--accept-all` accepts everything
    except high-risk items (high and critical findings, and anything flagged suspicious),
@@ -123,7 +123,10 @@ stays where you were):
   its scan history; past scans are stored in the database and open as they were.
 - **Scan results**: findings with a New / Suspicious / Known badge, the scan mode (deep or normal),
   the baseline counts, what disappeared since the baseline, and the processes as a table or a tree.
-- **Triage**: after a host's first (deep) scan, go through what is on the machine in plain English
+- **Incidents**: the place to start. Read what happened, run checks, work the
+  response checklist, then close it as resolved or a false alarm.
+- **Alerts**: detections that are not part of an incident.
+- **Baseline**: after a host's first (deep) scan, go through what is on the machine in plain English
   and mark each item "This is normal" or "Suspicious". "Mark all normal" never touches high or
   critical findings or items the scan already flagged; those need an individual click.
 

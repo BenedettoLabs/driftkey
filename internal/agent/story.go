@@ -29,6 +29,10 @@ type Story struct {
 	Unrelated  []int    `json:"unrelated"`
 	NextSteps  []string `json:"next_steps"`
 	Confidence string   `json:"confidence"`
+	// Response is what to do about it, in words. ClosingNote is a draft of
+	// the note the person writes when they close the incident.
+	Response    []string `json:"response,omitempty"`
+	ClosingNote string   `json:"closing_note,omitempty"`
 	// Warning is set when data from a host was written to instruct an AI.
 	Warning   string    `json:"warning,omitempty"`
 	Model     string    `json:"model"`
@@ -199,8 +203,10 @@ Reply with one JSON object and nothing else:
  "spread": "how it moved between hosts, or that it did not",
  "unrelated": ["E5"],
  "next_steps": ["..."],
+ "response": ["what to do to contain and clean it up, most urgent first, in words and without commands"],
+ "closing_note": "a one or two sentence note for closing the incident, saying what it was; the person edits it",
  "confidence": "low" | "medium" | "high"}
-Give at most 12 steps, for the events that matter most, in time order, and at most 6 next steps.`
+Give at most 12 steps, for the events that matter most, in time order, and at most 6 next steps and 6 response steps.`
 }
 
 func parseStory(text string, events int) (*Story, error) {
@@ -268,6 +274,12 @@ func parseStory(text string, events int) (*Story, error) {
 			st.NextSteps = append(st.NextSteps, s)
 		}
 	}
+	for _, x := range list(raw["response"]) {
+		if s := line(x, maxStoryLine); s != "" && len(st.Response) < maxStoryList {
+			st.Response = append(st.Response, s)
+		}
+	}
+	st.ClosingNote = line(raw["closing_note"], maxStoryLine)
 	switch st.Confidence {
 	case "low", "medium", "high":
 	default:

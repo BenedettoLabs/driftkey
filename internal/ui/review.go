@@ -10,6 +10,7 @@ import (
 	"sort"
 
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
+	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
 
@@ -115,6 +116,29 @@ func (s *Server) handleFleetReview(r *http.Request) (int, any) {
 	if err != nil {
 		return storeError(err)
 	}
+	claims, err := scan.FleetClaims(r.Context(), s.opts.Store)
+	if err != nil {
+		return storeError(err)
+	}
+	// Drop what Incidents and Alerts handle; it is decided there.
+	elsewhere := 0
+	hostsLeft := map[string]bool{}
+	kept := groups[:0]
+	for _, g := range groups {
+		var targets []string
+		for _, t := range g.Targets {
+			if claims.Taken(t, g.Kind, g.Key) {
+				elsewhere++
+				continue
+			}
+			targets = append(targets, t)
+			hostsLeft[t] = true
+		}
+		if g.Targets = targets; len(targets) > 0 {
+			kept = append(kept, g)
+		}
+	}
+	groups, waiting = kept, len(hostsLeft)
 	items := 0
 	for _, g := range groups {
 		items += len(g.Targets)
@@ -123,7 +147,7 @@ func (s *Server) handleFleetReview(r *http.Request) (int, any) {
 	if len(groups) > maxReviewGroups {
 		groups = groups[:maxReviewGroups]
 	}
-	return http.StatusOK, map[string]any{"groups": groups, "total_groups": total, "items": items, "hosts": waiting}
+	return http.StatusOK, map[string]any{"groups": groups, "total_groups": total, "items": items, "hosts": waiting, "elsewhere": elsewhere}
 }
 
 // handleFleetDecision decides one review group on the named hosts:
@@ -154,6 +178,10 @@ func (s *Server) handleFleetDecision(r *http.Request) (int, any) {
 		return storeError(err)
 	}
 	byHost := members[req.Group]
+	claims, err := scan.FleetClaims(r.Context(), s.opts.Store)
+	if err != nil {
+		return storeError(err)
+	}
 	updated, skipped := []string{}, []string{}
 	seen := map[string]bool{}
 	for _, target := range req.Targets {
@@ -163,7 +191,7 @@ func (s *Server) handleFleetDecision(r *http.Request) (int, any) {
 		seen[target] = true
 		h, err := s.opts.Store.HostByTarget(r.Context(), target)
 		items := byHost[h.ID]
-		if err != nil || len(items) == 0 {
+		if err != nil || len(items) == 0 || claims.Taken(target, items[0].Kind, items[0].Key) {
 			skipped = append(skipped, target)
 			continue
 		}

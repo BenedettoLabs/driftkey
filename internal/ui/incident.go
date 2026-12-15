@@ -52,8 +52,31 @@ func (s *Server) handleIncidents(r *http.Request) (int, any) {
 			stories[inc.ID] = st
 		}
 	}
+	plans := map[string][]scan.Action{}
+	steps := map[string][]string{}
+	for _, inc := range incs {
+		plan, err := scan.ResponsePlan(r.Context(), s.opts.Store, inc)
+		if err != nil {
+			return storeError(err)
+		}
+		plans[inc.ID] = plan
+		for _, e := range inc.Events {
+			steps[inc.ID] = append(steps[inc.ID], scan.StepID(e))
+		}
+	}
+	notes, err := s.opts.Store.CaseNotes(r.Context())
+	if err != nil {
+		return storeError(err)
+	}
+	closed, err := scan.ClosedIncidents(r.Context(), s.opts.Store)
+	if err != nil {
+		return storeError(err)
+	}
+	for i := range closed {
+		closed[i].Report = "" // fetched when asked for
+	}
 	_, aiErr := s.provider(r.Context())
-	return http.StatusOK, map[string]any{"incidents": incs, "stories": stories, "working": working, "failed": failed, "widespread": common, "ai": aiErr == nil}
+	return http.StatusOK, map[string]any{"plans": plans, "steps": steps, "notes": notes, "closed": closed, "incidents": incs, "stories": stories, "working": working, "failed": failed, "widespread": common, "ai": aiErr == nil}
 }
 
 // handleTellIncident asks the AI for an incident's story, in the

@@ -170,14 +170,66 @@ func hostRoles(ctx context.Context, st *store.Store, targets []string) map[strin
 // IncidentReport writes a draft report of an incident, with its saved AI
 // story if there is one.
 func IncidentReport(ctx context.Context, st *store.Store, inc incident.Incident, version string, redact bool) (string, error) {
+	notes, err := st.CaseNotes(ctx)
+	if err != nil {
+		return "", err
+	}
+	return incidentReport(ctx, st, inc, version, redact, store.CaseOpen, notes[inc.ID])
+}
+
+// maxReportOutput is how much of one check's output goes in a report.
+const maxReportOutput = 1500
+
+func incidentReport(ctx context.Context, st *store.Store, inc incident.Incident, version string, redact bool, status, note string) (string, error) {
 	story, err := LoadStory(ctx, st, inc.ID)
 	if err != nil {
 		return "", err
 	}
-	return report.IncidentMarkdown(report.IncidentInput{
+	in := report.IncidentInput{
 		Incident: inc, Story: story, Roles: hostRoles(ctx, st, inc.Hosts),
-		Generated: time.Now(), Version: version, Redact: redact,
-	}), nil
+		Generated: time.Now(), Version: version, Redact: redact, Status: status, Note: note,
+	}
+	inv, err := LoadInvestigation(ctx, st, "", IncidentScope(inc.ID))
+	if err != nil {
+		return "", err
+	}
+	if inv != nil {
+		for _, r := range inv.Rounds {
+			if len(r.Results) == 0 {
+				continue
+			}
+			round := report.CheckRound{}
+			meaning := map[int]string{}
+			if a := r.Analysis; a != nil {
+				round.Verdict, round.Summary, round.By, round.NextSteps = a.Verdict, a.Summary, a.Model, a.NextSteps
+				for _, n := range a.Notes {
+					meaning[n.Result] = n.Meaning
+				}
+			}
+			for i, x := range r.Results {
+				out := x.Output
+				if x.Error != "" {
+					out = "error: " + x.Error
+				}
+				if len(out) > maxReportOutput {
+					out = out[:maxReportOutput] + "\n[cut]"
+				}
+				round.Checks = append(round.Checks, report.Check{Host: x.Host, Title: x.Title, Command: x.Command,
+					Output: out, ExitCode: x.ExitCode, RanAt: x.RanAt, Meaning: meaning[i]})
+			}
+			in.Rounds = append(in.Rounds, round)
+		}
+	}
+	plan, err := ResponsePlan(ctx, st, inc)
+	if err != nil {
+		return "", err
+	}
+	for _, a := range plan {
+		if a.Done {
+			in.Done = append(in.Done, a.Title+" on "+a.Target)
+		}
+	}
+	return report.IncidentMarkdown(in), nil
 }
 
 // FindIncident returns the current incident whose ID starts with prefix.

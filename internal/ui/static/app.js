@@ -182,10 +182,12 @@
     if (page === 'triage') return { page: 'triage', target: arg };
     if (page === 'host' && arg) return { page: 'host', target: arg };
     if (page === 'hosts') return { page: 'hosts' };
-    if (page === 'incidents') return { page: 'incidents' };
+    if (page === 'incidents') return { page: 'incidents', id: arg };
+    if (page === 'alerts') return { page: 'alerts' };
+    if (page === 'baseline') return { page: 'triage', target: arg };
     if (page === 'ask') return { page: 'assistant' };
     if (page === 'assistant') return { page: 'assistant' };
-    return { page: 'alerts' };
+    return { page: 'incidents', id: '' };
   }
 
   function go(hash) {
@@ -197,8 +199,8 @@
   function scanHref(id) { return '#/scans/' + encodeURIComponent(id); }
 
   function renderNav() {
-    var page = state.route.page === 'host' ? 'hosts' : state.route.page;
-    ['alerts', 'incidents', 'assistant', 'hosts', 'scans', 'triage'].forEach(function (p) {
+    var page = state.route.page === 'host' || state.route.page === 'scans' ? 'hosts' : state.route.page;
+    ['alerts', 'incidents', 'assistant', 'hosts', 'triage'].forEach(function (p) {
       var a = $('nav-' + p);
       if (p === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -222,13 +224,13 @@
     renderNav();
     var m = $('main');
     clear(m);
-    var titles = { alerts: 'Alerts', incidents: 'Incidents', assistant: 'Assistant', hosts: 'Hosts', host: 'Host', scans: 'Scan results', triage: 'Triage' };
-    document.title = (titles[r.page] || 'Alerts') + ' · Driftkey';
+    var titles = { alerts: 'Alerts', incidents: 'Incidents', assistant: 'Assistant', hosts: 'Hosts', host: 'Host', scans: 'Scan results', triage: 'Baseline' };
+    document.title = (titles[r.page] || 'Incidents') + ' · Driftkey';
     if (r.page === 'alerts') pageAlerts(m, cur);
     else if (r.page === 'host') pageHost(m, r.target, cur);
     else if (r.page === 'scans') pageScans(m, r.id, cur);
     else if (r.page === 'triage') pageTriage(m, r.target, cur);
-    else if (r.page === 'incidents') pageIncidents(m, cur);
+    else if (r.page === 'incidents') pageIncidents(m, cur, r.id);
     else if (r.page === 'assistant') pageAssistant(m, cur);
     else pageHosts(m, cur);
   }
@@ -311,7 +313,7 @@
   function reviewPill(sum) {
     if (!sum || !sum.needs_review) return null;
     return el('a', { class: 'pill pill-review', href: triageHref(sum.target),
-      title: 'Open the triage view for this host', text: sum.needs_review + ' to review' });
+      title: 'Open this host\'s baseline', text: sum.needs_review + ' to review' });
   }
 
   var hostPrefs = { tab: 'list', q: '', group: '', status: '', sort: 'name', shown: 50 };
@@ -851,6 +853,7 @@
   function pageHosts(m, cur) {
     var P = hostPrefs;
     m.appendChild(el('h1', { class: 'page-title', text: 'Hosts' }));
+    m.appendChild(el('p', { class: 'muted page-lede' }, el('a', { href: '#/scans', text: 'All scan results' })));
     if (state.scanError) {
       m.appendChild(renderError({ target: state.scanError.target, error: state.scanError.error }));
     }
@@ -1027,7 +1030,7 @@
       return el('li', { class: 'group-host' },
         el('div', { class: 'group-host-head' },
           el('label', { class: 'group-host-pick' },
-            el('input', { type: 'checkbox', checked: !skip[key], disabled: !!busy[g.id],
+            el('input', { type: 'checkbox', checked: !a.incident && !skip[key], disabled: !!busy[g.id] || !!a.incident,
               onchange: function (e) { skip[key] = !e.target.checked; delete confirming[g.id]; draw(); } }),
             el('span', { class: 'mono', text: String(a.target) })),
           statusBadge(a),
@@ -1050,8 +1053,9 @@
       var aiFrom = worstAI(members);
       var ai = aiFrom ? aiFrom.ai : null;
       var v = ai ? VERDICTS[ai.verdict] : null;
-      var canDecide = !!a.item_kind && !!a.item_key;
-      var picked = members.filter(function (m) { return !skip[g.id + '|' + m.target]; });
+      var claimed = members.filter(function (m) { return m.incident; });
+      var canDecide = !!a.item_kind && !!a.item_key && claimed.length < members.length;
+      var picked = members.filter(function (m) { return !m.incident && !skip[g.id + '|' + m.target]; });
       var toMark = picked.filter(function (m) { return m.baseline_status !== 'suspicious'; });
       var pickedHosts = hostsOf(picked).length;
       var unreviewed = members.filter(function (m) { return m.baseline_status !== 'suspicious'; })[0];
@@ -1076,8 +1080,12 @@
             text: shared ? hosts.length + ' hosts' : String(a.target) + (many ? ' ×' + members.length : '') }),
           v ? el('span', { class: v[1], title: 'The AI\'s verdict', text: 'AI: ' + v[0] }) : null,
           statusBadge(unreviewed || a),
+          claimed.length ? el('span', { class: 'chip', text: 'In an incident' }) : null,
           el('span', { class: 'muted small alert-time', title: 'First seen ' + fmtTime(a.first_seen), text: 'since ' + relTime(a.first_seen) })),
         isOpen ? el('div', { class: 'alert-body' },
+          claimed.length ? el('p', { class: 'ai-hint' }, (claimed.length === members.length ? 'This is part of an incident, so it is handled there. ' :
+            'On some hosts this is part of an incident and is handled there. '),
+            el('a', { href: '#/incidents/' + encodeURIComponent(claimed[0].incident), text: 'Open the incident' })) : null,
           el('div', { class: 'finding-meta' },
             el('span', { class: 'mono', text: String(a.check_id || '') }),
             a.technique ? el('span', { class: 'mono', text: 'ATT&CK ' + a.technique }) : null,
@@ -1194,7 +1202,7 @@
       el('div', { class: 'actions' },
         el('button', { class: 'btn btn-primary', type: 'button', disabled: busy, text: busy ? 'Scanning…' : 'Scan now',
           onclick: function () { startScan(target); } }),
-        el('button', { class: 'btn', type: 'button', text: 'Triage', onclick: function () { go(triageHref(target)); } }))));
+        el('button', { class: 'btn', type: 'button', text: 'Baseline', onclick: function () { go(triageHref(target)); } }))));
     if (state.scanError && state.scanError.target === target) m.appendChild(renderError(state.scanError));
     var top = el('div');
     var hist = el('div');
@@ -1474,11 +1482,17 @@
     return !it.optimistic && it.status === 'pending' && !isSevere(it);
   }
 
+  function elsewhereText(n) {
+    return n ? plural(n, 'item') + ' not shown here: ' + (n === 1 ? 'it is' : 'they are') + ' part of an incident or an alert, and decided there.' : '';
+  }
+
   function pageTriage(m, target, cur) {
     if (!target) { pageTriageChooser(m, cur); return; }
     m.appendChild(el('p', { class: 'crumbs' }, el('a', { href: '#/triage', text: '← All hosts' }), ' · ', el('a', { href: hostHref(target), text: 'Host page' })));
-    m.appendChild(el('h1', { class: 'page-title', text: 'Triage: ' + target }));
+    m.appendChild(el('h1', { class: 'page-title', text: 'Baseline: ' + target }));
     var box = el('div');
+    var other = el('p', { class: 'muted small' });
+    m.appendChild(other);
     m.appendChild(box);
     box.appendChild(renderBusy('Loading items to review…'));
     var T = {
@@ -1490,6 +1504,7 @@
       return api('/api/hosts/' + encodeURIComponent(target) + '/baseline?status=review').then(function (d) {
         if (!cur()) return;
         T.counts = d.counts;
+        other.textContent = elsewhereText(d.elsewhere || 0);
         T.items = (d.items || []).map(function (it) {
           var data = it.data && typeof it.data === 'object' ? it.data : {};
           return { uid: ++uidCounter, kind: String(it.kind), key: String(it.key), label: String(it.label || ''),
@@ -1733,13 +1748,15 @@
   // The triage home: every item waiting for review across the fleet, with
   // items that are the same on several hosts decided once.
   function pageTriageChooser(m, cur) {
-    m.appendChild(el('h1', { class: 'page-title', text: 'Triage' }));
+    m.appendChild(el('h1', { class: 'page-title', text: 'Baseline' }));
     m.appendChild(el('p', { class: 'muted', text: 'Tell Driftkey which things on your hosts are normal. Future scans then only flag changes. ' +
       'Items that are exactly the same on several hosts are shown once, so one decision covers them all.' }));
     var P = triagePrefs;
     var F = { groups: null, total: 0, items: 0, hosts: 0, error: '', confirm: null, busy: false };
     var head = el('div');
     var box = el('div');
+    var other = el('p', { class: 'muted small' });
+    m.appendChild(other);
     m.appendChild(head);
     m.appendChild(box);
 
@@ -1751,7 +1768,8 @@
             data: g.data && typeof g.data === 'object' ? g.data : {}, held: g.held === true,
             targets: Array.isArray(g.targets) ? g.targets.map(String) : [] };
         });
-        F.total = d.total_groups || 0; F.items = d.items || 0; F.hosts = d.hosts || 0;
+        F.total = d.total_groups || 0; F.items = d.items || 0; F.hosts = d.hosts || 0; F.elsewhere = d.elsewhere || 0;
+        other.textContent = elsewhereText(F.elsewhere);
         draw();
       }, function (err) {
         if (!cur()) return;
@@ -2524,10 +2542,11 @@
 
   // pageIncidents shows alerts and new changes that Driftkey linked across
   // hosts by a shared clue, with the AI's story of each when asked for.
-  function pageIncidents(m, cur) {
+  function pageIncidents(m, cur, wanted) {
+    if (wanted) incidentOpen[wanted] = true;
     m.appendChild(el('h1', { class: 'page-title', text: 'Incidents' }));
     m.appendChild(el('p', { class: 'muted page-lede', text: 'Alerts and new changes that share a clue, such as the same SSH key, file, remote address, program or account, ' +
-      'or that turned up on the same host at about the same time. Driftkey links them by itself; the AI can then tell the story.' }));
+      'or that turned up on the same host at about the same time. Start here: understand what happened, check it, respond, then close it.' }));
     var list = el('div', { class: 'incident-list' });
     m.appendChild(list);
     list.appendChild(el('p', { class: 'muted', role: 'status', text: 'Linking alerts across hosts…' }));
@@ -2536,6 +2555,19 @@
     var errText = '';
     var asking = {};
     var timer = null;
+    var drafts = {};
+    var closeError = {};
+    var confirming = {};
+    var openFix = {};
+
+    function post(inc, what, body) {
+      return api('/api/incidents/' + encodeURIComponent(inc.id) + '/' + what, { method: 'POST', body: body });
+    }
+
+    function reload() {
+      loadHosts().catch(function () {});
+      return load();
+    }
 
     function load() {
       return api('/api/incidents').then(function (d) {
@@ -2629,20 +2661,11 @@
       var story = (data.stories || {})[inc.id];
       return el('div', { class: 'incident-report' },
         el('h3', { text: 'Report' }),
-        el('p', { class: 'muted small', text: 'A draft incident report in Markdown: summary, affected hosts, timeline, indicators (defanged), next steps, open questions and evidence. ' +
+        el('p', { class: 'muted small', text: 'A draft incident report in Markdown: summary, affected hosts, timeline, indicators (defanged), follow-up checks and verdict, what you marked done, next steps, open questions and evidence. ' +
           (story ? 'It includes the AI story above.' : ownOnly() ? '' : 'Ask for the AI story first to include it.') + ' Secrets are masked when ai.redact is on.' }),
         el('div', { class: 'item-actions' },
           el('button', { class: 'btn btn-small', type: 'button', text: 'Download report draft', onclick: function () {
-            fetchReport().then(function (d) {
-              var url = URL.createObjectURL(new Blob([String(d.markdown || '')], { type: 'text/markdown' }));
-              var a = document.createElement('a');
-              a.download = String(d.filename || 'incident.md');
-              a.href = url;
-              document.body.appendChild(a);
-              a.click();
-              a.remove();
-              setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-            }).catch(function () {});
+            fetchReport().then(saveMarkdown).catch(function () {});
           } }),
           navigator.clipboard ? el('button', { class: 'btn btn-small', type: 'button', text: 'Copy as Markdown', onclick: function () {
             fetchReport().then(function (d) {
@@ -2650,6 +2673,17 @@
             }).catch(function () {});
           } }) : null,
           note));
+    }
+
+    function saveMarkdown(d) {
+      var url = URL.createObjectURL(new Blob([String(d.markdown || '')], { type: 'text/markdown' }));
+      var a = document.createElement('a');
+      a.download = String(d.filename || 'incident.md');
+      a.href = url;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     }
 
     function timeline(inc) {
@@ -2664,7 +2698,7 @@
         var k = [e.source, e.kind, e.key, e.title].join('\u0000');
         var r = byKey[k];
         // The AI names a repeated event by its first occurrence.
-        if (!r) { r = byKey[k] = { e: e, hosts: [], last: e.seen, meaning: meaning[i] || '', unrelated: !!unrelated[i] }; rows.push(r); }
+        if (!r) { r = byKey[k] = { e: e, step: ((data.steps || {})[inc.id] || [])[i], hosts: [], last: e.seen, meaning: meaning[i] || '', unrelated: !!unrelated[i] }; rows.push(r); }
         if (r.hosts.indexOf(e.target) < 0) r.hosts.push(e.target);
         r.last = e.seen;
       });
@@ -2686,12 +2720,121 @@
           }), r.hosts.length > 8 ? ' and ' + (r.hosts.length - 8) + ' more' : '') : null,
           el('div', { class: 'muted small timeline-how', text: how + (e.technique ? ' · ATT&CK ' + e.technique : '') }),
           r.meaning ? el('p', { class: 'ai-hint', text: 'AI: ' + String(r.meaning) }) : null,
-          r.unrelated ? el('p', { class: 'ai-hint ai-unsure', text: 'The AI thinks this may not belong to the incident.' }) : null);
+          r.unrelated ? el('p', { class: 'ai-hint ai-unsure', text: 'The AI thinks this may not belong to the incident.' }) : null,
+          r.step && e.item_key ? el('button', { class: 'btn btn-small', type: 'button',
+            text: confirming[r.step] ? 'Confirm: this is normal' + (many ? ' on ' + plural(r.hosts.length, 'host') : '') : 'This is normal',
+            title: 'Accept it into the baseline: it stops alerting and leaves the incident',
+            onclick: function () {
+              if (!confirming[r.step]) { confirming[r.step] = true; draw(); return; }
+              delete confirming[r.step];
+              post(inc, 'normal', { step: r.step }).then(reload).catch(fail);
+            } }) : null);
       }));
       var more = rows.length - limit;
       return el('div', null, ol,
         more > 0 ? el('button', { class: 'btn btn-small', type: 'button', text: 'Show ' + plural(more, 'more event'), onclick: function () { shown[inc.id] = true; draw(); } }) : null,
         inc.omitted ? el('p', { class: 'muted small', text: plural(inc.omitted, 'later event') + ' left out of this view.' }) : null);
+    }
+
+    // respondBox is the checklist: what to do about each thing, with a tick
+    // per host. The commands are Driftkey's own.
+    function respondBox(inc) {
+      var plan = (data.plans || {})[inc.id] || [];
+      var story = (data.stories || {})[inc.id] || {};
+      var groups = [];
+      var byTitle = {};
+      plan.forEach(function (a) {
+        var g = byTitle[a.title];
+        if (!g) { g = byTitle[a.title] = []; groups.push(g); }
+        g.push(a);
+      });
+      var count = el('span', { class: 'muted small', role: 'status' });
+      function counted() {
+        count.textContent = plan.filter(function (a) { return a.done; }).length + ' of ' + plan.length + ' marked done';
+      }
+      counted();
+      function fix(a, label) {
+        var d = renderFix(a.guide);
+        if (!d) return null;
+        var k = inc.id + '|' + a.step;
+        d.querySelector('summary').textContent = 'How to respond' + label;
+        d.open = !!openFix[k];
+        d.addEventListener('toggle', function () { openFix[k] = d.open; });
+        return d;
+      }
+      return el('div', { class: 'incident-respond' },
+        el('h3', { text: 'Respond' }),
+        el('p', { class: 'muted small' }, 'Work from the top: what is running first, then what would start it again, then how someone gets back in. Save evidence before you change anything. Driftkey runs none of this. ', count),
+        (story.response || []).length ? el('div', null,
+          el('div', { class: 'muted small', text: 'Suggested by ' + String(story.model || 'the AI') + '. Check each one before acting.' }),
+          el('ul', { class: 'ai-steps' }, story.response.map(function (t) { return el('li', { text: String(t) }); }))) : null,
+        el('ol', { class: 'respond-list' }, groups.map(function (g) {
+          var same = g.every(function (a) { return JSON.stringify(a.guide) === JSON.stringify(g[0].guide); });
+          return el('li', { class: 'respond-item sev-' + sevClass(g[0].severity) },
+            el('div', { class: 'timeline-title', text: String(g[0].title) }),
+            el('div', { class: 'respond-ticks' }, g.map(function (a) {
+              return el('label', { class: 'respond-tick small' },
+                el('input', { type: 'checkbox', checked: !!a.done, onchange: function (ev) {
+                  var box = ev.target;
+                  post(inc, 'done', { step: a.step, done: box.checked }).then(function () { a.done = box.checked; counted(); },
+                    function (err) { box.checked = !box.checked; fail(err); });
+                } }),
+                ' Done on ', el('span', { class: 'mono', text: String(a.target) }));
+            })),
+            same ? fix(g[0], '') : g.map(function (a) { return fix(a, ' on ' + a.target); }));
+        })));
+    }
+
+    // closeBox records the person's decision that it is over.
+    function closeBox(inc) {
+      var story = (data.stories || {})[inc.id] || {};
+      var saved = (data.notes || {})[inc.id] || '';
+      var note = el('textarea', { class: 'close-note', rows: '3', maxlength: '2000', 'aria-label': 'Note on this incident',
+        placeholder: 'What it was and what you did' });
+      note.value = drafts[inc.id] !== undefined ? drafts[inc.id] : saved;
+      note.addEventListener('input', function () { drafts[inc.id] = note.value; });
+      var status = el('span', { class: 'muted small', role: 'status' });
+      function closeAs(kind) {
+        if (confirming[inc.id] !== kind) { confirming[inc.id] = kind; delete closeError[inc.id]; draw(); return; }
+        delete confirming[inc.id];
+        post(inc, 'close', { status: kind, note: note.value }).then(function () { delete drafts[inc.id]; return reload(); }, function (err) {
+          if (err.status === 401) { showAuthScreen(); return; }
+          closeError[inc.id] = err.message; draw();
+        });
+      }
+      return el('div', { class: 'incident-close' },
+        el('h3', { text: 'Close' }),
+        el('p', { class: 'muted small', text: 'Resolved: you removed the threat and have scanned again; Driftkey checks it is gone. False alarm: all of it is normal and stops alerting. Either way the report is kept, and anything that comes back raises a new incident.' }),
+        note,
+        story.closing_note ? el('div', { class: 'small' }, el('span', { class: 'muted', text: 'Suggested note from ' + String(story.model || 'the AI') + ': ' + story.closing_note + ' ' }),
+          el('button', { class: 'btn btn-small', type: 'button', text: 'Use it', onclick: function () { note.value = drafts[inc.id] = String(story.closing_note); } })) : null,
+        closeError[inc.id] ? el('div', { class: 'warn-banner', role: 'alert', text: closeError[inc.id] }) : null,
+        el('div', { class: 'item-actions' },
+          el('button', { class: 'btn btn-small btn-ok', type: 'button', text: confirming[inc.id] === 'resolved' ? 'Confirm: resolved' : 'Resolved', onclick: function () { closeAs('resolved'); } }),
+          el('button', { class: 'btn btn-small', type: 'button', text: confirming[inc.id] === 'false_alarm' ? 'Confirm: false alarm, accept all of it' : 'False alarm', onclick: function () { closeAs('false_alarm'); } }),
+          el('button', { class: 'btn btn-small', type: 'button', text: 'Save note, keep open', onclick: function () {
+            post(inc, 'note', { note: note.value }).then(function () { (data.notes = data.notes || {})[inc.id] = note.value; status.textContent = 'Saved.'; }, fail);
+          } }),
+          status));
+    }
+
+    // closedList keeps what has been dealt with, with its report.
+    function closedList() {
+      var closed = data.closed || [];
+      if (!closed.length) return;
+      list.appendChild(el('section', { class: 'card incident-closed' },
+        el('h2', { text: 'Closed' }),
+        el('ul', { class: 'closed-list' }, closed.map(function (c) {
+          var msg = el('span', { class: 'muted small', role: 'status' });
+          return el('li', null,
+            el('div', null, el('span', { class: 'chip', text: c.status === 'resolved' ? 'Resolved' : 'False alarm' }), ' ',
+              el('span', { text: String(c.title || '') }), ' ',
+              el('span', { class: 'muted small', title: fmtTime(c.at), text: plural((c.hosts || []).length, 'host') + ' · ' + relTime(c.at) })),
+            c.note ? el('div', { class: 'small', text: String(c.note) }) : null,
+            el('button', { class: 'btn btn-small', type: 'button', text: 'Download report', onclick: function () {
+              api('/api/closed/' + encodeURIComponent(c.id) + '/report').then(saveMarkdown, function (err) { msg.textContent = err.message; });
+            } }), ' ', msg);
+        }))));
     }
 
     // summary is what a responder needs first: the verdict so far, the hosts,
@@ -2737,13 +2880,15 @@
           handoff('Use Driftkey to help me with incident "' + String(inc.id) + '". Call get_incident, and get_check_results for that incident to see any checks I have run. ' +
             'Tell me what most likely happened and how confident you are, what the checks show, and what I should do next. ' +
             'If a closer look would help, propose checks and I will approve them in the dashboard. ' +
-            'Save your account of what happened with save_incident_story, including a note for each important event, so it shows on the incident.'),
+            'Save your account of what happened with save_incident_story, including a note for each important event, how to respond and a draft closing note, so it shows on the incident.'),
           storyBox(inc),
           el('h3', { text: 'Timeline' }),
           el('p', { class: 'muted small', text: 'Times are when a scan first saw each event, not when it happened.' }),
           timeline(inc),
           investigationBox('incident:' + inc.id, { incident: inc.id }),
-          reportBar(inc)) : null);
+          respondBox(inc),
+          reportBar(inc),
+          closeBox(inc)) : null);
     }
 
     function draw() {
@@ -2755,10 +2900,12 @@
         list.appendChild(el('div', { class: 'alerts-summary all-clear', text: 'No incidents. No alerts or new changes share a clue across your hosts.' }));
         list.appendChild(el('p', { class: 'empty-note' }, 'Single alerts are on the ', el('a', { href: '#/alerts', text: 'Alerts' }), ' page.'));
         commonNote();
+        closedList();
         return;
       }
       incs.forEach(function (i) { list.appendChild(row(i)); });
       commonNote();
+      closedList();
     }
 
     // commonNote lists clues on most of the fleet, which link nothing.
@@ -2767,12 +2914,12 @@
       if (!common.length) return;
       list.appendChild(el('section', { class: 'card incident-common' },
         el('h2', { text: 'Not used to link incidents' }),
-        el('p', { class: 'muted', text: 'These are new on most of your hosts at once, which usually means a planned rollout rather than an attack. Confirm them on the Triage page.' }),
+        el('p', { class: 'muted', text: 'These are new on most of your hosts at once, which usually means a planned rollout rather than an attack. Confirm them on the Baseline page.' }),
         el('ul', { class: 'chip-list' }, common.map(function (l) {
           return el('li', { class: 'chip' }, el('span', { text: (CLUE_NAMES[l.type] || l.type) + ' ' }), el('span', { class: 'mono', text: String(l.value) }),
             el('span', { class: 'muted', text: ' · ' + plural(l.hosts, 'host') }));
         })),
-        el('a', { class: 'btn btn-small', href: '#/triage', text: 'Open Triage' })));
+        el('a', { class: 'btn btn-small', href: '#/triage', text: 'Open Baseline' })));
     }
 
     // An assistant may save a story while the page is open, so look again
@@ -2780,7 +2927,7 @@
     function onFocus() {
       if (!cur()) { window.removeEventListener('focus', onFocus); return; }
       api('/api/incidents').then(function (d) {
-        if (cur() && data && JSON.stringify(d && d.stories) !== JSON.stringify(data.stories)) { data = d; draw(); }
+        if (cur() && data && JSON.stringify(d) !== JSON.stringify(data)) { data = d; draw(); }
       }, function () {});
     }
     window.addEventListener('focus', onFocus);
@@ -3012,7 +3159,7 @@
         var c = { normal: 0, suspicious: 0, unsure: 0 };
         rv.forEach(function (x) { if (c[x.recommendation] !== undefined) c[x.recommendation]++; });
         box.appendChild(el('p', null, 'Suggestions for the items waiting for review: ' + c.normal + (c.normal === 1 ? ' looks' : ' look') + ' normal, ' + c.suspicious + (c.suspicious === 1 ? ' looks' : ' look') + ' suspicious, ' + c.unsure + (c.unsure === 1 ? ' needs' : ' need') + ' your confirmation. ',
-          el('a', { href: triageHref(scan.target), text: 'See them in Triage' })));
+          el('a', { href: triageHref(scan.target), text: 'See them under Baseline' })));
       }
       if (aiInfo.configured) box.appendChild(el('div', { class: 'item-actions' }, el('button', { class: 'btn btn-small', type: 'button', text: 'Ask again', onclick: ask })));
       box.appendChild(own);

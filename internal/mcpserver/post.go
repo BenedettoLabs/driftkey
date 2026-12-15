@@ -69,6 +69,8 @@ type storyInput struct {
 	Confidence string      `json:"confidence" jsonschema:"low, medium or high"`
 	EventNotes []eventNote `json:"event_notes,omitempty" jsonschema:"what the important events mean; shown on the timeline"`
 	Unrelated  []int       `json:"unrelated_events,omitempty" jsonschema:"positions of events that probably do not belong to the incident"`
+	Response   []string    `json:"how_to_respond,omitempty" jsonschema:"what to do to contain and clean it up, most urgent first, in words; Driftkey shows its own commands"`
+	Closing    string      `json:"closing_note,omitempty" jsonschema:"a one or two sentence draft of the note for closing the incident; the person edits it and decides"`
 }
 
 func (h *handlers) saveStory(ctx context.Context, in storyInput) (outcome, error) {
@@ -80,6 +82,7 @@ func (h *handlers) saveStory(ctx context.Context, in storyInput) (outcome, error
 		IncidentID: inc.ID, Summary: clip(in.Summary, maxPostText), EntryPoint: clip(in.EntryPoint, maxPostText),
 		Spread: clip(in.Spread, maxPostText), Confidence: oneOf(in.Confidence, "low", "low", "medium", "high"),
 		Steps: []agent.StoryStep{}, Unrelated: []int{}, NextSteps: lines(in.NextSteps, maxPostSteps),
+		Response: lines(in.Response, maxPostSteps), ClosingNote: clip(in.Closing, maxPostLine),
 		Model: postedBy(ctx), CreatedAt: h.o.Now().UTC(),
 	}
 	if story.Summary == "" {

@@ -154,4 +154,19 @@ var migrations = []string{
 		name  TEXT PRIMARY KEY,
 		value TEXT NOT NULL
 	);`,
+	// 12: responding to incidents: the steps ticked off, the person's notes
+	// on open incidents and the record of closed ones.
+	`CREATE TABLE response_done (
+		step TEXT PRIMARY KEY,
+		at   INTEGER NOT NULL
+	);
+	CREATE TABLE incident_cases (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		incident_id TEXT NOT NULL,
+		status      TEXT NOT NULL CHECK (status IN ('open','resolved','false_alarm')),
+		note        TEXT NOT NULL DEFAULT '',
+		data_json   TEXT NOT NULL DEFAULT '{}',
+		updated_at  INTEGER NOT NULL
+	);
+	CREATE INDEX incident_cases_id ON incident_cases(incident_id, status);`,
 }

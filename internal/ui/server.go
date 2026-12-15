@@ -162,6 +162,11 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("GET /api/incidents", s.api(s.handleIncidents))
 	mux.HandleFunc("POST /api/incidents/{id}/story", s.api(s.handleTellIncident))
 	mux.HandleFunc("GET /api/incidents/{id}/report", s.api(s.handleIncidentReport))
+	mux.HandleFunc("POST /api/incidents/{id}/done", s.api(s.handleStepDone))
+	mux.HandleFunc("POST /api/incidents/{id}/normal", s.api(s.handleStepNormal))
+	mux.HandleFunc("POST /api/incidents/{id}/note", s.api(s.handleCaseNote))
+	mux.HandleFunc("POST /api/incidents/{id}/close", s.api(s.handleCloseIncident))
+	mux.HandleFunc("GET /api/closed/{n}/report", s.api(s.handleClosedReport))
 	mux.HandleFunc("GET /api/investigations", s.api(s.handleInvestigation))
 	mux.HandleFunc("POST /api/investigations", s.api(s.handleStartInvestigation))
 	mux.HandleFunc("POST /api/investigations/{id}/run", s.api(s.handleRunInvestigation))
@@ -289,6 +294,9 @@ func (s *Server) handleHosts(r *http.Request) (int, any) {
 			return http.StatusInternalServerError, apiError("read hosts: " + err.Error())
 		}
 		known = append(known, k...)
+		if err := s.countUnclaimed(r.Context(), known); err != nil {
+			return http.StatusInternalServerError, apiError("read hosts: " + err.Error())
+		}
 	}
 	return http.StatusOK, map[string]any{"hosts": hosts, "known": known}
 }
@@ -302,6 +310,8 @@ type alert struct {
 	AI *agent.FindingNote `json:"ai,omitempty"`
 	// Fix is the response guide.
 	Fix *remedy.Guide `json:"fix,omitempty"`
+	// Incident is the incident that handles this alert, if one does.
+	Incident string `json:"incident,omitempty"`
 }
 
 // handleAlerts lists the active findings of every host's latest scan, worst
@@ -313,6 +323,10 @@ func (s *Server) handleAlerts(r *http.Request) (int, any) {
 	as, err := s.opts.Store.Alerts(r.Context())
 	if err != nil {
 		return http.StatusInternalServerError, apiError("read alerts: " + err.Error())
+	}
+	claims, err := scan.FleetClaims(r.Context(), s.opts.Store)
+	if err != nil {
+		return http.StatusInternalServerError, apiError("read incidents: " + err.Error())
 	}
 	notes := map[int64]map[string]agent.FindingNote{}
 	out := make([]alert, 0, len(as))
@@ -327,7 +341,8 @@ func (s *Server) handleAlerts(r *http.Request) (int, any) {
 			}
 			notes[a.ScanID] = m
 		}
-		row := alert{Alert: a, Group: groupID(a), Fix: remedy.For(checks.Finding{CheckID: a.CheckID, Evidence: a.Evidence})}
+		row := alert{Alert: a, Group: groupID(a), Fix: remedy.For(checks.Finding{CheckID: a.CheckID, Evidence: a.Evidence}),
+			Incident: claims.Incident(a.Target, a.ItemKind, a.ItemKey)}
 		if n, ok := m[agent.FindingID(checks.Finding{Key: a.Key, CheckID: a.CheckID, Title: a.Title})]; ok {
 			row.AI = &n
 		}
@@ -622,8 +637,22 @@ func (s *Server) handleBaseline(r *http.Request) (int, any) {
 	}
 	var items []store.Item
 	var err error
+	elsewhere := 0
 	if status == "review" {
 		items, err = s.opts.Store.ReviewItems(r.Context(), h.ID)
+		if err == nil {
+			var claims scan.Claims
+			if claims, err = scan.FleetClaims(r.Context(), s.opts.Store); err == nil {
+				n := len(items)
+				kept := items[:0]
+				for _, it := range items {
+					if !claims.Taken(h.Target, it.Kind, it.Key) {
+						kept = append(kept, it)
+					}
+				}
+				items, elsewhere = kept, n-len(kept)
+			}
+		}
 		if kind != "" {
 			kept := items[:0]
 			for _, it := range items {
@@ -663,7 +692,7 @@ func (s *Server) handleBaseline(r *http.Request) (int, any) {
 		row.Gone = seen != nil && !seen[it.Kind+"\x00"+it.Key]
 		out = append(out, row)
 	}
-	return http.StatusOK, map[string]any{"target": h.Target, "counts": counts, "items": out}
+	return http.StatusOK, map[string]any{"elsewhere": elsewhere, "target": h.Target, "counts": counts, "items": out}
 }
 
 const (
@@ -719,4 +748,30 @@ func (s *Server) handleDecisions(r *http.Request) (int, any) {
 	}
 	counts, _ := s.opts.Store.BaselineCounts(r.Context(), h.ID)
 	return http.StatusOK, map[string]any{"updated": len(ds), "counts": counts}
+}
+
+// countUnclaimed narrows each host's count of items to review to those the
+// Baseline page shows: the rest are handled on Incidents or Alerts.
+func (s *Server) countUnclaimed(ctx context.Context, hosts []store.HostSummary) error {
+	claims, err := scan.FleetClaims(ctx, s.opts.Store)
+	if err != nil {
+		return err
+	}
+	for i, h := range hosts {
+		if h.NeedsReview == 0 {
+			continue
+		}
+		items, err := s.opts.Store.ReviewItems(ctx, h.ID)
+		if err != nil {
+			return err
+		}
+		n := 0
+		for _, it := range items {
+			if !claims.Taken(h.Target, it.Kind, it.Key) {
+				n++
+			}
+		}
+		hosts[i].NeedsReview = n
+	}
+	return nil
 }

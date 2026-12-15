@@ -29,7 +29,36 @@ type IncidentInput struct {
 	Version   string
 	// Redact masks passwords, tokens and keys in evidence.
 	Redact bool
+	// Status is "open", "resolved" or "false_alarm", with the person's note.
+	Status string
+	Note   string
+	// Rounds are the follow-up checks that ran.
+	Rounds []CheckRound
+	// Done names the things the person ticked off as dealt with.
+	Done []string
 }
+
+// CheckRound is one set of follow-up checks and what was made of them.
+type CheckRound struct {
+	Checks    []Check
+	Verdict   string
+	Summary   string
+	By        string
+	NextSteps []string
+}
+
+// Check is one follow-up check that ran.
+type Check struct {
+	Host     string
+	Title    string
+	Command  string
+	Output   string
+	ExitCode int
+	RanAt    time.Time
+	Meaning  string
+}
+
+var statusNames = map[string]string{"resolved": "Resolved", "false_alarm": "False alarm", "": "Open", "open": "Open"}
 
 // Limits keep a report readable at fleet scale.
 const (
@@ -80,7 +109,10 @@ func IncidentMarkdown(in IncidentInput) string {
 		w("| MITRE ATT&CK | %s |\n", strings.Join(ts, ", "))
 	}
 	w("| Incident ID | %s |\n", Text(inc.ID))
-	w("| Status | Open *(update)* |\n\n")
+	w("| Status | %s |\n\n", statusNames[in.Status])
+	if in.Note != "" {
+		w("**Note:** %s\n\n", val(in.Note, 2000))
+	}
 
 	w("## Summary\n\n")
 	if st != nil {
@@ -176,6 +208,52 @@ func IncidentMarkdown(in IncidentInput) string {
 			}
 			b.WriteString("\n")
 		}
+	}
+
+	if len(in.Rounds) > 0 {
+		w("## Follow-up checks\n\nRead-only commands run on the hosts after a person approved them.\n\n")
+		for i, r := range in.Rounds {
+			w("### Round %d\n\n", i+1)
+			if r.Summary != "" {
+				w("**Verdict:** %s. %s *(%s)*\n\n", Text(strings.ReplaceAll(r.Verdict, "_", " ")), val(r.Summary, 2000), Text(r.By))
+				for _, s := range r.NextSteps {
+					w("- %s\n", val(s, 600))
+				}
+				b.WriteString("\n")
+			}
+			for _, c := range r.Checks {
+				w("**%s** on %s, %s (exit %d)\n\n", val(c.Title, 200), val(c.Host, 160), stamp(c.RanAt), c.ExitCode)
+				if c.Meaning != "" {
+					w("*%s*\n\n", val(c.Meaning, 600))
+				}
+				// An indented block shows host text as it is and cannot be
+				// closed by anything in it.
+				out := c.Command + "\n" + c.Output
+				if in.Redact {
+					out = ai.Redact(out)
+				}
+				for _, l := range strings.Split(out, "\n") {
+					w("    %s\n", Defang(strings.Map(printable, l)))
+				}
+				b.WriteString("\n")
+			}
+		}
+	}
+
+	if len(in.Done) > 0 {
+		w("## Response\n\nMarked as dealt with:\n\n")
+		for _, d := range in.Done {
+			w("- %s\n", val(d, 400))
+		}
+		b.WriteString("\n")
+	}
+
+	if st != nil && len(st.Response) > 0 {
+		w("## Suggested response\n\n*Suggested by %s. Check each one before acting.*\n\n", Text(st.Model))
+		for _, s := range st.Response {
+			w("- %s\n", val(s, 600))
+		}
+		b.WriteString("\n")
 	}
 
 	w("## Recommended next steps\n\n")
@@ -316,6 +394,14 @@ var mdSpecial = strings.NewReplacer(
 	`\`, `\\`, "`", "\\`", `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`, `<`, `&lt;`, `>`, `&gt;`,
 	`|`, `\|`, `~`, `\~`, `!`, `\!`, `#`, `\#`, `&`, `&amp;`,
 )
+
+// printable drops control and direction characters.
+func printable(r rune) rune {
+	if r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) {
+		return -1
+	}
+	return r
+}
 
 // Text makes target text inert in Markdown: one line, no control or
 // direction characters, syntax escaped.
