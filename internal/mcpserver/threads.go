@@ -21,6 +21,9 @@ type Thread struct {
 	Start  time.Time `json:"start"`
 	End    time.Time `json:"end"`
 	Asks   []*Ask    `json:"asks"`
+	// Outdated means the latest call came from an older Driftkey build
+	// still running in the assistant's app.
+	Outdated bool `json:"outdated,omitempty"`
 
 	labeled bool
 }
@@ -42,6 +45,8 @@ type Call struct {
 	Tool    string    `json:"tool"`
 	Summary string    `json:"summary"`
 	Error   string    `json:"error,omitempty"`
+	// Review is where a person acts on what the call left waiting.
+	Review string `json:"review,omitempty"`
 }
 
 // How long a connection's calls keep joining its last topic, and its
@@ -161,6 +166,7 @@ func addCall(t *Thread, a store.Activity) {
 		k.Question = q
 	}
 	k.End = a.At
+	t.Outdated = a.Outdated
 	if a.Tool == "save_answer" {
 		var in struct {
 			Answer string `json:"answer"`
@@ -170,7 +176,7 @@ func addCall(t *Thread, a store.Activity) {
 			return
 		}
 	}
-	k.Calls = append(k.Calls, Call{ID: a.ID, At: a.At, Tool: a.Tool, Summary: a.Summary, Error: a.Error})
+	k.Calls = append(k.Calls, Call{ID: a.ID, At: a.At, Tool: a.Tool, Summary: a.Summary, Error: a.Error, Review: a.Review})
 }
 
 // shortKey turns an internal key into a stable, opaque id for the page.

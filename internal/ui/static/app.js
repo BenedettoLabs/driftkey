@@ -2133,7 +2133,16 @@
   // the lookups behind them folded away.
   var TOOL_NAMES = { fleet_overview: 'Fleet overview', list_hosts: 'Listed hosts', get_host: 'Looked at a host', search_fleet: 'Searched the fleet',
     list_incidents: 'Listed incidents', get_incident: 'Looked at an incident', incident_report: 'Drafted an incident report', save_answer: 'Saved an answer',
-    ask: 'Asked the built-in AI' };
+    ask: 'Asked the built-in AI', available_checks: 'Looked at follow-up checks', propose_checks: 'Proposed follow-up checks' };
+
+  // reviewLink points at the page where a person approves what an
+  // assistant left waiting ("host:<name>" or "incident:<id>").
+  function reviewLink(scope) {
+    var s = String(scope || '');
+    if (s.indexOf('host:') === 0) return el('a', { href: hostHref(s.slice(5)), text: 'open ' + s.slice(5) });
+    if (s.indexOf('incident:') === 0) return el('a', { href: '#/incidents', text: 'open Incidents' });
+    return null;
+  }
   var DASHBOARD_CLIENT = 'Driftkey dashboard';
   var assistantUI = { topics: {}, lookups: {}, calls: {}, drafts: {}, busy: null, err: {}, openTitle: '' };
 
@@ -2272,6 +2281,10 @@
       var refused = calls.filter(function (c) { return c.error; }).length;
       var box = el('div', { class: 'topic-ask' },
         el('p', { class: 'topic-question', text: k.question ? k.question : 'Lookups without a question' }));
+      calls.forEach(function (c) {
+        var link = !c.error && c.review ? reviewLink(c.review) : null;
+        if (link) box.appendChild(el('p', { class: 'topic-review' }, String(c.summary || 'Proposed follow-up checks') + '. Nothing runs until you approve them: ', link, '.'));
+      });
       if (k.answer) box.appendChild(el('p', { class: 'topic-answer', text: k.answer }));
       else if (calls.length) {
         var lastCall = calls[calls.length - 1];
@@ -2322,6 +2335,14 @@
             'Any assistant that supports MCP works, whatever model it uses: run driftkey mcp --setup for its settings.' })));
         return;
       }
+      var seenClient = {};
+      threads.forEach(function (t) {
+        var c = String(t.client || '');
+        if (seenClient[c]) return;
+        seenClient[c] = true;
+        if (t.outdated) list.appendChild(el('div', { class: 'warn-banner', role: 'status',
+          text: (c || 'An AI app') + ' is still running an older Driftkey build. Quit that app completely and reopen it to load the new one.' }));
+      });
       threads.forEach(function (t) {
         var open = !!ui.topics[t.key];
         var asks = t.asks || [];

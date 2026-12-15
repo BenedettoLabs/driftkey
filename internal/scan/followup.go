@@ -205,6 +205,19 @@ func (inv *Investigation) Propose(ctx context.Context, st *store.Store, p ai.Pro
 // accept keeps the proposals that name a real check, a host of the case and
 // an argument Driftkey saw on that host, and that have not run before.
 func (inv *Investigation) accept(props []agent.CheckProposal) ([]FollowCheck, int) {
+	out, rej := inv.acceptWhy(props)
+	return out, len(rej)
+}
+
+// Rejected is a proposed check Driftkey would not offer, and why.
+type Rejected struct {
+	Check  string `json:"check"`
+	Host   string `json:"host"`
+	Arg    string `json:"arg,omitempty"`
+	Reason string `json:"reason"`
+}
+
+func (inv *Investigation) acceptWhy(props []agent.CheckProposal) ([]FollowCheck, []Rejected) {
 	done := map[string]bool{}
 	for _, r := range inv.Rounds {
 		for _, x := range r.Results {
@@ -216,27 +229,75 @@ func (inv *Investigation) accept(props []agent.CheckProposal) ([]FollowCheck, in
 		hosts[h] = true
 	}
 	out := []FollowCheck{}
-	dropped := 0
+	var rej []Rejected
 	for _, p := range props {
 		k := p.Host + "\x00" + p.Check + "\x00" + p.Arg
 		spec, ok := transport.FollowUpSpecByID(p.Check)
-		if !ok || !hosts[p.Host] || done[k] || len(out) >= MaxChecksAtOnce {
-			dropped++
-			continue
+		reason := ""
+		switch {
+		case !ok:
+			reason = "no such check"
+		case !hosts[p.Host]:
+			reason = "that host is not part of this case"
+		case done[k]:
+			reason = "already proposed or run"
+		case len(out) >= MaxChecksAtOnce:
+			reason = fmt.Sprintf("at most %d checks at once", MaxChecksAtOnce)
+		case spec.Arg != transport.ArgNone && !contains(inv.Allowed[p.Host][spec.Arg], p.Arg):
+			reason = "Driftkey has not seen that " + spec.Arg + " on this host in the case"
 		}
-		if spec.Arg != transport.ArgNone && !contains(inv.Allowed[p.Host][spec.Arg], p.Arg) {
-			dropped++
-			continue
+		var cmd transport.Command
+		if reason == "" {
+			var err error
+			if cmd, err = transport.FollowUp(p.Check, p.Arg); err != nil {
+				reason = err.Error()
+			}
 		}
-		cmd, err := transport.FollowUp(p.Check, p.Arg)
-		if err != nil {
-			dropped++
+		if reason != "" {
+			rej = append(rej, Rejected{Check: p.Check, Host: p.Host, Arg: p.Arg, Reason: reason})
 			continue
 		}
 		done[k] = true
 		out = append(out, FollowCheck{Host: p.Host, Check: p.Check, Arg: p.Arg, Title: spec.Title, Why: p.Why, Command: cmd.String()})
 	}
-	return out, dropped
+	return out, rej
+}
+
+// ErrCaseBusy means the case already has an investigation in progress.
+var ErrCaseBusy = errors.New("this case already has checks waiting for approval or running; ask the person to finish them in the dashboard first")
+
+// ProposeForAssistant starts an investigation of an incident, or of one
+// host, whose first round holds checks an AI assistant proposed. Nothing
+// runs: the round waits for a person to approve it in the dashboard, like
+// any other proposal, and only checks Driftkey would offer are kept.
+func ProposeForAssistant(ctx context.Context, st *store.Store, incidentID, target string, props []agent.CheckProposal, by string) (*Investigation, []Rejected, error) {
+	inv, err := NewInvestigation(ctx, st, incidentID, target)
+	if err != nil {
+		return nil, nil, err
+	}
+	prev, err := LoadInvestigation(ctx, st, "", inv.Scope)
+	if err != nil {
+		return nil, nil, err
+	}
+	if prev != nil && prev.Status != InvDone && prev.Status != InvFailed {
+		return nil, nil, ErrCaseBusy
+	}
+	checks, rej := inv.acceptWhy(props)
+	if len(checks) == 0 {
+		return nil, rej, errors.New("none of the proposed checks can be offered")
+	}
+	inv.Rounds = append(inv.Rounds, Round{Proposed: checks, ProposedBy: by, Dropped: len(rej), Results: []FollowResult{}})
+	inv.Status = InvProposed
+	if err := inv.Save(ctx, st); err != nil {
+		return nil, nil, err
+	}
+	return inv, rej, nil
+}
+
+// CheckOptions lists, per host of a case, the arguments a follow-up check
+// may take: the values Driftkey saw there.
+func CheckOptions(ctx context.Context, st *store.Store, incidentID, target string) (*Investigation, error) {
+	return NewInvestigation(ctx, st, incidentID, target)
 }
 
 func contains(list []string, v string) bool {

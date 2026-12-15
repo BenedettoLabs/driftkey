@@ -144,4 +144,9 @@ var migrations = []string{
 	`ALTER TABLE activity ADD COLUMN session TEXT NOT NULL DEFAULT '';
 	ALTER TABLE activity ADD COLUMN thread TEXT NOT NULL DEFAULT '';
 	ALTER TABLE activity ADD COLUMN question TEXT NOT NULL DEFAULT '';`,
+	// 10: where a person reviews what a call left waiting ("host:<name>"
+	// or "incident:<id>"), and whether the server that logged it was an
+	// outdated build still running in the assistant's app.
+	`ALTER TABLE activity ADD COLUMN review TEXT NOT NULL DEFAULT '';
+	ALTER TABLE activity ADD COLUMN outdated INTEGER NOT NULL DEFAULT 0;`,
 }

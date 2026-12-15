@@ -642,3 +642,5 @@ details.fleet-hosts { display: block; }
 .ask-block { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .ask-title { margin: 0; font-size: 16px; }
 .topic-body > .ask-block { border-top: 1px solid var(--border); padding-top: 12px; }
+
+.topic-review { margin: .4rem 0; padding: .45rem .7rem; border-left: 3px solid var(--warn, #b7791f); background: var(--warn-soft); }

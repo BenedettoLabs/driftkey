@@ -238,8 +238,18 @@ front ends. Run `driftkey mcp --setup` for the settings to paste into your clien
   on this computer only, and every request needs the token from the token file.
 
 The tools only read: `fleet_overview`, `list_hosts`, `get_host`, `search_fleet` (the same
-structured search as Ask), `list_incidents`, `get_incident` and `incident_report`. Nothing
-runs on a host and nothing changes. With `ai.redact: true`, passwords, tokens and keys are
+structured search the built-in AI uses), `list_incidents`, `get_incident`,
+`incident_report` and `available_checks`. Nothing runs on a host and nothing changes.
+
+An assistant can also **propose** follow-up checks with `propose_checks` (for example,
+details of a suspicious process, or an account's recent logins). It cannot run them: they
+wait on the host's or incident's page in the dashboard, credited to the assistant, until
+you tick the ones you want and press Run. Only checks from Driftkey's read-only catalog,
+with arguments Driftkey saw on that host, are kept. The Assistant page links to them.
+
+If you update Driftkey while an assistant's app is running, the app keeps the old version
+until it is restarted. Driftkey notices: the assistant is told to ask you to restart the
+app, and the Assistant page shows a notice. With `ai.redact: true`, passwords, tokens and keys are
 masked in everything sent to the assistant.
 
 Every call is saved with who made it and which app. The dashboard's **Assistant** page

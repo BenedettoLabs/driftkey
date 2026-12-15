@@ -81,7 +81,7 @@ func TestTools(t *testing.T) {
 	var names []string
 	for _, tl := range tools.Tools {
 		names = append(names, tl.Name)
-		if (tl.Annotations == nil || !tl.Annotations.ReadOnlyHint) && tl.Name != "save_answer" {
+		if (tl.Annotations == nil || !tl.Annotations.ReadOnlyHint) && tl.Name != "save_answer" && tl.Name != "propose_checks" {
 			t.Errorf("%s is not marked read-only", tl.Name)
 		}
 		schema, _ := json.Marshal(tl.InputSchema)
@@ -89,7 +89,7 @@ func TestTools(t *testing.T) {
 			t.Errorf("%s does not take question and thread: %s", tl.Name, schema)
 		}
 	}
-	if strings.Join(names, ",") != "fleet_overview,get_host,get_incident,incident_report,list_hosts,list_incidents,save_answer,search_fleet" {
+	if strings.Join(names, ",") != "available_checks,fleet_overview,get_host,get_incident,incident_report,list_hosts,list_incidents,propose_checks,save_answer,search_fleet" {
 		t.Errorf("tools: %v", names)
 	}
 
@@ -260,5 +260,62 @@ func TestSaveModes(t *testing.T) {
 		if got := cs.InitializeResult().Instructions; !strings.Contains(got, want) || strings.Contains(got, "%!") {
 			t.Errorf("%q: %s", mode, got)
 		}
+	}
+}
+
+func TestProposeChecks(t *testing.T) {
+	st := testStore(t)
+	cs := connect(t, New(Options{Store: st, Outdated: func() bool { return false }}))
+	ctx := context.Background()
+	text, isErr := call(t, cs, "available_checks", map[string]any{"host": "web-1", "thread": "web-1"})
+	if isErr || !strings.Contains(text, `"backdoor"`) || !strings.Contains(text, `"user_info"`) {
+		t.Fatalf("available: %v %s", isErr, text)
+	}
+	if _, isErr := call(t, cs, "propose_checks", map[string]any{"host": "web-1", "checks": []map[string]string{{"check": "user_info", "arg": "nobody-seen", "why": "x"}}}); !isErr {
+		t.Error("accepted an argument Driftkey never saw")
+	}
+	text, isErr = call(t, cs, "propose_checks", map[string]any{"host": "web-1", "thread": "web-1", "question": "look closer", "checks": []map[string]string{
+		{"check": "user_info", "arg": "backdoor", "why": "Who made the account."},
+		{"check": "rm_rf", "why": "not a check"},
+	}})
+	if isErr || !strings.Contains(text, `"waiting_for_approval":1`) || !strings.Contains(text, "no such check") {
+		t.Fatalf("propose: %v %s", isErr, text)
+	}
+	inv, err := scan.LoadInvestigation(ctx, st, "", scan.HostScope("web-1"))
+	if err != nil || inv == nil || inv.Status != scan.InvProposed || len(inv.Rounds[0].Proposed) != 1 || !strings.HasPrefix(inv.Rounds[0].ProposedBy, "AI assistant") {
+		t.Fatalf("saved: %+v %v", inv, err)
+	}
+	if len(inv.Rounds[0].Results) != 0 {
+		t.Error("something ran")
+	}
+	if _, isErr := call(t, cs, "propose_checks", map[string]any{"host": "web-1", "checks": []map[string]string{{"check": "ssh_log", "why": "x"}}}); !isErr {
+		t.Error("proposed over checks already waiting")
+	}
+	acts, _ := st.ActivitySince(ctx, 0, 100)
+	found := false
+	for _, th := range Threads(acts) {
+		for _, a := range th.Asks {
+			for _, c := range a.Calls {
+				if c.Tool == "propose_checks" && c.Review == "host:web-1" {
+					found = true
+				}
+			}
+		}
+	}
+	if !found {
+		t.Error("no review link on the proposal")
+	}
+}
+
+func TestOutdatedNote(t *testing.T) {
+	st := testStore(t)
+	cs := connect(t, New(Options{Store: st, Outdated: func() bool { return true }}))
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "fleet_overview", Arguments: map[string]any{"thread": "x"}})
+	if err != nil || len(res.Content) != 2 || !strings.Contains(res.Content[1].(*mcp.TextContent).Text, "reopen") {
+		t.Fatalf("note: %v %+v", err, res)
+	}
+	acts, _ := st.ActivitySince(context.Background(), 0, 10)
+	if len(acts) == 0 || !acts[0].Outdated || !Threads(acts)[0].Outdated {
+		t.Error("outdated not recorded")
 	}
 }
