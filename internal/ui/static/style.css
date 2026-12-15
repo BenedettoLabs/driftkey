@@ -592,6 +592,8 @@ details.fleet-hosts { display: block; }
 .inv-analysis { padding: 10px 12px; border: 1px solid var(--info-border); background: var(--info-soft); border-radius: 8px; }
 
 .inv-handoff { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.inv-handoff .details { margin-top: 4px; }
+.incident-story > .inv-handoff, .ai-card > .inv-handoff { margin-top: 8px; }
 
 /* Ask your fleet */
 .ask-card { display: flex; flex-direction: column; gap: 10px; }

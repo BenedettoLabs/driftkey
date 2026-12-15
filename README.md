@@ -246,8 +246,9 @@ details of a suspicious process, or an account's recent logins). It cannot run t
 wait on the host's or incident's page in the dashboard, credited to the assistant, until
 you tick the ones you want and press Run. Only checks from Driftkey's read-only catalog,
 with arguments Driftkey saw on that host, are kept. The Assistant page links to them.
-After the checks run, the page shows a prompt to copy into your assistant, which reads
-the results with `get_check_results`.
+Wherever the dashboard offers its own AI (incident stories, follow-up checks, a host's
+profile, scan triage and the question box), it also offers a prompt to copy into your
+assistant. After checks run, the assistant reads the results with `get_check_results`.
 
 If you update Driftkey while an assistant's app is running, the app keeps the old version
 until it is restarted. Driftkey notices: the assistant is told to ask you to restart the
