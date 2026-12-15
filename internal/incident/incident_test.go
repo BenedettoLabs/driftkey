@@ -185,3 +185,30 @@ func TestBuildBaseline(t *testing.T) {
 		t.Fatalf("serious first-scan findings: %+v", incs)
 	}
 }
+
+func TestOneEventPerThing(t *testing.T) {
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	det := Signal{Target: "a", Source: "finding", Kind: "S1", Key: "k1", ItemKind: "cron", ItemKey: "c1",
+		Severity: "high", Seen: at, Evidence: map[string]string{"entries": "/tmp/x.sh"}}
+	item := Signal{Target: "a", Source: "change", Kind: "cron", Key: "c1", ItemKind: "cron", ItemKey: "c1",
+		Severity: "high", Seen: at, Evidence: map[string]string{"command": "/tmp/x.sh"}}
+	// One thing on its own is an alert, not an incident.
+	if incs, _ := Build([]Signal{det, item}, 1); len(incs) != 0 {
+		t.Fatalf("one thing made %d incidents", len(incs))
+	}
+	other := Signal{Target: "a", Source: "change", Kind: "file", Key: "f", ItemKind: "file", ItemKey: "f",
+		Severity: "medium", Seen: at, Evidence: map[string]string{"path": "/tmp/x.sh"}}
+	incs, _ := Build([]Signal{det, item, other}, 1)
+	if len(incs) != 1 || len(incs[0].Events) != 2 {
+		t.Fatalf("incidents: %+v", incs)
+	}
+	var found bool
+	for _, e := range incs[0].Events {
+		if e.Source == "finding" {
+			found = e.New && len(e.Clues) == 1
+		}
+	}
+	if !found {
+		t.Errorf("events: %+v", incs[0].Events)
+	}
+}

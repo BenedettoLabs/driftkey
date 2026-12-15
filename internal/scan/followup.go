@@ -568,10 +568,10 @@ func allowedArgs(inc incident.Incident) map[string]map[string][]string {
 			}
 		}
 		add(transport.ArgUser, ev["user"])
-		if e.Source == "change" && e.Kind == "user" {
+		if e.ItemKind == "user" || e.Source == "change" && e.Kind == "user" {
 			add(transport.ArgUser, ev["name"])
 		}
-		if e.Source == "change" && e.Kind == "unit" {
+		if e.ItemKind == "unit" || e.Source == "change" && e.Kind == "unit" {
 			add(transport.ArgUnit, ev["name"])
 		}
 		for _, k := range []string{"path", "file"} {

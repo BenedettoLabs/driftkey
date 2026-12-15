@@ -58,6 +58,7 @@ func Signals(ctx context.Context, st *store.Store) ([]incident.Signal, int, erro
 		out = append(out, incident.Signal{
 			Target: a.Target, Hostname: a.Hostname, Source: "finding", Kind: a.CheckID, Key: a.Key,
 			Title: a.Title, Severity: a.Severity, Technique: a.Technique, Seen: a.FirstSeen, Evidence: a.Evidence,
+			ItemKind: a.ItemKind, ItemKey: a.ItemKey,
 			Baseline: !a.FirstSeen.After(first[a.Target]),
 		})
 	}
@@ -99,6 +100,7 @@ func Signals(ctx context.Context, st *store.Store) ([]incident.Signal, int, erro
 			}
 			out = append(out, incident.Signal{
 				Target: h.Target, Hostname: h.Hostname, Source: "change", Kind: it.Kind, Key: it.Key, Title: title,
+				ItemKind: it.Kind, ItemKey: it.Key,
 				Severity: incident.ChangeSeverity(it.Kind, data, held), Seen: ts[it.FirstSeenScan], Evidence: data,
 				Baseline: !ts[it.FirstSeenScan].After(first[h.Target]),
 			})

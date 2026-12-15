@@ -2679,7 +2679,7 @@
             el('time', { class: 'muted small mono', datetime: String(e.seen || ''), text: when }),
             many ? el('span', { class: 'small', title: r.hosts.join(', '), text: plural(r.hosts.length, 'host') }) : el('a', { class: 'mono small', href: hostHref(e.target), text: String(e.target) }),
             sevBadge(e.severity),
-            el('span', { class: 'timeline-kind muted small', text: e.source === 'finding' ? 'detection' : 'new since baseline' })),
+            el('span', { class: 'timeline-kind muted small', text: e.source !== 'finding' ? 'new since baseline' : e['new'] ? 'detection · new since baseline' : 'detection' })),
           el('div', { class: 'timeline-title', text: String(e.title || '') }),
           many ? el('div', { class: 'timeline-hosts small' }, r.hosts.slice(0, 8).map(function (t, j) {
             return [j ? ', ' : 'On ', el('a', { class: 'mono', href: hostHref(t), text: String(t) })];

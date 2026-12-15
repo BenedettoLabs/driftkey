@@ -59,6 +59,18 @@ type Signal struct {
 	// before Driftkey looked, so its time says nothing about when it
 	// happened.
 	Baseline bool `json:"baseline,omitempty"`
+	// ItemKind and ItemKey name the baseline item behind the signal. A
+	// detection and the new item it is about are one thing.
+	ItemKind string `json:"item_kind,omitempty"`
+	ItemKey  string `json:"item_key,omitempty"`
+}
+
+// Thing identifies what a signal is about on its host.
+func (s Signal) Thing() string {
+	if s.ItemKind != "" && s.ItemKey != "" {
+		return s.Target + "\x00" + s.ItemKind + "\x00" + s.ItemKey
+	}
+	return s.Target + "\x00" + s.Source + "\x00" + s.Kind + "\x00" + s.Key
 }
 
 // notable reports a signal that can start an incident: anything serious,
@@ -86,6 +98,9 @@ type Event struct {
 	// Clues are the links this event shares with others. Empty means it
 	// joined because it is on an involved host at about the same time.
 	Clues []Clue `json:"clues,omitempty"`
+	// New marks a detection of something that is also new since the
+	// baseline.
+	New bool `json:"new,omitempty"`
 }
 
 // Incident is a set of linked signals.
@@ -325,6 +340,19 @@ func Build(signals []Signal, fleet int) ([]Incident, []Link) {
 			byClue[c] = append(byClue[c], i)
 		}
 	}
+	// A detection and its baseline item stay together.
+	sameThing := map[string]int{}
+	clued := map[string]bool{}
+	for i, s := range signals {
+		if j, ok := sameThing[s.Thing()]; ok {
+			union(j, i)
+		} else {
+			sameThing[s.Thing()] = i
+		}
+		if len(clues[i]) > 0 {
+			clued[s.Thing()] = true
+		}
+	}
 	shared := map[Clue]bool{}
 	var common []Link
 	for c, idx := range byClue {
@@ -352,14 +380,18 @@ func Build(signals []Signal, fleet int) ([]Incident, []Link) {
 	})
 	comps := map[int][]int{}
 	for i := range signals {
-		if len(clues[i]) > 0 {
+		if clued[signals[i].Thing()] {
 			comps[find(i)] = append(comps[find(i)], i)
 		}
 	}
-	// Linked components, at least two signals and something worth a look.
+	// Linked components, at least two different things and one worth a look.
 	var roots []int
 	for r, idx := range comps {
-		if len(idx) < 2 {
+		things := map[string]bool{}
+		for _, i := range idx {
+			things[signals[i].Thing()] = true
+		}
+		if len(things) < 2 {
 			continue
 		}
 		for _, i := range idx {
@@ -494,8 +526,31 @@ func assemble(signals []Signal, idx []int, clues [][]Clue, shared map[Clue]bool)
 	}
 	links := map[Clue]*stat{}
 	h := sha256.New()
+	// One event per thing: the detection, carrying what its baseline item
+	// adds.
+	detected := map[string]int{}
+	for _, i := range idx {
+		if signals[i].Source == "finding" {
+			if _, ok := detected[signals[i].Thing()]; !ok {
+				detected[signals[i].Thing()] = i
+			}
+		}
+	}
+	extra := map[int][]Clue{}
+	isNew := map[int]bool{}
+	also := map[int]map[string]string{}
+	absorbed := map[int]bool{}
+	for _, i := range idx {
+		if j, ok := detected[signals[i].Thing()]; ok && signals[i].Source == "change" {
+			absorbed[i] = true
+			extra[j] = append(extra[j], clues[i]...)
+			isNew[j] = isNew[j] || !signals[i].Baseline
+			also[j] = signals[i].Evidence
+		}
+	}
 	for k, i := range idx {
 		s := signals[i]
+		h.Write([]byte(s.Target + "\x00" + s.Source + "\x00" + s.Kind + "\x00" + s.Key + "\x00"))
 		if k == 0 || s.Seen.Before(inc.Start) {
 			inc.Start = s.Seen
 		}
@@ -513,11 +568,26 @@ func assemble(signals []Signal, idx []int, clues [][]Clue, shared map[Clue]bool)
 			techSet[s.Technique] = true
 			inc.Techniques = append(inc.Techniques, s.Technique)
 		}
-		ev := Event{Signal: s}
-		for _, c := range clues[i] {
-			if !shared[c] {
+		if absorbed[i] {
+			continue
+		}
+		ev := Event{Signal: s, New: isNew[i]}
+		if len(also[i]) > 0 {
+			merged := map[string]string{}
+			for k, v := range also[i] {
+				merged[k] = v
+			}
+			for k, v := range s.Evidence {
+				merged[k] = v
+			}
+			ev.Evidence = merged
+		}
+		counted := map[Clue]bool{}
+		for _, c := range append(append([]Clue(nil), clues[i]...), extra[i]...) {
+			if !shared[c] || counted[c] {
 				continue
 			}
+			counted[c] = true
 			ev.Clues = append(ev.Clues, c)
 			st := links[c]
 			if st == nil {
@@ -532,7 +602,6 @@ func assemble(signals []Signal, idx []int, clues [][]Clue, shared map[Clue]bool)
 		} else {
 			inc.Omitted++
 		}
-		h.Write([]byte(s.Target + "\x00" + s.Source + "\x00" + s.Kind + "\x00" + s.Key + "\x00"))
 	}
 	sum := h.Sum(nil)
 	inc.ID = hex.EncodeToString(sum[:12])
