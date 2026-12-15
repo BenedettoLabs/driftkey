@@ -24,7 +24,6 @@ type scanOpts struct {
 	noAI       bool
 	format     string
 	sshConfigs []string
-	noStore    bool
 	reviewAll  bool
 	acceptNew  bool
 }
@@ -36,7 +35,7 @@ func newScanCmd(g *globalOpts) *cobra.Command {
 		Short: "Scan a host over SSH",
 		Long: "Scan a host over SSH. <host> is an alias from your ssh config, or user@host[:port].\n" +
 			"Driftkey collects facts with read-only commands, runs its checks and prints the findings.\n" +
-			"It exits 0 even when findings exist; a non-zero exit means the scan itself failed.",
+			"It exits 0 with no findings, 2 with findings and 1 when the scan itself failed.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runScan(cmd.Context(), cmd.OutOrStdout(), g, o, args[0])
@@ -47,7 +46,6 @@ func newScanCmd(g *globalOpts) *cobra.Command {
 	cmd.Flags().StringArrayVar(&o.sshConfigs, "ssh-config", nil, "extra OpenSSH client config file (repeatable, globs allowed)")
 	cmd.Flags().BoolVar(&o.reviewAll, "review-all", false, "on a first scan, leave every item for review instead of accepting low-risk ones automatically")
 	cmd.Flags().BoolVar(&o.acceptNew, "accept-new-host-keys", false, "trust a host seen for the first time without asking (for scripts); a changed key is still refused")
-	cmd.Flags().BoolVar(&o.noStore, "no-store", false, "do not read or write the database (no baseline, no history)")
 	return cmd
 }
 
@@ -59,13 +57,11 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 	if err != nil {
 		return err
 	}
-	var st *store.Store
-	if !o.noStore {
-		if st, err = openStore(ctx, cfg); err != nil {
-			return err
-		}
-		defer st.Close()
+	st, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
 	}
+	defer st.Close()
 	started := time.Now()
 	res, err := newHostKeyAsker(o.acceptNew).run(ctx, cfg, dest, scan.Options{
 		Store:      st,
@@ -82,7 +78,7 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 
 	r := newReport(res)
 	// Someone who chose their own assistant gets no automatic model calls.
-	if st != nil && !o.noAI && res.ScanID != 0 && scan.ModelAllowed(ctx, st) {
+	if !o.noAI && res.ScanID != 0 && scan.ModelAllowed(ctx, st) {
 		if res.Mode == store.ModeDeep {
 			profileAfterScan(ctx, cfg, st, res)
 		}

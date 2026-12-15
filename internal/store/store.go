@@ -62,6 +62,12 @@ func Open(ctx context.Context, path, retention string) (*Store, error) {
 	if path == "" {
 		return nil, errors.New("store: no database path")
 	}
+	// Always a file: SQLite would read a name such as ":memory:" as a
+	// database that is gone when the program ends.
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("store: %w", err)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("store: create directory: %w", err)
 	}

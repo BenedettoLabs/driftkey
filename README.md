@@ -70,8 +70,8 @@ make build
 ./bin/driftkey scan myserver --format json   # machine-readable
 ```
 
-`scan` keeps its results in a local database (see [Baselines](#baselines-and-triage));
-add `--no-store` to skip it. It prints what it collected (processes, sockets, users, cron, systemd units,
+`scan` keeps its results in a local database (see [Baselines](#baselines-and-triage)).
+It prints what it collected (processes, sockets, users, cron, systemd units,
 SSH keys) and any findings, grouped by severity. It exits 0 when there
 are no findings, 2 when it reports findings, and 1 when the scan itself failed.
 
