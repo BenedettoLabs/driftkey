@@ -154,6 +154,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.Handle("GET /", http.FileServerFS(static))
 	mux.HandleFunc("GET /api/info", s.api(s.handleInfo))
 	mux.HandleFunc("PUT /api/settings/ai", s.api(s.handleSetAIMode))
+	mux.HandleFunc("PUT /api/settings/theme", s.api(s.handleSetTheme))
 	mux.HandleFunc("GET /api/hosts", s.api(s.handleHosts))
 	mux.HandleFunc("GET /api/alerts", s.api(s.handleAlerts))
 	mux.HandleFunc("POST /api/alerts/decisions", s.api(s.handleGroupDecision))
@@ -240,8 +241,16 @@ func (s *Server) api(fn func(*http.Request) (int, any)) http.HandlerFunc {
 }
 
 func (s *Server) handleInfo(r *http.Request) (int, any) {
+	theme, data := "", ""
+	if s.opts.Store != nil {
+		theme, _ = s.opts.Store.Setting(r.Context(), themeSetting)
+		data = s.opts.Store.Path()
+	}
 	return http.StatusOK, map[string]any{
 		"version":     s.opts.Version,
+		"edition":     edition,
+		"theme":       theme,
+		"data_path":   data,
 		"ssh_configs": s.sshConfigs(),
 		"ai":          s.aiInfo(r.Context()),
 		"alerting":    s.opts.Config.Alerts.Destinations(),

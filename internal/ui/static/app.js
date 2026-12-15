@@ -1973,7 +1973,7 @@
     navigator.clipboard.writeText(text).then(function () { note.textContent = 'Copied. Paste it into your assistant.'; }, failed);
   }
 
-  // The person chooses, in the top bar, the built-in AI, their own
+  // The person chooses, in Settings, the built-in AI, their own
   // assistant, or both; only what they chose is offered.
   function aiMode() { return (state.info && state.info.ai && state.info.ai.mode) || 'both'; }
   function usesOwn() { return aiMode() !== 'builtin'; }
@@ -1984,7 +1984,55 @@
     if (!ai) return;
     $('ai-mode').value = aiMode();
     $('ai-mode').options[0].textContent = ai.available ? 'Built-in AI' : 'Built-in AI (not set up)';
-    $('ai-mode-label').hidden = false;
+    $('ai-mode-note').textContent = ai.available ? 'Built-in model: ' + ai.model :
+      'No built-in model yet. Run driftkey init in a terminal, then restart the dashboard.';
+    $('ai-mode-section').hidden = false;
+  }
+
+  // ---------- settings ----------
+
+  // The theme is also kept in the browser so a page opens in it at once.
+  function applyTheme(theme) {
+    if (theme !== 'light' && theme !== 'dark') theme = 'system';
+    if (theme === 'system') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', theme);
+    $('theme').value = theme;
+    try { window.localStorage.setItem('driftkey-theme', theme); } catch (e) { /* storage off */ }
+  }
+
+  function savedTheme() {
+    try { return window.localStorage.getItem('driftkey-theme'); } catch (e) { return null; }
+  }
+
+  function showAbout() {
+    var i = state.info || {};
+    var box = $('about');
+    clear(box);
+    [['Version', i.version], ['Edition', i.edition], ['Your data', i.data_path]].forEach(function (row) {
+      if (!row[1]) return;
+      box.appendChild(el('dt', { text: row[0] }));
+      box.appendChild(el('dd', { class: row[0] === 'Your data' ? 'mono' : '', text: String(row[1]) }));
+    });
+  }
+
+  function toggleSettings(open) {
+    $('settings').hidden = !open;
+    $('settings-button').setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  function initSettings() {
+    $('settings-button').addEventListener('click', function () { toggleSettings($('settings').hidden); });
+    document.addEventListener('click', function (e) {
+      if (!$('settings').hidden && !$('settings').contains(e.target) && !$('settings-button').contains(e.target)) toggleSettings(false);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !$('settings').hidden) { toggleSettings(false); $('settings-button').focus(); }
+    });
+    $('theme').addEventListener('change', function () {
+      var theme = $('theme').value;
+      applyTheme(theme);
+      api('/api/settings/theme', { method: 'PUT', body: { theme: theme } }).catch(fail);
+    });
   }
 
   function handoff(prompt, heading) {
@@ -3664,8 +3712,10 @@
   // ---------- startup ----------
 
   function init() {
+    applyTheme(savedTheme());
     initToken();
     if (!token) { showAuthScreen(); return; }
+    initSettings();
     window.addEventListener('hashchange', function () {
       // A fresh private link pasted into an open tab: take its token.
       if (/(?:^#|&)token=/.test(location.hash || '')) { initToken(); location.reload(); }
@@ -3680,8 +3730,9 @@
     });
     api('/api/info').then(function (d) {
       state.info = d;
-      $('version').textContent = d && d.version ? 'version ' + d.version : '';
+      if (d && d.theme) applyTheme(d.theme);
       showAIMode();
+      showAbout();
     }).catch(fail).then(function () {
       loadHosts().catch(fail);
       route();

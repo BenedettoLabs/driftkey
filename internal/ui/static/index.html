@@ -32,14 +32,37 @@
         <span class="tagline">Agentless host triage</span>
       </div>
       <div class="topbar-right">
-        <label id="ai-mode-label" class="ai-mode" hidden>AI in Driftkey
-          <select id="ai-mode" class="input">
-            <option value="builtin">Built-in AI</option>
-            <option value="own">My own assistant</option>
-            <option value="both">Both</option>
-          </select>
-        </label>
-        <div id="version" class="version"></div>
+        <button id="settings-button" class="btn btn-small" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            <circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          </svg>
+          Settings
+        </button>
+        <div id="settings" class="settings card" role="dialog" aria-label="Settings" hidden>
+          <h2>Appearance</h2>
+          <label class="settings-row">Theme
+            <select id="theme" class="input">
+              <option value="system">Match my computer</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <div id="ai-mode-section" hidden>
+            <h2>AI</h2>
+            <label class="settings-row">AI in Driftkey
+              <select id="ai-mode" class="input">
+                <option value="builtin">Built-in AI</option>
+                <option value="own">My own assistant</option>
+                <option value="both">Both</option>
+              </select>
+            </label>
+            <p id="ai-mode-note" class="muted small"></p>
+          </div>
+          <h2>About</h2>
+          <dl id="about" class="settings-about small"></dl>
+        </div>
       </div>
     </header>
 

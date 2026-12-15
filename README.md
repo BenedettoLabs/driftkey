@@ -115,8 +115,8 @@ adds `mode`, `scan_id`, `baseline`, `items_added`, `removed` and `known_findings
 ./bin/driftkey ui                     # opens http://127.0.0.1:8765 in your browser
 ```
 
-The UI has three screens, reachable from the top bar (the address keeps your place, so a reload
-stays where you were):
+Screens are reached from the top bar (the address keeps your place, so a reload stays where you
+were). **Settings**, at the top right, holds the light or dark theme and which AI you use.
 
 - **Hosts**: your SSH config hosts and every host you have scanned, with the last scan time, the
   active findings (colored by worst severity) and a "Needs review" badge. Scan or open a host to see
