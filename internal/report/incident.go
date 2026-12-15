@@ -169,6 +169,9 @@ func IncidentMarkdown(in IncidentInput) string {
 			where = fmt.Sprintf("%d hosts", len(r.Hosts))
 		}
 		what := val(r.Title, 300)
+		if r.Gone {
+			what += " *(no longer seen in the latest scan)*"
+		}
 		if m := meaning[r.First]; m != "" {
 			what += "<br>*AI: " + val(m, 400) + "*"
 		}

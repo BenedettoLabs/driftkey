@@ -169,4 +169,13 @@ var migrations = []string{
 		updated_at  INTEGER NOT NULL
 	);
 	CREATE INDEX incident_cases_id ON incident_cases(incident_id, status);`,
+	// 13: what open incidents hold, so a later scan cannot drop it.
+	`CREATE TABLE incident_signals (
+		host_id     INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+		source      TEXT NOT NULL,
+		kind        TEXT NOT NULL,
+		key         TEXT NOT NULL,
+		signal_json TEXT NOT NULL,
+		PRIMARY KEY (host_id, source, kind, key)
+	);`,
 }

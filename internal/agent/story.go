@@ -148,6 +148,9 @@ func storyData(in StoryInput, share int) ([]byte, int, bool) {
 			m["host_count"] = len(g.Hosts)
 			m["note"] = "the same event on each of these hosts; evidence is from the first"
 		}
+		if e.Gone {
+			m["now"] = "no longer seen in the latest scan"
+		}
 		if e.Technique != "" {
 			m["attack_technique"] = e.Technique
 		}

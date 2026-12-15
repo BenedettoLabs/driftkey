@@ -2700,8 +2700,10 @@
         var k = [e.source, e.kind, e.key, e.title].join('\u0000');
         var r = byKey[k];
         // The AI names a repeated event by its first occurrence.
-        if (!r) { r = byKey[k] = { e: e, step: ((data.steps || {})[inc.id] || [])[i], hosts: [], last: e.seen, meaning: meaning[i] || '', unrelated: !!unrelated[i] }; rows.push(r); }
+        if (!r) { r = byKey[k] = { e: e, step: ((data.steps || {})[inc.id] || [])[i], hosts: [], gone: 0, events: 0, last: e.seen, meaning: meaning[i] || '', unrelated: !!unrelated[i] }; rows.push(r); }
         if (r.hosts.indexOf(e.target) < 0) r.hosts.push(e.target);
+        r.events++;
+        if (e.gone) r.gone++;
         r.last = e.seen;
       });
       var limit = shown[inc.id] ? rows.length : 8;
@@ -2715,6 +2717,8 @@
             el('time', { class: 'muted small mono', datetime: String(e.seen || ''), text: when }),
             many ? el('span', { class: 'small', title: r.hosts.join(', '), text: plural(r.hosts.length, 'host') }) : el('a', { class: 'mono small', href: hostHref(e.target), text: String(e.target) }),
             sevBadge(e.severity),
+            r.gone ? el('span', { class: 'chip', title: 'Kept here until you close the incident',
+              text: r.gone === r.events ? 'No longer seen' : 'No longer seen on some hosts' }) : null,
             el('span', { class: 'timeline-kind muted small', text: e.source !== 'finding' ? 'new since baseline' : e['new'] ? 'detection · new since baseline' : 'detection' })),
           el('div', { class: 'timeline-title', text: String(e.title || '') }),
           many ? el('div', { class: 'timeline-hosts small' }, r.hosts.slice(0, 8).map(function (t, j) {
@@ -2781,7 +2785,8 @@
                   post(inc, 'done', { step: a.step, done: box.checked }).then(function () { a.done = box.checked; counted(); },
                     function (err) { box.checked = !box.checked; fail(err); });
                 } }),
-                ' Done on ', el('span', { class: 'mono', text: String(a.target) }));
+                ' Done on ', el('span', { class: 'mono', text: String(a.target) }),
+                a.gone ? el('span', { class: 'muted', text: ' (no longer seen)' }) : null);
             })),
             same ? fix(g[0], '') : g.map(function (a) { return fix(a, ' on ' + a.target); }));
         })));

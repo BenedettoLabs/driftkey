@@ -106,6 +106,10 @@ func Signals(ctx context.Context, st *store.Store) ([]incident.Signal, int, erro
 			})
 		}
 	}
+	out, err = recall(ctx, st, out, hosts)
+	if err != nil {
+		return nil, 0, err
+	}
 	return out, fleet, nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/collect"
+	"github.com/BenedettoLabs/driftkey/internal/incident"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 )
 
@@ -126,5 +127,81 @@ func TestRespondAndClose(t *testing.T) {
 	}
 	if r = get(); len(r.Incidents) != 0 || len(r.Closed) != 2 {
 		t.Fatalf("after a false alarm: %+v", r)
+	}
+}
+
+// Cleaning a host up and scanning again must not take anything out of an
+// open incident, even what was never held.
+func TestCleanUpThenResolve(t *testing.T) {
+	s, h, st := storeServer(t)
+	ctx := context.Background()
+	at := time.Now().Add(-time.Hour)
+	process := func(infected bool) {
+		t.Helper()
+		at = at.Add(time.Minute)
+		for _, n := range []string{"a", "b"} {
+			f := collect.Facts{Host: collect.Host{Hostname: n, Kernel: "Linux"},
+				Sockets: []collect.Socket{{Proto: "tcp", State: "LISTEN", LocalAddr: "127.0.0.1", LocalPort: 25}}}
+			if infected {
+				f.Sockets = append(f.Sockets, collect.Socket{Proto: "tcp", State: "LISTEN", LocalAddr: "0.0.0.0", LocalPort: 4444,
+					Procs: []collect.SocketProc{{Name: ".x", PID: 9}}})
+				f.Processes = []collect.Process{{PID: 9, Exe: "/tmp/.x", Comm: ".x", Cmdline: "/tmp/.x"}}
+			}
+			if _, err := scan.Process(ctx, st, scan.Meta{Target: n, StartedAt: at}, f, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	process(false)
+	process(true)
+	only := func() incident.Incident {
+		t.Helper()
+		incs, _, err := scan.Incidents(ctx, st)
+		if err != nil || len(incs) != 1 {
+			t.Fatalf("incidents: %v %+v", err, incs)
+		}
+		return incs[0]
+	}
+	before := only()
+	for _, e := range before.Events {
+		if e.Gone {
+			t.Errorf("gone while still there: %+v", e)
+		}
+	}
+	// A story saved now must still be there after the clean-up.
+	if err := st.SaveIncidentStory(ctx, before.ID, json.RawMessage(`{"incident_id":"`+before.ID+`","summary":"x"}`)); err != nil {
+		t.Fatal(err)
+	}
+	// Twice, to be sure it lasts.
+	process(false)
+	process(false)
+	after := only()
+	if after.ID != before.ID || len(after.Events) != len(before.Events) {
+		t.Fatalf("the incident changed: %d events %s, then %d %s", len(before.Events), before.ID, len(after.Events), after.ID)
+	}
+	for i, e := range after.Events {
+		if e.Title != before.Events[i].Title || e.Target != before.Events[i].Target {
+			t.Errorf("event %d moved: %q then %q", i, before.Events[i].Title, e.Title)
+		}
+		if !e.Gone {
+			t.Errorf("not marked gone: %+v", e)
+		}
+	}
+	rec := do(t, h, "POST", "/api/incidents/"+after.ID+"/close", s.Token(), testAddr, `{"status":"resolved","note":"cleaned"}`)
+	if rec.Code != 200 {
+		t.Fatalf("resolve = %d %s", rec.Code, rec.Body.String())
+	}
+	if incs, _, _ := scan.Incidents(ctx, st); len(incs) != 0 {
+		t.Fatalf("still open: %+v", incs)
+	}
+	if story, err := scan.LoadStory(ctx, st, after.ID); err != nil || story != nil {
+		t.Errorf("story left on a closed incident: %v %+v", err, story)
+	}
+	if kept, err := st.Remembered(ctx); err != nil || len(kept) != 0 {
+		t.Errorf("still remembered: %v %+v", err, kept)
+	}
+	process(false)
+	if incs, _, _ := scan.Incidents(ctx, st); len(incs) != 0 {
+		t.Fatalf("came back by itself: %+v", incs)
 	}
 }

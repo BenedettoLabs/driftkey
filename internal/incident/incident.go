@@ -63,6 +63,12 @@ type Signal struct {
 	// detection and the new item it is about are one thing.
 	ItemKind string `json:"item_kind,omitempty"`
 	ItemKey  string `json:"item_key,omitempty"`
+	// Gone marks something the latest scan of its host no longer saw.
+	Gone bool `json:"gone,omitempty"`
+	// Case and Order are the open incident the signal was last part of and
+	// its place in it, so an incident keeps its ID and order as it changes.
+	Case  string `json:"case,omitempty"`
+	Order int    `json:"order,omitempty"`
 }
 
 // Thing identifies what a signal is about on its host.
@@ -491,6 +497,14 @@ func Build(signals []Signal, fleet int) ([]Incident, []Link) {
 		}
 		out = append(out, assemble(signals, idx, clues, shared))
 	}
+	ids := map[string]bool{}
+	for i := range out {
+		for n := 2; ids[out[i].ID]; n++ {
+			sum := sha256.Sum256([]byte(out[i].ID + strconv.Itoa(n)))
+			out[i].ID = hex.EncodeToString(sum[:12])
+		}
+		ids[out[i].ID] = true
+	}
 	sort.SliceStable(out, func(a, b int) bool {
 		x, y := out[a], out[b]
 		if len(x.Hosts) != len(y.Hosts) {
@@ -516,7 +530,10 @@ func assemble(signals []Signal, idx []int, clues [][]Clue, shared map[Clue]bool)
 		if x.Target != y.Target {
 			return x.Target < y.Target
 		}
-		return Rank(x.Severity) > Rank(y.Severity)
+		if Rank(x.Severity) != Rank(y.Severity) {
+			return Rank(x.Severity) > Rank(y.Severity)
+		}
+		return x.Order != 0 && (y.Order == 0 || x.Order < y.Order)
 	})
 	inc := Incident{Severity: "info"}
 	hostSet, techSet := map[string]bool{}, map[string]bool{}
@@ -605,6 +622,20 @@ func assemble(signals []Signal, idx []int, clues [][]Clue, shared map[Clue]bool)
 	}
 	sum := h.Sum(nil)
 	inc.ID = hex.EncodeToString(sum[:12])
+	// An incident already open keeps its ID: the one most of its signals
+	// were under.
+	had := map[string]int{}
+	for _, i := range idx {
+		if c := signals[i].Case; c != "" {
+			had[c]++
+		}
+	}
+	most := 0
+	for c, n := range had {
+		if n > most || n == most && c < inc.ID {
+			inc.ID, most = c, n
+		}
+	}
 	for c, st := range links {
 		if st.n >= 2 {
 			inc.Links = append(inc.Links, Link{Clue: c, Hosts: len(st.hosts), Signals: st.n})

@@ -25,6 +25,7 @@ type Action struct {
 	Severity string        `json:"severity"`
 	Guide    *remedy.Guide `json:"guide,omitempty"`
 	Done     bool          `json:"done"`
+	Gone     bool          `json:"gone,omitempty"` // no longer on the host
 	order    int
 }
 
@@ -73,7 +74,7 @@ func ResponsePlan(ctx context.Context, st *store.Store, inc incident.Incident) (
 		if e.Source == "change" {
 			check = guideCheck[e.Kind]
 		}
-		out = append(out, Action{Step: id, Target: e.Target, Title: e.Title, Severity: e.Severity, Done: done[id],
+		out = append(out, Action{Step: id, Target: e.Target, Title: e.Title, Severity: e.Severity, Done: done[id], Gone: e.Gone,
 			Guide: remedy.For(checks.Finding{CheckID: check, Evidence: e.Evidence}), order: responseOrder(check)})
 	}
 	sort.SliceStable(out, func(i, j int) bool {

@@ -81,6 +81,11 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 	var added, auto int
 	var mode string
 
+	saving.Lock()
+	defer saving.Unlock()
+	if err := remember(ctx, st); err != nil {
+		return nil, err
+	}
 	saved, err := st.ApplyScan(ctx, store.ScanInput{
 		Target: m.Target, Hostname: facts.Host.Hostname, Addr: m.Addr, User: m.User,
 		Kernel: facts.Host.Kernel, Release: facts.Host.Release,

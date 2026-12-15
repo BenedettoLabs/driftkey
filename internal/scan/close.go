@@ -39,7 +39,20 @@ func Normal(ctx context.Context, st *store.Store, e incident.Event) error {
 	if err != nil {
 		return err
 	}
-	return st.Decide(ctx, h.ID, []store.Decision{{Kind: e.ItemKind, Key: e.ItemKey, Status: store.StatusAccepted}})
+	// Something already gone from the host may have no item left to accept.
+	err = st.Decide(ctx, h.ID, []store.Decision{{Kind: e.ItemKind, Key: e.ItemKey, Status: store.StatusAccepted}})
+	if err != nil && !errors.As(err, new(store.ErrUnknownItem)) {
+		return err
+	}
+	return forget(ctx, st, e)
+}
+
+// forget stops keeping an event's detection and item.
+func forget(ctx context.Context, st *store.Store, e incident.Event) error {
+	if err := st.Forget(ctx, e.Target, e.Source, e.Kind, e.Key); err != nil {
+		return err
+	}
+	return st.Forget(ctx, e.Target, "change", e.ItemKind, e.ItemKey)
 }
 
 // CloseIncident records a person's decision that an incident is over.
@@ -69,7 +82,7 @@ func CloseIncident(ctx context.Context, st *store.Store, inc incident.Incident, 
 			continue
 		}
 		if status == store.CaseFalseAlarm {
-			if err := Normal(ctx, st, e); err != nil && !errors.As(err, new(store.ErrUnknownItem)) {
+			if err := Normal(ctx, st, e); err != nil {
 				return err
 			}
 			continue
@@ -79,6 +92,9 @@ func CloseIncident(ctx context.Context, st *store.Store, inc incident.Incident, 
 			return err
 		}
 		if err := st.ForgetItem(ctx, h.ID, e.ItemKind, e.ItemKey); err != nil {
+			return err
+		}
+		if err := forget(ctx, st, e); err != nil {
 			return err
 		}
 	}

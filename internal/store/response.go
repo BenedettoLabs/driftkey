@@ -116,6 +116,14 @@ func (s *Store) CloseCase(ctx context.Context, incidentID, status, note string, 
 		if _, err := tx.ExecContext(ctx, `DELETE FROM incident_cases WHERE incident_id=? AND status='open'`, incidentID); err != nil {
 			return err
 		}
+		// The report keeps the story and checks; the same things coming back
+		// start a clean incident.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM incident_stories WHERE id=?`, incidentID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM investigations WHERE scope=?`, "incident:"+incidentID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO incident_cases(incident_id, status, note, data_json, updated_at) VALUES (?,?,?,?,?)`,
 			incidentID, status, note, string(data), ms(time.Now())); err != nil {
 			return err
@@ -156,5 +164,64 @@ func (s *Store) cases(ctx context.Context, where string) ([]Case, error) {
 // comes back it is new again. Accepted items are kept.
 func (s *Store) ForgetItem(ctx context.Context, hostID int64, kind, key string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM baseline_items WHERE host_id=? AND kind=? AND key=? AND status<>'accepted'`, hostID, kind, key)
+	return err
+}
+
+// Remembered is a signal of an open incident, kept so the incident does not
+// lose it when a later scan no longer reports it.
+type Remembered struct {
+	Target            string
+	Source, Kind, Key string
+	Signal            json.RawMessage
+}
+
+// ReplaceRemembered keeps exactly these signals.
+func (s *Store) ReplaceRemembered(ctx context.Context, rs []Remembered) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM incident_signals`); err != nil {
+			return err
+		}
+		for _, r := range rs {
+			if len(r.Signal) > maxReport {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx,
+				`INSERT OR REPLACE INTO incident_signals(host_id, source, kind, key, signal_json)
+				 SELECT id, ?, ?, ?, ? FROM hosts WHERE target = ?`,
+				r.Source, r.Kind, r.Key, string(r.Signal), r.Target); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Remembered returns the kept signals.
+func (s *Store) Remembered(ctx context.Context) ([]Remembered, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT h.target, i.source, i.kind, i.key, i.signal_json FROM incident_signals i JOIN hosts h ON h.id = i.host_id
+		 ORDER BY h.target, i.source, i.kind, i.key`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Remembered
+	for rows.Next() {
+		var r Remembered
+		var data string
+		if err := rows.Scan(&r.Target, &r.Source, &r.Kind, &r.Key, &data); err != nil {
+			return nil, err
+		}
+		r.Signal = json.RawMessage(data)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Forget drops a kept signal.
+func (s *Store) Forget(ctx context.Context, target, source, kind, key string) error {
+	_, err := s.db.ExecContext(ctx,
+		`DELETE FROM incident_signals WHERE source=? AND kind=? AND key=? AND host_id IN (SELECT id FROM hosts WHERE target=?)`,
+		source, kind, key, target)
 	return err
 }
