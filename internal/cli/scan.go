@@ -26,6 +26,7 @@ type scanOpts struct {
 	sshConfigs []string
 	noStore    bool
 	reviewAll  bool
+	acceptNew  bool
 }
 
 func newScanCmd(g *globalOpts) *cobra.Command {
@@ -45,6 +46,7 @@ func newScanCmd(g *globalOpts) *cobra.Command {
 	cmd.Flags().StringVar(&o.format, "format", "text", "output format: text or json")
 	cmd.Flags().StringArrayVar(&o.sshConfigs, "ssh-config", nil, "extra OpenSSH client config file (repeatable, globs allowed)")
 	cmd.Flags().BoolVar(&o.reviewAll, "review-all", false, "on a first scan, leave every item for review instead of accepting low-risk ones automatically")
+	cmd.Flags().BoolVar(&o.acceptNew, "accept-new-host-keys", false, "trust a host seen for the first time without asking (for scripts); a changed key is still refused")
 	cmd.Flags().BoolVar(&o.noStore, "no-store", false, "do not read or write the database (no baseline, no history)")
 	return cmd
 }
@@ -65,14 +67,14 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 		defer st.Close()
 	}
 	started := time.Now()
-	res, err := scan.Run(ctx, cfg, dest, scan.Options{
+	res, err := newHostKeyAsker(o.acceptNew).run(ctx, cfg, dest, scan.Options{
 		Store:      st,
 		SSHConfigs: o.sshConfigs,
 		ReviewAll:  o.reviewAll,
 		OnNewHostKey: func(host string, key ssh.PublicKey) {
 			fmt.Fprintf(os.Stderr, "Pinned new host key for %s: %s\n", host, ssh.FingerprintSHA256(key))
 		},
-	})
+	}, scan.Run)
 	if err != nil {
 		scan.RecordFailure(ctx, st, dest, started, err)
 		return err

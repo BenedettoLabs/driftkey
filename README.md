@@ -143,7 +143,9 @@ The UI uses the same database, so its scan history survives restarts. Its local 
 and `POST /api/hosts/{target}/baseline/decisions` (all or none are applied).
 
 Driftkey pins each host's SSH key on first contact in
-`~/.local/share/driftkey/known_hosts` and refuses to connect if it changes.
+`~/.local/share/driftkey/known_hosts` and refuses to connect if it changes. The first time, the
+command line and the dashboard show the key's fingerprint and ask. Scripts can pass
+`scan --accept-new-host-keys`.
 
 **Adding hosts.** On the Hosts page you can add one host, import a list (plain,
 CSV or an Ansible inventory), or keep using your SSH config. Hosts can be

@@ -17,6 +17,8 @@
 #                              create a throwaway VM, run the test suite on it
 #                              and delete it
 #   lab/lab.sh ssh <vm>        open a shell on a lab VM
+#   lab/lab.sh test local      (GitHub's test machines only) run the suite against
+#                              this machine, reached as LAB_TARGET in LAB_SSH_CONFIG
 #   lab/lab.sh reset <vm>      destroy and rebuild one VM from scratch
 #   lab/lab.sh down            stop all lab VMs (keeps disks)
 #   lab/lab.sh destroy         delete all lab VMs and their pinned host keys
@@ -39,7 +41,10 @@ die() { echo "lab: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 not found. Install it with: brew install $2"; }
 # Distro test VMs are named dk-*, so the web UI's lab-* glob does not list them.
 name() { case $1 in dk-*) echo "$1" ;; *) echo "lab-$1" ;; esac; }
-valid_vm() { local v; [[ "$1" == dk-* ]] && return 0; for v in "${VMS[@]}"; do [[ "$v" == "$1" ]] && return 0; done; die "unknown VM '$1' (choose: ${VMS[*]})"; }
+# "local" plants attacks on the machine running this script, so it is only
+# allowed on a CI runner, which is thrown away afterwards.
+local_ok() { [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]; }
+valid_vm() { local v; [[ "$1" == local ]] && { local_ok || die "'local' is only for GitHub's test machines"; return 0; }; [[ "$1" == dk-* ]] && return 0; for v in "${VMS[@]}"; do [[ "$v" == "$1" ]] && return 0; done; die "unknown VM '$1' (choose: ${VMS[*]})"; }
 exists() { limactl list --quiet 2>/dev/null | grep -qx "$(name "$1")"; }
 
 forget_key() {
@@ -76,13 +81,14 @@ build() {
 }
 
 # driftkey_target <vm>: the ssh target name of a lab VM.
-driftkey_target() { echo "lima-$(name "$1")"; }
+driftkey_target() { if [[ "$1" == local ]]; then echo "$LAB_TARGET"; else echo "lima-$(name "$1")"; fi; }
 
 # driftkey_scan <vm> [driftkey scan flags]: scan a lab VM with the built binary.
 driftkey_scan() {
   local vm="$1"; shift
-  local rc=0
-  "$ROOT/bin/driftkey" scan ${LAB_NO_AI:+--no-ai} --ssh-config "$LIMA_HOME/$(name "$vm")/ssh.config" "$(driftkey_target "$vm")" "$@" || rc=$?
+  local rc=0 config="$LIMA_HOME/$(name "$vm")/ssh.config"
+  [[ "$vm" != local ]] || config="$LAB_SSH_CONFIG"
+  "$ROOT/bin/driftkey" scan ${LAB_NO_AI:+--no-ai} --accept-new-host-keys --ssh-config "$config" "$(driftkey_target "$vm")" "$@" || rc=$?
   # Exit status 2 means the scan worked and reported findings.
   [[ $rc -eq 0 || $rc -eq 2 ]]
 }
@@ -102,7 +108,12 @@ valid_scenario() {
 
 # run_script <vm> <file>: run a script as root inside a VM.
 run_script() {
-  limactl shell "$(name "$1")" sudo bash -s < "$2"
+  if [[ "$1" == local ]]; then
+    local_ok || die "refusing to plant on this machine"
+    sudo bash -s < "$2"
+  else
+    limactl shell "$(name "$1")" sudo bash -s < "$2"
+  fi
 }
 
 plant()   { run_script "$1" "$SCENARIOS/$2/plant.sh"; }
@@ -235,8 +246,8 @@ case "$cmd" in
     echo "Cleaned up '$sc' in $vm."
     ;;
   test)
-    need limactl lima
     vm="${1:-web}"; valid_vm "$vm"
+    [[ "$vm" == local ]] || need limactl lima
     build
     # Use a throwaway store so the lab never touches (or depends on) the
     # analyst's real baselines.
