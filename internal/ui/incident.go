@@ -127,7 +127,7 @@ func (s *Server) handleTellIncident(r *http.Request) (int, any) {
 		case <-ctx.Done():
 			return
 		}
-		if _, err := scan.TellIncident(ctx, s.opts.Store, p, inc, s.opts.Config.AI.Redact); err != nil {
+		if _, err := scan.TellIncident(ctx, s.opts.Store, p, inc, s.conf(ctx).AI.Redact); err != nil {
 			s.mu.Lock()
 			if len(s.tellFailed) >= 100 {
 				clear(s.tellFailed)
@@ -152,7 +152,7 @@ func (s *Server) handleIncidentReport(r *http.Request) (int, any) {
 	if err != nil {
 		return storeError(err)
 	}
-	md, err := scan.IncidentReport(r.Context(), s.opts.Store, inc, s.opts.Version, s.opts.Config.AI.Redact)
+	md, err := scan.IncidentReport(r.Context(), s.opts.Store, inc, s.opts.Version, s.conf(r.Context()).AI.Redact)
 	if err != nil {
 		return storeError(err)
 	}

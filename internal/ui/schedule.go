@@ -269,7 +269,7 @@ func aiSummary(ctx context.Context, st *store.Store, scanID int64) string {
 
 // alert sends what a scheduled run found and says how that went.
 func (s *Server) alert(ctx context.Context, news []notify.Host) string {
-	a := s.opts.Config.Alerts
+	a := s.conf(ctx).Alerts
 	if len(a.Destinations()) == 0 {
 		return ""
 	}
@@ -285,9 +285,9 @@ func (s *Server) alert(ctx context.Context, news []notify.Host) string {
 
 // handleTestAlert sends a made-up finding to every destination.
 func (s *Server) handleTestAlert(r *http.Request) (int, any) {
-	a := s.opts.Config.Alerts
+	a := s.conf(r.Context()).Alerts
 	if len(a.Destinations()) == 0 {
-		return http.StatusBadRequest, apiError("no alert destination is set up in the config file")
+		return http.StatusBadRequest, apiError("no alert destination is set up; add one under Settings")
 	}
 	if err := notify.Send(r.Context(), a, notify.TestMessage()); err != nil {
 		return http.StatusBadGateway, apiError("could not send: " + err.Error())
@@ -309,7 +309,7 @@ func (s *Server) explainQueued(ctx context.Context, scanID int64) bool {
 	if err != nil {
 		return false
 	}
-	_, err = scan.Explain(ctx, s.opts.Store, p, scanID, s.opts.Config.AI.Redact)
+	_, err = scan.Explain(ctx, s.opts.Store, p, scanID, s.conf(ctx).AI.Redact)
 	return err == nil
 }
 

@@ -37,15 +37,15 @@ func newExplainCmd(g *globalOpts) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			p, err := newProvider(cfg.AI)
-			if err != nil {
-				return err
-			}
 			st, err := openStore(cmd.Context(), cfg)
 			if err != nil {
 				return err
 			}
 			defer st.Close()
+			p, err := newProvider(cfg.AI)
+			if err != nil {
+				return err
+			}
 			id := scanID
 			if id == 0 {
 				host, err := st.HostByTarget(cmd.Context(), args[0])

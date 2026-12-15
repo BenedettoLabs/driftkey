@@ -17,7 +17,7 @@ func (s *Server) provider(ctx context.Context) (ai.Provider, error) {
 	if !scan.ModelAllowed(ctx, s.opts.Store) {
 		return nil, errOwnAssistant
 	}
-	return s.opts.Provider(s.opts.Config.AI)
+	return s.opts.Provider(s.conf(ctx).AI)
 }
 
 // aiInfo says what AI is set up and which the person chose to see.
@@ -25,8 +25,8 @@ func (s *Server) provider(ctx context.Context) (ai.Provider, error) {
 func (s *Server) aiInfo(ctx context.Context) map[string]any {
 	info := map[string]any{"configured": false}
 	available := false
-	if s.opts.Config.AI.Provider != "" && s.opts.Store != nil {
-		p, err := s.opts.Provider(s.opts.Config.AI)
+	if c := s.conf(ctx).AI; c.Provider != "" && s.opts.Store != nil {
+		p, err := s.opts.Provider(c)
 		if err != nil {
 			info["error"] = err.Error()
 		} else {

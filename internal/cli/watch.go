@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/BenedettoLabs/driftkey/internal/notify"
+	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/ui"
 )
 
@@ -25,7 +26,7 @@ func newWatchCmd(g *globalOpts) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			st, err := openStore(cmd.Context(), cfg)
+			st, err := openStoreKeeping(cmd.Context(), cfg)
 			if err != nil {
 				return err
 			}
@@ -35,9 +36,9 @@ func newWatchCmd(g *globalOpts) *cobra.Command {
 				return err
 			}
 			defer srv.Close()
-			to := strings.Join(cfg.Alerts.Destinations(), ", ")
+			to := strings.Join(scan.Effective(cmd.Context(), st, cfg).Alerts.Destinations(), ", ")
 			if to == "" {
-				to = "nowhere (add an alerts section to the config)"
+				to = "nowhere (add a destination under Settings in the dashboard)"
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Watching. New findings are sent to: %s. Press Ctrl+C to stop.\n", to)
 			srv.RunSchedules(cmd.Context())
@@ -59,9 +60,14 @@ func newAlertsCmd(g *globalOpts) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			st, err := openStore(cmd.Context(), cfg)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
 			to := cfg.Alerts.Destinations()
 			if len(to) == 0 {
-				return errors.New("no alert destination is set up in the config file")
+				return errors.New("no alert destination is set up, in the config file or under Settings")
 			}
 			if err := notify.Send(cmd.Context(), cfg.Alerts, notify.TestMessage()); err != nil {
 				return err

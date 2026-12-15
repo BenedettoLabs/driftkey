@@ -3,7 +3,13 @@
 Driftkey can tell you when a **scheduled** scan finds something new, by email,
 Slack, Microsoft Teams or a webhook. Scans you start yourself do not send.
 
-Add an `alerts` section to `~/.config/driftkey/config.yaml`. Passwords and
+The easiest way is **Settings → Notifications** in the dashboard: add a destination and press
+**Send a test**. Slack, Teams and webhook addresses pasted there are kept in Driftkey's database
+(readable only by you) and are not shown again. Variables named there must start with `DRIFTKEY_`.
+What you save there replaces the whole `alerts` section below until you press
+**Use the config file**.
+
+Or add an `alerts` section to `~/.config/driftkey/config.yaml`. Passwords and
 webhook addresses are secrets, so the file names the environment variable that
 holds them.
 

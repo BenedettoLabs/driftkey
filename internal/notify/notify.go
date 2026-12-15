@@ -159,10 +159,10 @@ func Send(ctx context.Context, a config.Alerts, hosts []Host) error {
 	if a.Slack != nil {
 		// Slack reads <…> as links and mentions.
 		escaped := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(sub + "\n" + body)
-		add("slack", post(ctx, os.Getenv(a.Slack.URLEnv), map[string]any{"text": escaped}, ""))
+		add("slack", post(ctx, hookAddr(*a.Slack), map[string]any{"text": escaped}, ""))
 	}
 	if a.Teams != nil {
-		add("teams", post(ctx, os.Getenv(a.Teams.URLEnv), teamsCard(sub, body), ""))
+		add("teams", post(ctx, hookAddr(*a.Teams), teamsCard(sub, body), ""))
 	}
 	if w := a.Webhook; w != nil {
 		addr := w.URL
@@ -179,6 +179,14 @@ func Send(ctx context.Context, a config.Alerts, hosts []Host) error {
 		add("webhook", post(ctx, addr, map[string]any{"subject": sub, "hosts": hosts}, secret))
 	}
 	return errors.Join(errs...)
+}
+
+// hookAddr is a chat webhook's address: given outright, or in a variable.
+func hookAddr(h config.HookAlert) string {
+	if h.URL != "" {
+		return h.URL
+	}
+	return os.Getenv(h.URLEnv)
 }
 
 func teamsCard(sub, body string) map[string]any {

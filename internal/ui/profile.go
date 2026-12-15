@@ -98,7 +98,7 @@ func (s *Server) startProfile(hostID, scanID int64) {
 			return
 		}
 		// A failure leaves no profile; the page offers to try again.
-		_, _ = scan.Profile(ctx, s.opts.Store, p, scanID, s.opts.Config.AI.Redact)
+		_, _ = scan.Profile(ctx, s.opts.Store, p, scanID, s.conf(ctx).AI.Redact)
 	}()
 }
 

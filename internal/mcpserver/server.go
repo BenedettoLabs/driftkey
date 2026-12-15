@@ -23,6 +23,7 @@ import (
 
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/checks"
+	"github.com/BenedettoLabs/driftkey/internal/config"
 	"github.com/BenedettoLabs/driftkey/internal/fleet"
 	"github.com/BenedettoLabs/driftkey/internal/incident"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
@@ -90,7 +91,7 @@ func New(o Options) *mcp.Server {
 	if o.Who == "" {
 		o.Who = LocalUser()
 	}
-	s := mcp.NewServer(&mcp.Implementation{Name: "driftkey", Title: "Driftkey", Version: o.Version}, &mcp.ServerOptions{Instructions: instructionsFor(o.SaveAnswers)})
+	s := mcp.NewServer(&mcp.Implementation{Name: "driftkey", Title: "Driftkey", Version: o.Version}, &mcp.ServerOptions{Instructions: instructionsFor(scan.Effective(context.Background(), o.Store, &config.Config{MCP: config.MCP{SaveAnswers: o.SaveAnswers}}).MCP.SaveAnswers)})
 	h := &handlers{o: o}
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool)}
 
@@ -240,6 +241,12 @@ func add[In any](h *handlers, s *mcp.Server, t *mcp.Tool, fn func(context.Contex
 	})
 }
 
+// redact reports whether to mask secrets now: the person can change it while
+// an assistant is connected.
+func (h *handlers) redact() bool {
+	return scan.Effective(context.Background(), h.o.Store, &config.Config{AI: config.AI{Redact: h.o.Redact}}).AI.Redact
+}
+
 // encode turns tool output into compact JSON, redacting every string when
 // asked.
 func (h *handlers) encode(v any) (string, error) {
@@ -247,7 +254,7 @@ func (h *handlers) encode(v any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !h.o.Redact {
+	if !h.redact() {
 		return string(b), nil
 	}
 	var g any
@@ -701,7 +708,7 @@ func (h *handlers) incidentReport(ctx context.Context, in incidentInput) (outcom
 	if err != nil {
 		return outcome{}, err
 	}
-	md, err := scan.IncidentReport(ctx, h.o.Store, inc, h.o.Version, h.o.Redact)
+	md, err := scan.IncidentReport(ctx, h.o.Store, inc, h.o.Version, h.redact())
 	if err != nil {
 		return outcome{}, err
 	}

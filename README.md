@@ -116,7 +116,11 @@ adds `mode`, `scan_id`, `baseline`, `items_added`, `removed` and `known_findings
 ```
 
 Screens are reached from the top bar (the address keeps your place, so a reload stays where you
-were). **Settings**, at the top right, holds the light or dark theme and which AI you use.
+were). **Settings**, at the top right, holds the light or dark theme, which AI you use (including the
+built-in model), where notifications go, whether secrets are masked, what your assistant saves
+and how long scan data is kept. What you save there is kept in the database, overrides the config
+file, and applies to the command line and your assistant too. API keys are never typed into it:
+you name the environment variable that holds one.
 
 - **Hosts**: your SSH config hosts and every host you have scanned, with the last scan time, the
   active findings (colored by worst severity) and a "Needs review" badge. Scan or open a host to see

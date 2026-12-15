@@ -124,7 +124,7 @@ func (s *Server) handleCloseIncident(r *http.Request) (int, any) {
 	if req.Status != store.CaseResolved && req.Status != store.CaseFalseAlarm {
 		return http.StatusBadRequest, apiError("status must be resolved or false_alarm")
 	}
-	err := scan.CloseIncident(r.Context(), s.opts.Store, inc, req.Status, strings.TrimSpace(req.Note), s.opts.Version, s.opts.Config.AI.Redact)
+	err := scan.CloseIncident(r.Context(), s.opts.Store, inc, req.Status, strings.TrimSpace(req.Note), s.opts.Version, s.conf(r.Context()).AI.Redact)
 	if errors.Is(err, scan.ErrStillThere) {
 		return http.StatusConflict, apiError(err.Error())
 	}

@@ -123,6 +123,7 @@ func runInit(ctx context.Context, path string, in io.Reader, out io.Writer, o in
 		return err
 	}
 	fmt.Fprintf(out, "Saved the AI settings to %s\n", path)
+	fmt.Fprintln(out, "A model chosen under Settings in the dashboard takes precedence; \"Use the config file\" there switches back.")
 	if c.Provider == "" {
 		fmt.Fprintln(out, "AI is off. Run `driftkey init` again to turn it on.")
 		return nil

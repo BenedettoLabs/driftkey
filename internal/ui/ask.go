@@ -74,7 +74,7 @@ func (s *Server) handleAsk(r *http.Request) (int, any) {
 	err := s.withAI(r.Context(), p, func() error {
 		var err error
 		ans, err = scan.AskWith(r.Context(), s.opts.Store, p, scan.AskRequest{Question: req.Question, Query: req.Query,
-			Redact: s.opts.Config.AI.Redact, Earlier: earlier})
+			Redact: s.conf(r.Context()).AI.Redact, Earlier: earlier})
 		return err
 	})
 	if req.Question != "" && !errors.Is(err, scan.ErrNeedAI) {

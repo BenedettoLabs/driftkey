@@ -48,7 +48,7 @@ func runUI(ctx context.Context, g *globalOpts, o *uiOpts) error {
 	if err != nil {
 		return err
 	}
-	st, err := openStore(ctx, cfg)
+	st, err := openStoreKeeping(ctx, cfg)
 	if err != nil {
 		return err
 	}

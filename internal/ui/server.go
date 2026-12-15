@@ -155,6 +155,13 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("GET /api/info", s.api(s.handleInfo))
 	mux.HandleFunc("PUT /api/settings/ai", s.api(s.handleSetAIMode))
 	mux.HandleFunc("PUT /api/settings/theme", s.api(s.handleSetTheme))
+	mux.HandleFunc("GET /api/settings", s.api(s.handleSettings))
+	mux.HandleFunc("PUT /api/settings/alerts", s.api(s.handleSetAlerts))
+	mux.HandleFunc("DELETE /api/settings/alerts", s.api(s.handleResetAlerts))
+	mux.HandleFunc("PUT /api/settings/data", s.api(s.handleSetData))
+	mux.HandleFunc("PUT /api/settings/model", s.api(s.handleSetModel))
+	mux.HandleFunc("DELETE /api/settings/model", s.api(s.handleResetModel))
+	mux.HandleFunc("POST /api/settings/model/test", s.api(s.handleTestModel))
 	mux.HandleFunc("GET /api/hosts", s.api(s.handleHosts))
 	mux.HandleFunc("GET /api/alerts", s.api(s.handleAlerts))
 	mux.HandleFunc("POST /api/alerts/decisions", s.api(s.handleGroupDecision))
@@ -253,7 +260,7 @@ func (s *Server) handleInfo(r *http.Request) (int, any) {
 		"data_path":   data,
 		"ssh_configs": s.sshConfigs(),
 		"ai":          s.aiInfo(r.Context()),
-		"alerting":    s.opts.Config.Alerts.Destinations(),
+		"alerting":    s.conf(r.Context()).Alerts.Destinations(),
 	}
 }
 
@@ -274,7 +281,7 @@ func (s *Server) handleExplain(r *http.Request) (int, any) {
 		return http.StatusConflict, apiError("the AI is already working on another request; try again in a moment")
 	}
 	defer s.aiBusy.Store(false)
-	rep, err := scan.Explain(context.WithoutCancel(r.Context()), s.opts.Store, p, id, s.opts.Config.AI.Redact)
+	rep, err := scan.Explain(context.WithoutCancel(r.Context()), s.opts.Store, p, id, s.conf(r.Context()).AI.Redact)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return http.StatusNotFound, apiError("no such scan")

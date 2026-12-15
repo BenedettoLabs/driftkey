@@ -186,6 +186,7 @@
     if (page === 'alerts') return { page: 'alerts' };
     if (page === 'baseline') return { page: 'triage', target: arg };
     if (page === 'ask') return { page: 'assistant' };
+    if (page === 'settings') return { page: 'settings' };
     if (page === 'assistant') return { page: 'assistant' };
     return { page: 'incidents', id: '' };
   }
@@ -200,7 +201,7 @@
 
   function renderNav() {
     var page = state.route.page === 'host' || state.route.page === 'scans' ? 'hosts' : state.route.page;
-    ['alerts', 'incidents', 'assistant', 'hosts', 'triage'].forEach(function (p) {
+    ['alerts', 'incidents', 'assistant', 'hosts', 'triage', 'settings'].forEach(function (p) {
       var a = $('nav-' + p);
       if (p === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -224,7 +225,7 @@
     renderNav();
     var m = $('main');
     clear(m);
-    var titles = { alerts: 'Alerts', incidents: 'Incidents', assistant: 'Assistant', hosts: 'Hosts', host: 'Host', scans: 'Scan results', triage: 'Baseline' };
+    var titles = { alerts: 'Alerts', incidents: 'Incidents', assistant: 'Assistant', hosts: 'Hosts', host: 'Host', scans: 'Scan results', triage: 'Baseline', settings: 'Settings' };
     document.title = (titles[r.page] || 'Incidents') + ' · Driftkey';
     if (r.page === 'alerts') pageAlerts(m, cur);
     else if (r.page === 'host') pageHost(m, r.target, cur);
@@ -232,6 +233,7 @@
     else if (r.page === 'triage') pageTriage(m, r.target, cur);
     else if (r.page === 'incidents') pageIncidents(m, cur, r.id);
     else if (r.page === 'assistant') pageAssistant(m, cur);
+    else if (r.page === 'settings') pageSettings(m, cur);
     else pageHosts(m, cur);
   }
 
@@ -817,7 +819,7 @@
 
     function alertingLine() {
       var to = (state.info && state.info.alerting) || [];
-      if (!to.length) return el('p', { class: 'hint', text: 'To be told about new findings by email, Slack, Teams or webhook, add an alerts section to the config file (see docs/ALERTS.md).' });
+      if (!to.length) return el('p', { class: 'hint', text: 'To be told about new findings by email, Slack, Teams or webhook, add a destination under Settings.' });
       return el('p', { class: 'hint' },
         el('span', { text: 'Scheduled scans send new findings by ' + to.join(', ') + '. ' }),
         el('button', { class: 'btn btn-small', type: 'button', text: 'Send a test alert', onclick: function () {
@@ -1979,16 +1981,6 @@
   function usesOwn() { return aiMode() !== 'builtin'; }
   function ownOnly() { return aiMode() === 'own'; }
 
-  function showAIMode() {
-    var ai = state.info && state.info.ai;
-    if (!ai) return;
-    $('ai-mode').value = aiMode();
-    $('ai-mode').options[0].textContent = ai.available ? 'Built-in AI' : 'Built-in AI (not set up)';
-    $('ai-mode-note').textContent = ai.available ? 'Built-in model: ' + ai.model :
-      'No built-in model yet. Run driftkey init in a terminal, then restart the dashboard.';
-    $('ai-mode-section').hidden = false;
-  }
-
   // ---------- settings ----------
 
   // The theme is also kept in the browser so a page opens in it at once.
@@ -1996,7 +1988,6 @@
     if (theme !== 'light' && theme !== 'dark') theme = 'system';
     if (theme === 'system') document.documentElement.removeAttribute('data-theme');
     else document.documentElement.setAttribute('data-theme', theme);
-    $('theme').value = theme;
     try { window.localStorage.setItem('driftkey-theme', theme); } catch (e) { /* storage off */ }
   }
 
@@ -2004,34 +1995,272 @@
     try { return window.localStorage.getItem('driftkey-theme'); } catch (e) { return null; }
   }
 
-  function showAbout() {
-    var i = state.info || {};
-    var box = $('about');
-    clear(box);
-    [['Version', i.version], ['Edition', i.edition], ['Your data', i.data_path]].forEach(function (row) {
-      if (!row[1]) return;
-      box.appendChild(el('dt', { text: row[0] }));
-      box.appendChild(el('dd', { class: row[0] === 'Your data' ? 'mono' : '', text: String(row[1]) }));
-    });
+  function selectOf(options, value) {
+    var sel = el('select', { class: 'input' }, options.map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    sel.value = value;
+    return sel;
   }
 
-  function toggleSettings(open) {
-    $('settings').hidden = !open;
-    $('settings-button').setAttribute('aria-expanded', open ? 'true' : 'false');
+  function textIn(value, placeholder, type) {
+    var i = el('input', { class: 'input', type: type || 'text', placeholder: placeholder || '', autocomplete: 'off', spellcheck: 'false' });
+    i.value = value || '';
+    return i;
   }
 
-  function initSettings() {
-    $('settings-button').addEventListener('click', function () { toggleSettings($('settings').hidden); });
-    document.addEventListener('click', function (e) {
-      if (!$('settings').hidden && !$('settings').contains(e.target) && !$('settings-button').contains(e.target)) toggleSettings(false);
-    });
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !$('settings').hidden) { toggleSettings(false); $('settings-button').focus(); }
-    });
-    $('theme').addEventListener('change', function () {
-      var theme = $('theme').value;
-      applyTheme(theme);
-      api('/api/settings/theme', { method: 'PUT', body: { theme: theme } }).catch(fail);
+  function settingsRow(label, control) {
+    return el('label', { class: 'settings-row' }, el('span', { text: label }), control);
+  }
+
+  // confirmButton asks for a second click when why() says the choice needs it.
+  function confirmButton(text, why, run) {
+    var asked = '';
+    var note = el('span', { class: 'ai-hint ai-unsure small', role: 'alert' });
+    note.hidden = true;
+    var b = el('button', { class: 'btn btn-small btn-primary', type: 'button', text: text, onclick: function () {
+      var reason = why();
+      if (reason && asked !== reason) {
+        asked = reason; note.textContent = reason; note.hidden = false; b.textContent = 'Confirm';
+        return;
+      }
+      asked = ''; note.hidden = true; b.textContent = text;
+      run();
+    } });
+    return { button: b, note: note };
+  }
+
+  function pageSettings(m, cur) {
+    m.appendChild(el('h1', { class: 'page-title', text: 'Settings' }));
+    m.appendChild(el('p', { class: 'muted page-lede', text: 'How Driftkey looks, which AI it uses, who it tells and what it keeps. Saved with your data, and used by the command line and your assistant too.' }));
+    var page = el('div', { class: 'settings-page' });
+    m.appendChild(page);
+    var d = null;
+
+    function card(title) {
+      var status = el('p', { class: 'muted small', role: 'status' });
+      var body = el('div');
+      page.appendChild(el('section', { class: 'card' }, el('h2', { text: title }), body, status));
+      return { body: body, say: function (t) { status.textContent = t; }, fail: function (err) {
+        if (err.status === 401) { showAuthScreen(); return; }
+        status.textContent = err.message;
+      } };
+    }
+
+    // refreshInfo brings the rest of the app up to date after a change.
+    function refreshInfo() {
+      return api('/api/info').then(function (i) { state.info = i; }, function () {});
+    }
+
+    // send saves a change and redraws the one card it came from.
+    function send(c, method, path, body, draw, said) {
+      c.say('Saving…');
+      api(path, { method: method, body: body }).then(function (next) {
+        d = next;
+        return refreshInfo().then(function () { if (cur()) { draw(); c.say(said || 'Saved.'); } });
+      }).catch(c.fail);
+    }
+
+    function appearance() {
+      var c = card('Appearance');
+      var theme = selectOf([['system', 'Match my computer'], ['light', 'Light'], ['dark', 'Dark']], savedTheme() || 'system');
+      theme.addEventListener('change', function () {
+        applyTheme(theme.value);
+        api('/api/settings/theme', { method: 'PUT', body: { theme: theme.value } }).then(refreshInfo).catch(c.fail);
+      });
+      c.body.appendChild(settingsRow('Theme', theme));
+    }
+
+    function aiCard() {
+      var c = card('AI');
+      function draw() {
+        clear(c.body);
+        var info = (state.info && state.info.ai) || {};
+        var mode = selectOf([['builtin', 'Built-in AI'], ['own', 'My own assistant'], ['both', 'Both']], aiMode());
+        mode.addEventListener('change', function () {
+          api('/api/settings/ai', { method: 'PUT', body: { mode: mode.value } }).then(function (r) {
+            state.info.ai = r.ai; draw(); c.say('Saved.');
+          }).catch(c.fail);
+        });
+        c.body.appendChild(settingsRow('AI in Driftkey', mode));
+
+        var now = d.model || {};
+        var presets = d.presets || [];
+        function presetOf(x) {
+          if (!x.provider) return 'none';
+          if (x.provider === 'anthropic') return 'claude';
+          var found = presets.filter(function (p) { return p.id !== 'other' && p.provider === x.provider && p.base_url === (x.base_url || ''); })[0];
+          return found ? found.id : x.provider === 'openai' && !x.base_url ? 'openai' : 'other';
+        }
+        var choice = selectOf(presets.map(function (p) { return [p.id, p.label]; }), presetOf(now));
+        var model = textIn(now.model, 'model name');
+        var base = textIn(now.base_url, 'API address, ending in /v1');
+        var key = textIn(now.api_key_env, 'DRIFTKEY_API_KEY');
+        var rows = { model: settingsRow('Model', model), base: settingsRow('API address', base), key: settingsRow('API key variable', key) };
+        var keyHelp = el('p', { class: 'muted small' });
+        function show() {
+          var id = choice.value;
+          rows.model.hidden = id === 'none';
+          rows.base.hidden = id !== 'ollama' && id !== 'other';
+          rows.key.hidden = id === 'none' || id === 'ollama';
+          keyHelp.hidden = rows.key.hidden;
+          keyHelp.textContent = 'Never paste a key here. Name the environment variable that holds it, and set that variable before starting Driftkey.' +
+            (id === 'claude' ? ' Leave it empty to use ANTHROPIC_API_KEY or your Anthropic sign-in.' : '') +
+            (now.api_key_env && key.value === now.api_key_env ? (now.key_set ? ' ' + now.api_key_env + ' is set.' : ' ' + now.api_key_env + ' is empty in this dashboard.') : '');
+        }
+        choice.addEventListener('change', function () {
+          var p = presets.filter(function (x) { return x.id === choice.value; })[0] || {};
+          var same = presetOf(now) === choice.value;
+          model.value = same ? now.model || '' : p.model || '';
+          base.value = same ? now.base_url || '' : p.base_url || '';
+          key.value = same ? now.api_key_env || '' : p.api_key_env || '';
+          show();
+        });
+        show();
+        if (mode.value === 'own') c.body.appendChild(el('p', { class: 'muted small', text: 'The model below is used only when “AI in Driftkey” includes the built-in AI, and by the command line.' }));
+        c.body.appendChild(el('div', { class: 'settings-dest' },
+          settingsRow('Built-in model', choice), rows.model, rows.base, rows.key, keyHelp));
+
+        function body() {
+          var p = presets.filter(function (x) { return x.id === choice.value; })[0] || {};
+          if (choice.value === 'none') return { provider: '', base_url: '', model: '', api_key_env: '' };
+          return { provider: p.provider, model: model.value,
+            base_url: !rows.base.hidden ? base.value : choice.value === 'openai' ? p.base_url : presetOf(now) === choice.value ? now.base_url || '' : '',
+            api_key_env: rows.key.hidden ? '' : key.value };
+        }
+        var save = confirmButton('Save model', function () {
+          var local = /^[a-z]+:\/\/(localhost|127\.0\.0\.1|\[::1\])[:\/]/.test(base.value + '/');
+          if (choice.value === 'none' || choice.value === 'ollama' && local || choice.value === 'other' && local) return '';
+          return 'This model runs elsewhere: what Driftkey found on your hosts is sent there when you ask it something' + (d.redact ? ', with secrets masked.' : ', and secret masking is OFF.');
+        }, function () { send(c, 'PUT', '/api/settings/model', body(), draw); });
+        c.body.appendChild(save.note);
+        c.body.appendChild(el('div', { class: 'item-actions' }, save.button,
+          info.configured ? el('button', { class: 'btn btn-small', type: 'button', text: 'Test', onclick: function () {
+            c.say('Sending a test message…');
+            api('/api/settings/model/test', { method: 'POST', body: {} }).then(function (r) { c.say(r.model + ' answered.'); }).catch(c.fail);
+          } }) : null,
+          d.model_saved ? el('button', { class: 'btn btn-small', type: 'button', text: 'Use the config file', onclick: function () {
+            send(c, 'DELETE', '/api/settings/model', undefined, draw, 'Using the config file.');
+          } }) : null));
+        if (info.error) c.body.appendChild(el('p', { class: 'ai-hint ai-unsure small', text: info.error }));
+      }
+      draw();
+    }
+
+    function alertsCard() {
+      var c = card('Notifications');
+      function draw() {
+        clear(c.body);
+        var a = d.alerts || {};
+        c.body.appendChild(el('p', { class: 'muted small', text: 'New findings from scheduled scans are sent to these. Nothing is sent for scans you start yourself.' }));
+        var sev = selectOf([['low', 'Low and up'], ['medium', 'Medium and up'], ['high', 'High and up'], ['critical', 'Critical only']], a.min_severity || 'medium');
+        c.body.appendChild(settingsRow('Send', sev));
+        var read = [];
+        function dest(id, name, on, rows, value) {
+          var box = el('input', { type: 'checkbox', checked: on });
+          var fields = el('div', null, rows);
+          fields.hidden = !on;
+          box.addEventListener('change', function () { fields.hidden = !box.checked; });
+          c.body.appendChild(el('div', { class: 'settings-dest' },
+            el('label', { class: 'settings-row' }, el('span', { text: name }), box), fields));
+          read.push(function (out) { out[id] = box.checked ? value() : null; });
+        }
+        function hook(id, name, h, signed) {
+          var set = h || {};
+          var url = textIn('', set.host ? 'Set (' + set.host + '). Leave empty to keep it' : 'Paste the webhook address', 'password');
+          var env = textIn(set.url_env, 'or a variable, such as DRIFTKEY_' + id.toUpperCase() + '_URL');
+          var secret = textIn(set.secret_env, 'optional, such as DRIFTKEY_SIGNING_KEY');
+          dest(id, name, !!h, [settingsRow('Address', url), settingsRow('Or from variable', env),
+            signed ? settingsRow('Signing key variable', secret) : null], function () {
+            return { url: url.value, url_env: url.value ? '' : env.value, secret_env: signed ? secret.value : '' };
+          });
+        }
+        hook('slack', 'Slack', a.slack);
+        hook('teams', 'Microsoft Teams', a.teams);
+        hook('webhook', 'Webhook', a.webhook, true);
+        var e = a.email || {};
+        var host = textIn(e.host, 'mail server'), port = textIn(e.port ? String(e.port) : '', '587', 'number'), from = textIn(e.from, 'driftkey@your-domain'),
+          to = textIn((e.to || []).join(', '), 'who to tell, separated by commas'), user = textIn(e.username, 'optional'),
+          pass = textIn(e.password_env, 'optional, such as DRIFTKEY_SMTP_PASSWORD'),
+          tls = selectOf([['', 'STARTTLS'], ['tls', 'TLS'], ['none', 'None (this computer only)']], e.tls === 'starttls' ? '' : e.tls || '');
+        dest('email', 'Email', !!a.email, [settingsRow('Server', host), settingsRow('Port', port), settingsRow('From', from), settingsRow('To', to),
+          settingsRow('Username', user), settingsRow('Password variable', pass), settingsRow('Encryption', tls)], function () {
+          return { host: host.value, port: parseInt(port.value, 10) || 0, from: from.value, username: user.value, password_env: pass.value, tls: tls.value,
+            to: to.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean) };
+        });
+        c.body.appendChild(el('div', { class: 'item-actions' },
+          el('button', { class: 'btn btn-small btn-primary', type: 'button', text: 'Save notifications', onclick: function () {
+            var out = { min_severity: sev.value };
+            read.forEach(function (f) { f(out); });
+            send(c, 'PUT', '/api/settings/alerts', out, draw);
+          } }),
+          (d.destinations || []).length ? el('button', { class: 'btn btn-small', type: 'button', text: 'Send a test', onclick: function () {
+            c.say('Sending…');
+            api('/api/alerting/test', { method: 'POST', body: {} }).then(function (r) { c.say('Test sent by ' + r.sent.join(', ') + '.'); }).catch(c.fail);
+          } }) : null,
+          d.alerts_saved ? el('button', { class: 'btn btn-small', type: 'button', text: 'Use the config file', onclick: function () {
+            send(c, 'DELETE', '/api/settings/alerts', undefined, draw, 'Using the config file.');
+          } }) : null));
+      }
+      draw();
+    }
+
+    function privacyCard() {
+      var c = card('Privacy');
+      function draw() {
+        clear(c.body);
+        var redact = el('input', { type: 'checkbox', checked: d.redact });
+        var save = selectOf([['auto', 'Every answer that uses Driftkey'], ['on_request', 'Only when I ask']], d.save_answers || 'auto');
+        var b = confirmButton('Save privacy', function () {
+          return d.redact && !redact.checked ? 'Passwords, tokens and keys found on your hosts will be sent to the AI and written into reports as they are.' : '';
+        }, function () { send(c, 'PUT', '/api/settings/data', { redact: redact.checked, save_answers: save.value }, draw); });
+        c.body.appendChild(el('label', { class: 'settings-row' }, el('span', { text: 'Mask secrets' }), redact,
+          el('span', { class: 'muted small', text: 'Before anything goes to an AI, and in reports' })));
+        c.body.appendChild(settingsRow('Your assistant saves', save));
+        c.body.appendChild(el('p', { class: 'muted small', text: 'What your assistant saves shows on the Assistant page. A change applies the next time it connects.' }));
+        c.body.appendChild(b.note);
+        c.body.appendChild(el('div', { class: 'item-actions' }, b.button));
+      }
+      draw();
+    }
+
+    function historyCard() {
+      var c = card('History');
+      function days(v) {
+        if (!v || v === '0') return Infinity;
+        var n = parseInt(v, 10);
+        return v.slice(-1) === 'w' ? n * 7 : v.slice(-1) === 'h' ? n / 24 : n;
+      }
+      function draw() {
+        clear(c.body);
+        var options = [['30d', '30 days'], ['90d', '90 days'], ['180d', '6 months'], ['365d', '1 year'], ['0', 'Keep everything']];
+        if (!options.some(function (o) { return o[0] === d.retention; })) options.unshift([d.retention, d.retention]);
+        var keep = selectOf(options, d.retention);
+        var b = confirmButton('Save history', function () {
+          return days(keep.value) < days(d.retention) ? 'The collected data of older scans is deleted the next time Driftkey starts, and cannot be recovered.' : '';
+        }, function () { send(c, 'PUT', '/api/settings/data', { retention: keep.value }, draw); });
+        c.body.appendChild(settingsRow('Keep scan data for', keep));
+        c.body.appendChild(el('p', { class: 'muted small', text: 'This covers the raw data each scan collected. Findings, decisions and closed incidents are always kept.' }));
+        c.body.appendChild(b.note);
+        c.body.appendChild(el('div', { class: 'item-actions' }, b.button));
+      }
+      draw();
+    }
+
+    function aboutCard() {
+      var c = card('About');
+      var i = state.info || {};
+      c.body.appendChild(el('dl', { class: 'settings-about small' }, [['Version', i.version], ['Edition', i.edition], ['Your data', i.data_path]].map(function (row) {
+        return row[1] ? [el('dt', { text: row[0] }), el('dd', { class: row[0] === 'Your data' ? 'mono' : '', text: String(row[1]) })] : null;
+      })));
+    }
+
+    Promise.all([api('/api/settings'), refreshInfo()]).then(function (got) {
+      if (!cur()) return;
+      d = got[0];
+      appearance(); aiCard(); alertsCard(); privacyCard(); historyCard(); aboutCard();
+    }).catch(function (err) {
+      if (!cur()) return;
+      if (err.status === 401) { showAuthScreen(); return; }
+      page.appendChild(errorCard('Settings are not available', err.message));
     });
   }
 
@@ -3715,24 +3944,14 @@
     applyTheme(savedTheme());
     initToken();
     if (!token) { showAuthScreen(); return; }
-    initSettings();
     window.addEventListener('hashchange', function () {
       // A fresh private link pasted into an open tab: take its token.
       if (/(?:^#|&)token=/.test(location.hash || '')) { initToken(); location.reload(); }
     });
     window.addEventListener('hashchange', route);
-    $('ai-mode').addEventListener('change', function () {
-      api('/api/settings/ai', { method: 'PUT', body: { mode: $('ai-mode').value } }).then(function (d) {
-        if (state.info) state.info.ai = d.ai;
-        showAIMode();
-        route();
-      }).catch(function (err) { showAIMode(); fail(err); });
-    });
     api('/api/info').then(function (d) {
       state.info = d;
       if (d && d.theme) applyTheme(d.theme);
-      showAIMode();
-      showAbout();
     }).catch(fail).then(function () {
       loadHosts().catch(fail);
       route();

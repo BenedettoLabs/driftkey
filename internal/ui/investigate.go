@@ -77,7 +77,7 @@ func (s *Server) handleStartInvestigation(r *http.Request) (int, any) {
 		return storeError(err)
 	}
 	s.investigate(inv.ID, func(ctx context.Context, inv *scan.Investigation, p ai.Provider) error {
-		return s.withAI(ctx, p, func() error { return inv.Propose(ctx, s.opts.Store, p, s.opts.Config.AI.Redact) })
+		return s.withAI(ctx, p, func() error { return inv.Propose(ctx, s.opts.Store, p, s.conf(ctx).AI.Redact) })
 	})
 	return http.StatusOK, s.investigationReply(inv)
 }
@@ -116,7 +116,7 @@ func (s *Server) handleRunInvestigation(r *http.Request) (int, any) {
 		if err := inv.Save(ctx, s.opts.Store); err != nil {
 			return err
 		}
-		return s.withAI(ctx, p, func() error { return inv.Analyze(ctx, s.opts.Store, p, s.opts.Config.AI.Redact) })
+		return s.withAI(ctx, p, func() error { return inv.Analyze(ctx, s.opts.Store, p, s.conf(ctx).AI.Redact) })
 	})
 	inv.Status = scan.InvRunning
 	return http.StatusOK, s.investigationReply(inv)

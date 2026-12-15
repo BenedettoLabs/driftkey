@@ -18,7 +18,7 @@ func (s *Store) Setting(ctx context.Context, name string) (string, error) {
 
 // SetSetting saves a setting.
 func (s *Store) SetSetting(ctx context.Context, name, value string) error {
-	if name == "" || len(name) > 64 || len(value) > 256 {
+	if name == "" || len(name) > 64 || len(value) > 8192 {
 		return errors.New("store: bad setting")
 	}
 	_, err := s.db.ExecContext(ctx,

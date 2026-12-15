@@ -34,6 +34,8 @@ type EmailAlert struct {
 // HookAlert is a chat webhook whose address is in an environment variable.
 type HookAlert struct {
 	URLEnv string `yaml:"url_env"`
+	// URL is set only from the dashboard, which keeps it in the database.
+	URL string `yaml:"-"`
 }
 
 // WebhookAlert posts JSON to any service.
@@ -62,6 +64,9 @@ func (a Alerts) Destinations() []string {
 	return out
 }
 
+// Check reports whether the destinations are complete.
+func (a Alerts) Check() error { return a.validate() }
+
 func (a Alerts) validate() error {
 	switch a.MinSeverity {
 	case "", "low", "medium", "high", "critical":
@@ -82,10 +87,10 @@ func (a Alerts) validate() error {
 			return fmt.Errorf("alerts.email.tls must be starttls, tls or none")
 		}
 	}
-	if a.Slack != nil && a.Slack.URLEnv == "" {
+	if a.Slack != nil && a.Slack.URLEnv == "" && a.Slack.URL == "" {
 		return fmt.Errorf("alerts.slack needs url_env")
 	}
-	if a.Teams != nil && a.Teams.URLEnv == "" {
+	if a.Teams != nil && a.Teams.URLEnv == "" && a.Teams.URL == "" {
 		return fmt.Errorf("alerts.teams needs url_env")
 	}
 	if w := a.Webhook; w != nil {
