@@ -214,3 +214,51 @@ func TestHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveExchanges(t *testing.T) {
+	st := testStore(t)
+	cs := connect(t, New(Options{Store: st, Who: "nick"}))
+	ctx := context.Background()
+	call(t, cs, "search_fleet", map[string]any{"question": "Who listens on 4444?", "thread": "Ports", "kind": "listener"})
+	call(t, cs, "save_answer", map[string]any{"question": "Who listens on 4444?", "thread": "Ports", "answer": "web-1 and web-2."})
+	// Two follow-ups answered from memory, posted later in one call.
+	if text, isErr := call(t, cs, "save_answer", map[string]any{"thread": "Ports", "exchanges": []map[string]string{
+		{"question": "Which is worse?", "answer": "web-2: it also has a new account."},
+		{"question": "What should I do first?", "answer": "Isolate web-2."},
+	}}); isErr || !strings.Contains(text, "2 answers") {
+		t.Fatalf("batch: %v %s", isErr, text)
+	}
+	for _, bad := range []map[string]any{
+		{"thread": "Ports"},
+		{"exchanges": []map[string]string{{"question": "q", "answer": ""}}},
+		{"exchanges": make([]map[string]string, 21)},
+	} {
+		if _, isErr := call(t, cs, "save_answer", bad); !isErr {
+			t.Errorf("accepted %v", bad)
+		}
+	}
+	acts, _ := st.ActivitySince(ctx, 0, 100)
+	var ports *Thread
+	for _, x := range Threads(acts) {
+		if x.Title == "Ports" {
+			ports = x
+		}
+	}
+	if ports == nil || len(ports.Asks) != 3 {
+		t.Fatalf("topic: %+v", ports)
+	}
+	got := ports.Asks[0].Answer + " / " + ports.Asks[1].Question + ": " + ports.Asks[1].Answer + " / " + ports.Asks[2].Question
+	if got != "web-1 and web-2. / Which is worse?: web-2: it also has a new account. / What should I do first?" || len(ports.Asks[0].Calls) != 1 {
+		t.Errorf("asks: %s", got)
+	}
+}
+
+func TestSaveModes(t *testing.T) {
+	st := testStore(t)
+	for mode, want := range map[string]string{"": "after every answer", SaveAuto: "after every answer", SaveOnRequest: "only when the person asks"} {
+		cs := connect(t, New(Options{Store: st, SaveAnswers: mode}))
+		if got := cs.InitializeResult().Instructions; !strings.Contains(got, want) || strings.Contains(got, "%!") {
+			t.Errorf("%q: %s", mode, got)
+		}
+	}
+}

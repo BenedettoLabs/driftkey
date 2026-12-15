@@ -19,6 +19,15 @@ type Config struct {
 	AI    AI    `yaml:"ai"`
 	// Alerts sends word of new findings from scheduled scans.
 	Alerts Alerts `yaml:"alerts"`
+	MCP    MCP    `yaml:"mcp"`
+}
+
+// MCP configures `driftkey mcp`, the server AI assistants connect to.
+type MCP struct {
+	// SaveAnswers is "auto" (assistants are asked to save every answer
+	// that uses Driftkey's data, so it shows on the Assistant page) or
+	// "on_request" (only when the person asks them to).
+	SaveAnswers string `yaml:"save_answers"`
 }
 
 // SSH controls how targets are reached.
@@ -61,6 +70,7 @@ func Default() *Config {
 		Scan:  Scan{Timeout: 120 * time.Second, Sudo: "auto"},
 		Store: Store{Path: "~/.local/share/driftkey/driftkey.db", Retention: "90d"},
 		AI:    AI{Redact: true},
+		MCP:   MCP{SaveAnswers: "auto"},
 	}
 }
 
@@ -100,6 +110,11 @@ func (c *Config) validate() error {
 	}
 	if c.Scan.Timeout <= 0 {
 		return fmt.Errorf("scan.timeout must be positive")
+	}
+	switch c.MCP.SaveAnswers {
+	case "auto", "on_request":
+	default:
+		return fmt.Errorf("mcp.save_answers must be auto or on_request, got %q", c.MCP.SaveAnswers)
 	}
 	switch c.AI.Provider {
 	case "", "anthropic", "openai":

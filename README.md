@@ -247,6 +247,14 @@ groups them by topic: each question the person asked, the answer the assistant s
 `save_answer`, and the lookups it made, folded away. Assistants are asked to label calls
 with the question and a topic title; unlabeled calls are grouped by connection and time.
 
+An MCP server only sees the tool calls an assistant makes, not the conversation, so a
+follow-up answered from earlier lookups would leave no trace. By default
+(`mcp.save_answers: auto`) assistants are asked to save every answer that uses Driftkey's
+data, follow-ups included. You can also say "save this to Driftkey" at any time: the
+assistant posts the exchanges it has not saved yet, in order. With
+`mcp.save_answers: on_request`, answers are saved only when you ask. What is saved is the
+assistant's short summary of its answer, not the chat word for word.
+
 ## AI triage
 
 Driftkey can ask an AI model to explain a scan in plain English and suggest an answer for

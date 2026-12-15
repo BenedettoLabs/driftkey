@@ -59,7 +59,7 @@ func newMCPCmd(g *globalOpts) *cobra.Command {
 				return err
 			}
 			defer st.Close()
-			srv := mcpserver.New(mcpserver.Options{Store: st, Version: version, Redact: cfg.AI.Redact})
+			srv := mcpserver.New(mcpserver.Options{Store: st, Version: version, Redact: cfg.AI.Redact, SaveAnswers: cfg.MCP.SaveAnswers})
 			if o.http == "" {
 				return srv.Run(cmd.Context(), &mcp.StdioTransport{})
 			}
