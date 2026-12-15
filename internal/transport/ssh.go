@@ -283,6 +283,12 @@ func DialSSH(ctx context.Context, t Target, opts SSHOptions) (Transport, error) 
 	if f := strings.Fields(string(r.Stdout)); len(f) >= 2 {
 		st.os = OSInfo{Kernel: f[0], Hostname: f[1]}
 	}
+	st.os.Root = st.useSudo
+	if !st.useSudo {
+		if r, err := st.run(ctx, UserID(), false); err == nil && strings.TrimSpace(string(r.Stdout)) == "0" {
+			st.os.Root = true
+		}
+	}
 	return st, nil
 }
 

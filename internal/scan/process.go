@@ -46,6 +46,8 @@ type summary struct {
 	Addr         string          `json:"addr,omitempty"`
 	// Covered lists the item kinds this and earlier scans have collected.
 	Covered []string `json:"covered,omitempty"`
+	// Root says whether the scan had root.
+	Root bool `json:"root,omitempty"`
 }
 
 // Process turns collected facts into a Result. Without a store it only runs
@@ -96,7 +98,7 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 		p := planScan(base, current, pf, !m.ReviewAll, covered)
 		all, sf, removed, added, auto, mode = p.findings, p.stored, p.removed, p.added, p.autoAccepted, p.mode
 		sum, _ := json.Marshal(summary{ItemsAdded: added, AutoAccepted: auto, Removed: removed, NewHostKey: m.NewHostKey, User: m.User, Addr: m.Addr,
-			Covered: coveredNow(covered, current, errs)})
+			Covered: coveredNow(covered, current, errs), Root: facts.Host.Root})
 		return store.Plan{Mode: p.mode, Findings: sf, Items: p.ops, Summary: sum}, nil
 	})
 	if err != nil {

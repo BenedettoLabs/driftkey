@@ -101,15 +101,32 @@ func seenIn(res *Result, facts collect.Facts) map[string]bool {
 
 // SeenInLatest returns the ids ("kind\x00key") of the items the host's
 // latest successful scan saw, or nil when that is unknown. An item waiting
-// for review that is not in it is no longer on the host.
+// for review that is not in it is no longer on the host. A scan that could
+// not read everything, or had less access than an earlier one, cannot show
+// that anything is gone.
 func SeenInLatest(ctx context.Context, st *store.Store, hostID int64) map[string]bool {
 	id, err := st.LatestScanID(ctx, hostID)
 	if err != nil {
 		return nil
 	}
 	res, _, facts, err := load(ctx, st, id)
-	if err != nil {
+	if err != nil || res == nil || len(res.Errors) > 0 || !facts.Host.Root && hadRoot(ctx, st, hostID) {
 		return nil
 	}
 	return seenIn(res, facts)
+}
+
+// hadRoot reports whether any recent scan of the host had root.
+func hadRoot(ctx context.Context, st *store.Store, hostID int64) bool {
+	recs, err := st.HostScans(ctx, hostID, 100)
+	if err != nil {
+		return true
+	}
+	for _, r := range recs {
+		var sum summary
+		if json.Unmarshal(r.Summary, &sum) == nil && sum.Root {
+			return true
+		}
+	}
+	return false
 }

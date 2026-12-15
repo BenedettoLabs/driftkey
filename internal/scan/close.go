@@ -114,7 +114,7 @@ func gone(ctx context.Context, st *store.Store, inc incident.Incident) error {
 			}
 			ids = SeenInLatest(ctx, st, h.ID)
 			if ids == nil {
-				return fmt.Errorf("%w: Driftkey cannot tell what is on %s now; scan it again, then resolve", ErrStillThere, e.Target)
+				return fmt.Errorf("%w: Driftkey cannot tell what is on %s now. Its latest scan could not read everything, or had less access than before; fix that, scan again, then resolve", ErrStillThere, e.Target)
 			}
 			seen[e.Target] = ids
 		}

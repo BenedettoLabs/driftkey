@@ -27,6 +27,8 @@ type Host struct {
 	Hostname string `json:"hostname"`
 	Kernel   string `json:"kernel"`
 	Release  string `json:"release"`
+	// Root says whether this scan could read what needs root.
+	Root bool `json:"root,omitempty"`
 }
 
 // Facts is everything collected from one host.
@@ -64,7 +66,7 @@ func All(ctx context.Context, t transport.Transport) (Facts, []error) {
 	}
 
 	info := t.OS()
-	f.Host = Host{Hostname: info.Hostname, Kernel: info.Kernel}
+	f.Host = Host{Hostname: info.Hostname, Kernel: info.Kernel, Root: info.Root}
 	step("host", func() error {
 		out, err := runOK(ctx, t, transport.KernelRelease())
 		f.Host.Release = clean(strings.TrimSpace(string(out)))

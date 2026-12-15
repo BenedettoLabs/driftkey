@@ -42,6 +42,8 @@ type Result struct {
 type OSInfo struct {
 	Kernel   string // e.g. "Linux"
 	Hostname string
+	// Root says whether commands that need root get it.
+	Root bool
 }
 
 // Transport runs allowlisted commands on one target.
