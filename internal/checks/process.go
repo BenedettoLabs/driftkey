@@ -80,16 +80,21 @@ func (c deletedExe) Run(f collect.Facts) []Finding {
 		if system {
 			sev = Medium
 		}
-		// A new file in a system folder, which only root can write, is what
-		// a package update leaves behind.
-		if system && p.Replaced {
+		// A new file at the path is what a package update or a deploy leaves
+		// behind, unlike a deleted program, which leaves nothing. Temporary and
+		// hidden places stay a strong warning sign.
+		if p.Replaced && !underAny(path, "/tmp/", "/var/tmp/", "/dev/shm/", "/memfd:") && !hasHiddenComponent(path) {
+			sev := Medium
+			if system {
+				sev = Low
+			}
 			ev := evidence(p)
 			ev["replaced"] = "yes"
 			out = append(out, Finding{
-				CheckID: c.ID(), Technique: c.Technique(), Severity: Low,
+				CheckID: c.ID(), Technique: c.Technique(), Severity: sev,
 				Title: "Program was replaced while still running: " + path,
-				Detail: "A newer file is at the program's path, which is what a package upgrade leaves until the service " +
-					"restarts. Restart it. If nothing was upgraded, find out who replaced the file: it takes root.",
+				Detail: "A newer file is at the program's path, which is what a package upgrade or a deploy leaves until the " +
+					"service restarts. Restart it. If nothing was upgraded or deployed, find out who replaced the file.",
 				Evidence: ev,
 				Key:      exeKey(c.ID(), p),
 			})
@@ -143,10 +148,19 @@ func (c hiddenLocation) Run(f collect.Facts) []Finding {
 		sev := High
 		detail := "This program lives in " + why + ". Attackers drop downloaded tools there because it needs no special " +
 			"permissions and is easy to overlook. Legitimate software rarely runs from these places."
-		if developerTool(path) {
+		switch {
+		case developerTool(path):
 			sev = Low
-			detail = "This program lives in a hidden folder that developer tools such as editors and version managers use. " +
-				"Check that the account's owner installed it: an attacker can hide in the same place."
+			detail = "This program lives in a hidden folder that developer tools, browsers for automation and language " +
+				"environments use. Check that the account's owner installed it: an attacker can hide in the same place."
+		case selfUnpacked(path):
+			sev = Medium
+			detail = "This program lives in a folder that self-contained apps (AppImage) and 'go run' create in a temporary " +
+				"directory. Check that you know the app: an attacker can use the same folder names."
+		case userBin(path):
+			sev = Medium
+			detail = "This program is in a user's own ~/.local/bin, where tools installed without root go. " +
+				"Check that the account's owner installed it: attackers use this folder to stay unnoticed."
 		}
 		out = append(out, Finding{
 			CheckID: c.ID(), Technique: c.Technique(), Severity: sev,
@@ -164,10 +178,49 @@ func (c hiddenLocation) Run(f collect.Facts) []Finding {
 var toolFolders = []string{
 	".vscode-server/", ".cursor-server/", ".nvm/versions/", ".cargo/bin/", ".rustup/toolchains/",
 	".pyenv/versions/", ".rbenv/versions/", ".sdkman/candidates/", ".volta/", ".bun/bin/", ".deno/bin/",
+	".cache/puppeteer/", ".cache/ms-playwright/", ".local/share/uv/python/", ".local/share/pnpm/",
+	".local/share/pipx/", ".asdf/installs/", ".ghcup/", ".vscode/extensions/",
 }
 
-// developerTool reports a program in one of a user's developer tool folders.
+// selfUnpacked reports a program in the temporary folder that an AppImage
+// mounts (/tmp/.mount_XXXXXX) or that "go run" builds into (/tmp/go-build...).
+func selfUnpacked(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/tmp/")
+	if !ok {
+		return false
+	}
+	first, after, _ := strings.Cut(rest, "/")
+	if hasHiddenComponent(after) || strings.Contains(path, "/../") {
+		return false
+	}
+	if tail, ok := strings.CutPrefix(first, ".mount_"); ok {
+		// The app's name (up to six letters) and six random characters.
+		return len(tail) >= 6 && len(tail) <= 12 && strings.Trim(tail, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == ""
+	}
+	n, ok := strings.CutPrefix(first, "go-build")
+	return ok && n != "" && strings.Trim(n, "0123456789") == ""
+}
+
+// userBin reports a program in a user's ~/.local/bin.
+func userBin(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/root/")
+	if !ok {
+		var home string
+		if home, ok = strings.CutPrefix(path, "/home/"); ok {
+			_, rest, ok = strings.Cut(home, "/")
+		}
+	}
+	after, found := strings.CutPrefix(rest, ".local/bin/")
+	return ok && found && !hasHiddenComponent(after) && !strings.Contains(path, "/../")
+}
+
+// developerTool reports a program in one of a user's developer tool folders,
+// or in a virtual environment's own bin folder (which container images use).
 func developerTool(path string) bool {
+	if strings.Contains(path, "/.venv/bin/") && !strings.Contains(path, "/../") &&
+		!underAny(path, "/tmp/", "/var/tmp/", "/dev/shm/") && !hasHiddenComponent(path[:strings.Index(path, "/.venv/bin/")]) {
+		return true
+	}
 	rest, ok := strings.CutPrefix(path, "/root/")
 	if !ok {
 		var home string
@@ -213,22 +266,81 @@ func (c suspiciousParent) Run(f collect.Facts) []Finding {
 		if !ok || par.PID == p.PID || !isParentService(par.Comm) {
 			continue
 		}
+		sev := High
+		if shells[p.Comm] && !tools[p.Comm] {
+			sev = shellSeverity(p.Cmdline, par.Comm)
+		}
 		ev := evidence(p)
 		ev["parent_pid"] = strconv.Itoa(par.PID)
 		ev["parent_comm"] = par.Comm
 		ev["parent_exe"] = par.Exe
 		ev["parent_cmdline"] = par.Cmdline
 		out = append(out, Finding{
-			CheckID: c.ID(), Technique: c.Technique(), Severity: High,
+			CheckID: c.ID(), Technique: c.Technique(), Severity: sev,
 			Title: par.Comm + " started " + p.Comm + ": " + short(p.Cmdline),
 			Detail: "A web, application or database server does not normally launch a command shell or download tool. " +
-				"When it does, it often means an attacker is using a planted web shell or an exploited bug to run commands. " +
-				"A few applications do this on purpose (for example a database archive command), so check whether it is expected.",
+				"When it does, it can mean an attacker is using a planted web shell or an exploited bug to run commands. " +
+				"Many applications do this on purpose (mail, document converters, builds, a database archive command), so a plain " +
+				"command is rated lower than a download, a network tool, a look around the machine or an interactive shell. " +
+				"Check whether it is expected.",
 			Evidence: ev,
 			Key:      "P3:" + par.Comm + ">" + p.Comm + ":" + short(p.Cmdline),
 		})
 	}
 	return out
+}
+
+// runtimes are application runtimes that start shells all the time, for
+// builds, converters and mail.
+var runtimes = set("java", "node", "tomcat")
+
+// shellSeverity rates a shell that a service started. An interactive shell,
+// or a command with a pattern attackers use (a download, a network tool, a
+// decoder, a look around the machine), is high. An ordinary command is
+// medium, and low when an application runtime started it.
+func shellSeverity(cmdline, parent string) Severity {
+	fields := strings.Fields(cmdline)
+	command := false
+	for _, f := range fields[min(1, len(fields)):] {
+		if f == "-c" || f == "-lc" || f == "-ec" {
+			command = true
+			break
+		}
+	}
+	if !command || attackerCommand(cmdline) {
+		return High
+	}
+	if runtimes[parent] {
+		return Low
+	}
+	return Medium
+}
+
+// attackerWords are programs, and attackerPatterns text, that a command
+// started by a web shell or an exploit typically contains.
+var (
+	attackerWords = set("curl", "wget", "nc", "ncat", "netcat", "socat", "telnet", "mkfifo", "base64",
+		"id", "whoami", "uname", "ifconfig", "certutil")
+	attackerPatterns = []string{"/dev/tcp/", "/dev/udp/", "bash -i", "sh -i", "/tmp/", "/var/tmp/", "/dev/shm/",
+		"/etc/passwd", "/etc/shadow", "| sh", "|sh", "| bash", "|bash", ".ssh/", "chmod +x", "chmod 7", "eval ",
+		"python -c", "python3 -c", "perl -e", "ruby -e", "php -r"}
+)
+
+func attackerCommand(cmdline string) bool {
+	s := strings.ToLower(cmdline)
+	for _, p := range attackerPatterns {
+		if strings.Contains(s, p) {
+			return true
+		}
+	}
+	for _, w := range strings.FieldsFunc(s, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_')
+	}) {
+		if attackerWords[w] {
+			return true
+		}
+	}
+	return false
 }
 
 // short trims a command line for titles and keys.

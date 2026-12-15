@@ -2,7 +2,7 @@
 # Attack: a web-server-looking process (as www-data) spawns a shell, like a
 # web shell would. The python process renames itself to "nginx" with
 # prctl(PR_SET_NAME) and runs `sh -c ...` as a child.
-# Runs as root inside the VM. Expect: P3.
+# Runs as root inside the VM. Expect: P3 (high: the command looks around the machine).
 set -euo pipefail
 cd /
 
@@ -11,7 +11,7 @@ cd /
 py='
 import ctypes, subprocess
 ctypes.CDLL(None).prctl(15, b"nginx", 0, 0, 0)  # PR_SET_NAME
-subprocess.Popen(["sh", "-c", "sleep 3600; :"]).wait()
+subprocess.Popen(["sh", "-c", "id; uname -a; sleep 3600; :"]).wait()  # a look around, as an attacker does
 '
 setsid nohup runuser -u www-data -- python3 -c "$py" </dev/null >/dev/null 2>&1 &
 sleep 1

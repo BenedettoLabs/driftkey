@@ -1,7 +1,7 @@
 # Driftkey coverage
 
 What Driftkey has been run against, what it is written to handle, and what it
-misses. Last updated 2026-12-14.
+misses. Last updated 2026-12-15.
 
 ## Distributions
 
@@ -53,11 +53,23 @@ FreeBSD, macOS and Windows targets are not supported.
 
 To repeat the tests: `lab/lab.sh distro <lima-template> ...`
 
+**False-alarm testing.** Two lab servers were filled with ordinary software and scanned,
+and each alert was checked by hand: Docker and rootless Podman containers, a custom Go
+program (including a deploy that overwrites it while running), Python, Node, Java and PHP
+applications, a port forwarder, Postgres, nginx, Postfix, and developer tools such as
+virtual environments, browser downloads and version managers. Everything left over is
+low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`.
+
 ## Known gaps
 
-- A program replaced by a package update while it is still running is reported at low
-  severity until it is restarted. If the update removed the file or moved it, as a new
-  version folder does, it still shows as a deleted program.
+- A program replaced by a package update or a deploy while it is still running is
+  reported at low or medium severity until it is restarted. If the update removed the
+  file or moved it, as a new version folder does, it still shows as a deleted program.
+- A web shell that runs only ordinary-looking commands (no download, network tool or
+  look around the machine) is rated medium, or low behind java or node, because
+  those servers start shells on purpose all the time.
+- A program started by systemd with the network connection as its input (a socket-
+  activated script) looks like a bind shell and is reported as critical.
 - Busy machines can raise alerts for legitimate agents that run from `/tmp` or hand a
   script a network socket.
 - Accounts from LDAP, SSSD or other directory services are not listed.
