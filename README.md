@@ -249,6 +249,8 @@ with arguments Driftkey saw on that host, are kept. The Assistant page links to 
 Wherever the dashboard offers its own AI (incident stories, follow-up checks, a host's
 profile, scan triage and the question box), it also offers a prompt to copy into your
 assistant. After checks run, the assistant reads the results with `get_check_results`.
+Its account of an incident is saved with `save_incident_story` and shown under
+**What happened**, credited to it.
 
 The dashboard's **AI in Driftkey** setting (top right) picks what you see: the built-in
 AI, your own assistant, or both. With your own assistant chosen, Driftkey does not call

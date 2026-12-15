@@ -82,7 +82,7 @@ func TestTools(t *testing.T) {
 	var names []string
 	for _, tl := range tools.Tools {
 		names = append(names, tl.Name)
-		if (tl.Annotations == nil || !tl.Annotations.ReadOnlyHint) && tl.Name != "save_answer" && tl.Name != "propose_checks" {
+		if (tl.Annotations == nil || !tl.Annotations.ReadOnlyHint) && tl.Name != "save_answer" && tl.Name != "propose_checks" && tl.Name != "save_incident_story" {
 			t.Errorf("%s is not marked read-only", tl.Name)
 		}
 		schema, _ := json.Marshal(tl.InputSchema)
@@ -90,7 +90,7 @@ func TestTools(t *testing.T) {
 			t.Errorf("%s does not take question and thread: %s", tl.Name, schema)
 		}
 	}
-	if strings.Join(names, ",") != "available_checks,fleet_overview,get_check_results,get_host,get_incident,incident_report,list_hosts,list_incidents,propose_checks,save_answer,search_fleet" {
+	if strings.Join(names, ",") != "available_checks,fleet_overview,get_check_results,get_host,get_incident,incident_report,list_hosts,list_incidents,propose_checks,save_answer,save_incident_story,search_fleet" {
 		t.Errorf("tools: %v", names)
 	}
 
@@ -372,6 +372,29 @@ func TestCheckResults(t *testing.T) {
 	text, isErr := call(t, cs, "get_check_results", map[string]any{"investigation": inv.ID})
 	if isErr || !strings.Contains(text, `"truncated":true`) || strings.Contains(text, "hunter2") || len(text) > 2*maxResultOutput {
 		t.Errorf("results (bounded, redacted): %v %d %.300s", isErr, len(text), text)
+	}
+}
+
+func TestSaveStory(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	cs := connect(t, New(Options{Store: st, Who: "nick"}))
+	incs, _, err := scan.Incidents(ctx, st)
+	if err != nil || len(incs) == 0 {
+		t.Fatal(err)
+	}
+	id := incs[0].ID
+	if _, isErr := call(t, cs, "save_incident_story", map[string]any{"id": id, "summary": " ", "confidence": "high"}); !isErr {
+		t.Error("saved an empty story")
+	}
+	if text, isErr := call(t, cs, "save_incident_story", map[string]any{"id": id[:6], "summary": "A backdoor\x1b account.",
+		"confidence": "certain", "what_to_check_first": []string{"Logins", ""}}); isErr {
+		t.Fatal(text)
+	}
+	got, err := scan.LoadStory(ctx, st, id)
+	if err != nil || got == nil || got.Summary != "A backdoor  account." && got.Summary != "A backdoor account." ||
+		got.Confidence != "low" || len(got.NextSteps) != 1 || !strings.HasPrefix(got.Model, "AI assistant (") {
+		t.Errorf("story: %+v %v", got, err)
 	}
 }
 

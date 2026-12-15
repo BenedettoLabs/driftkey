@@ -2260,7 +2260,7 @@
   // the lookups behind them folded away.
   var TOOL_NAMES = { fleet_overview: 'Fleet overview', list_hosts: 'Listed hosts', get_host: 'Looked at a host', search_fleet: 'Searched the fleet',
     list_incidents: 'Listed incidents', get_incident: 'Looked at an incident', incident_report: 'Drafted an incident report', save_answer: 'Saved an answer',
-    ask: 'Asked the built-in AI', available_checks: 'Looked at follow-up checks', propose_checks: 'Proposed follow-up checks', get_check_results: 'Read check results' };
+    ask: 'Asked the built-in AI', save_incident_story: 'Saved an incident story', available_checks: 'Looked at follow-up checks', propose_checks: 'Proposed follow-up checks', get_check_results: 'Read check results' };
 
   // reviewLink points at the page where a person approves what an
   // assistant left waiting ("host:<name>" or "incident:<id>").
@@ -2578,7 +2578,7 @@
         } else if (!ownOnly()) {
           box.appendChild(el('p', { class: 'muted', text: 'AI stories are off. To turn them on, run driftkey init in a terminal (it sets up a free local Ollama model, Claude or OpenAI), then restart the dashboard.' }));
         } else {
-          box.appendChild(el('p', { class: 'muted small', text: 'No story saved. Copy the prompt above to ask your assistant; its answer appears on the Assistant page.' }));
+          box.appendChild(el('p', { class: 'muted small', text: 'No story yet. Copy the prompt above; your assistant saves its account here.' }));
         }
         return box;
       }
@@ -2724,7 +2724,8 @@
           summary(inc),
           handoff('Use Driftkey to help me with incident "' + String(inc.id) + '". Call get_incident, and get_check_results for that incident to see any checks I have run. ' +
             'Tell me what most likely happened and how confident you are, what the checks show, and what I should do next. ' +
-            'If a closer look would help, propose checks and I will approve them in the dashboard.'),
+            'If a closer look would help, propose checks and I will approve them in the dashboard. ' +
+            'Save your account of what happened with save_incident_story, so it shows on the incident.'),
           storyBox(inc),
           el('h3', { text: 'Timeline' }),
           el('p', { class: 'muted small', text: 'Times are when a scan first saw each event, not when it happened.' }),
@@ -2762,6 +2763,15 @@
         el('a', { class: 'btn btn-small', href: '#/triage', text: 'Open Triage' })));
     }
 
+    // An assistant may save a story while the page is open, so look again
+    // when the person comes back to it.
+    function onFocus() {
+      if (!cur()) { window.removeEventListener('focus', onFocus); return; }
+      api('/api/incidents').then(function (d) {
+        if (cur() && data && JSON.stringify(d && d.stories) !== JSON.stringify(data.stories)) { data = d; draw(); }
+      }, function () {});
+    }
+    window.addEventListener('focus', onFocus);
     load().catch(fail);
   }
 
