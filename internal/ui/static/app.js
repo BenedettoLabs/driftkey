@@ -2013,6 +2013,39 @@
 
   function refreshInv(scope) {
     document.querySelectorAll('.investigation').forEach(function (b) { if (b._scope === scope) renderInv(b); });
+    document.querySelectorAll('.inc-verdict').forEach(function (b) { if (b._scope === scope) renderVerdict(b); });
+  }
+
+  // renderVerdict says where checking a case stands, and the AI's latest
+  // verdict when it has read some results.
+  function renderVerdict(box) {
+    var d = invOf(box._scope).d;
+    clear(box);
+    if (!d) return;
+    var inv = d.investigation;
+    var rounds = (inv && inv.rounds) || [];
+    var read = null, ran = -1, waiting = 0;
+    rounds.forEach(function (r, i) {
+      if ((r.results || []).length) ran = i;
+      else if (inv.status === 'proposed' && i === rounds.length - 1) waiting = (r.proposed || []).length;
+      if (r.analysis) read = i;
+    });
+    var parts = [];
+    if (read !== null) {
+      var v = VERDICTS[rounds[read].analysis.verdict] || VERDICTS.unclear;
+      parts.push(el('span', { class: v[1], text: 'AI: ' + v[0] }));
+      if (read < ran) parts.push('from before the latest checks');
+    } else if (ran >= 0) {
+      parts.push(el('strong', { text: 'Checks have run; see Verify' }));
+    } else {
+      parts.push(el('strong', { text: 'Not verified yet' }));
+    }
+    if (waiting) parts.push(plural(waiting, 'check') + ' waiting for your approval');
+    if (inv && INV_BUSY[inv.status]) parts.push(INV_BUSY[inv.status] + '…');
+    parts.forEach(function (x, i) {
+      if (i) box.appendChild(document.createTextNode(' · '));
+      box.appendChild(typeof x === 'string' ? document.createTextNode(x) : x);
+    });
   }
 
   // An assistant may add checks while the page is open, so look again when
@@ -2055,7 +2088,8 @@
     var st = invOf(scope);
     var d = st.d;
     clear(box);
-    box.appendChild(el('h3', { text: 'Look closer' }));
+    var inIncident = !!box._start.incident;
+    box.appendChild(el('h3', { text: inIncident ? 'Verify' : 'Look closer' }));
     if (st.err) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: st.err }));
     if (!d) { box.appendChild(el('p', { class: 'muted small', text: 'Loading…' })); return; }
     var inv = d.investigation;
@@ -2074,17 +2108,25 @@
         ' a few read-only follow-up checks, such as who started a process, whether a package owns a program, or who logged in with a key. ' +
         'You approve each one before it runs over SSH, and ' + (useAI ? 'the AI then reads the results.' : 'you see the results here.') }));
       box.appendChild(startBtn('Suggest follow-up checks'));
-      box.appendChild(handoff(propose));
+      if (!inIncident) box.appendChild(handoff(propose));
       return;
     }
-    (inv.rounds || []).forEach(function (r, ri) { box.appendChild(roundView(scope, inv, r, ri, ri === inv.rounds.length - 1)); });
+    var rounds = inv.rounds || [];
+    var latest = 0;
+    rounds.forEach(function (r, ri) { if ((r.results || []).length) latest = ri; });
+    var earlier = latest ? el('details', { class: 'details', open: !!st.earlier, ontoggle: function (e) { st.earlier = e.target.open; } },
+      el('summary', { text: 'Earlier checks (' + plural(latest, 'round') + ')' })) : null;
+    if (earlier) box.appendChild(earlier);
+    rounds.forEach(function (r, ri) { (ri < latest ? earlier : box).appendChild(roundView(scope, inv, r, ri, ri === rounds.length - 1)); });
     var busy = INV_BUSY[inv.status] || (d.working ? 'Working' : '');
     if (busy) {
       box.appendChild(el('p', { class: 'muted', role: 'status' }, el('span', { class: 'spinner spinner-inline' }), ' ' + busy + '…'));
       return;
     }
     var ran = (inv.rounds || []).some(function (r) { return (r.results || []).length; });
-    if (ran) {
+    if (inIncident) {
+      // The incident has one prompt, at the top.
+    } else if (ran) {
       box.appendChild(handoff('Use Driftkey to review the follow-up checks I ran. Call get_check_results with investigation "' + String(inv.id) + '". ' +
         'Tell me what the results show, how serious it is and what I should do next. ' +
         'If a closer look would help, propose more checks and I will approve them in the dashboard.'));
@@ -2474,9 +2516,7 @@
     m.appendChild(el('h1', { class: 'page-title', text: 'Incidents' }));
     m.appendChild(el('p', { class: 'muted page-lede', text: 'Alerts and new changes that share a clue, such as the same SSH key, file, remote address, program or account, ' +
       'or that turned up on the same host at about the same time. Driftkey links them by itself; the AI can then tell the story.' }));
-    var tiles = el('div', { class: 'tiles' });
     var list = el('div', { class: 'incident-list' });
-    m.appendChild(tiles);
     m.appendChild(list);
     list.appendChild(el('p', { class: 'muted', role: 'status', text: 'Linking alerts across hosts…' }));
     var data = null;
@@ -2526,22 +2566,20 @@
       var working = asking[inc.id] || (data.working || []).indexOf(inc.id) >= 0;
       var failed = (data.failed || {})[inc.id];
       var box = el('div', { class: 'incident-story' }, el('h3', { text: 'What happened' }));
-      var own = handoff('Use Driftkey to tell me what happened in incident "' + String(inc.id) + '". Call get_incident, read every event, and explain what most likely happened, ' +
-        'how it started and spread, how confident you are, and what I should check first.');
       if (working) {
         box.appendChild(el('p', { class: 'muted', role: 'status' }, el('span', { class: 'spinner spinner-inline' }), ' Asking ' + String((state.info && state.info.ai && state.info.ai.model) || 'the AI') + ' for the story. This can take a minute…'));
-        box.appendChild(own);
         return box;
       }
       if (failed && !ownOnly()) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: 'The AI could not tell the story: ' + failed }));
       if (!story) {
         if (data.ai) {
-          box.appendChild(el('p', { class: 'muted', text: 'Have the AI read every event below and explain what most likely happened, how it spread and what to check first. Secrets are masked before anything is sent.' }));
+          box.appendChild(el('p', { class: 'muted', text: 'Have the AI read every event in the timeline and explain what most likely happened, how it spread and what to check first. Secrets are masked before anything is sent.' }));
           box.appendChild(el('button', { class: 'btn btn-primary', type: 'button', text: failed ? 'Try again' : 'Tell the story with AI', onclick: function () { tell(inc); } }));
         } else if (!ownOnly()) {
           box.appendChild(el('p', { class: 'muted', text: 'AI stories are off. To turn them on, run driftkey init in a terminal (it sets up a free local Ollama model, Claude or OpenAI), then restart the dashboard.' }));
+        } else {
+          box.appendChild(el('p', { class: 'muted small', text: 'No story saved. Copy the prompt above to ask your assistant; its answer appears on the Assistant page.' }));
         }
-        box.appendChild(own);
         return box;
       }
       if (story.warning) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: String(story.warning) }));
@@ -2557,7 +2595,6 @@
       box.appendChild(el('p', { class: 'muted small' }, 'From ' + String(story.model || 'the AI') + ', ' + String(story.confidence || 'low') + ' confidence, ' + relTime(story.created_at) +
         '. The AI only advises: Driftkey decided which events belong together, and nothing is changed for you. ',
         data.ai ? el('button', { class: 'btn btn-small', type: 'button', text: 'Ask again', onclick: function () { tell(inc); } }) : null));
-      box.appendChild(own);
       return box;
     }
 
@@ -2619,7 +2656,7 @@
         if (r.hosts.indexOf(e.target) < 0) r.hosts.push(e.target);
         r.last = e.seen;
       });
-      var limit = shown[inc.id] ? rows.length : 25;
+      var limit = shown[inc.id] ? rows.length : 8;
       var ol = el('ol', { class: 'timeline' }, rows.slice(0, limit).map(function (r) {
         var e = r.e;
         var how = (e.clues || []).length ? 'Linked by ' + e.clues.map(clueText).join(', ') : 'Same host, around the same time';
@@ -2645,6 +2682,31 @@
         inc.omitted ? el('p', { class: 'muted small', text: plural(inc.omitted, 'later event') + ' left out of this view.' }) : null);
     }
 
+    // summary is what a responder needs first: the verdict so far, the hosts,
+    // and why these events are one incident.
+    function summary(inc) {
+      var scope = 'incident:' + inc.id;
+      var links = inc.links || [];
+      var brief = links.slice(0, 3).map(function (l) {
+        var v = String(l.value);
+        return (CLUE_NAMES[l.type] || l.type) + ' ' + (v.length > 28 ? v.slice(0, 28) + '…' : v);
+      }).join(', ') + (links.length > 3 ? ' and ' + (links.length - 3) + ' more' : '');
+      var verdict = el('div', { class: 'inc-verdict' });
+      verdict._scope = scope;
+      renderVerdict(verdict);
+      return el('div', { class: 'incident-summary' },
+        verdict,
+        hostChips(inc.hosts || []),
+        el('div', { class: 'small' }, el('span', { class: 'muted', text: 'Grouped by: ' }), links.length ? brief : 'events on the same host, around the same time'),
+        links.length || (inc.techniques || []).length ? el('details', { class: 'details' },
+          el('summary', { text: 'All links and ATT&CK techniques' }),
+          el('ul', { class: 'chip-list incident-links' }, links.map(function (l) {
+            return el('li', { class: 'chip', title: plural(l.signals, 'event') }, el('span', { text: (CLUE_NAMES[l.type] || l.type) + ' ' }),
+              el('span', { class: 'mono', text: String(l.value) }), el('span', { class: 'muted', text: ' · ' + plural(l.hosts, 'host') }));
+          })),
+          (inc.techniques || []).length ? el('p', { class: 'muted small mono', text: 'ATT&CK ' + inc.techniques.join(', ') }) : null) : null);
+    }
+
     function row(inc) {
       var isOpen = !!incidentOpen[inc.id];
       var sev = sevClass(inc.severity);
@@ -2659,25 +2721,20 @@
           (data.stories || {})[inc.id] ? el('span', { class: 'chip', text: 'Story ready' }) : null,
           el('span', { class: 'muted small alert-time', title: fmtTime(inc.start) + ' to ' + fmtTime(inc.end), text: 'since ' + relTime(inc.start) })),
         isOpen ? el('div', { class: 'alert-body' },
-          el('div', { class: 'incident-links' },
-            el('div', { class: 'muted small', text: 'Linked by' }),
-            (inc.links || []).length ? el('ul', { class: 'chip-list' }, inc.links.map(function (l) {
-              return el('li', { class: 'chip', title: plural(l.signals, 'event') }, el('span', { text: (CLUE_NAMES[l.type] || l.type) + ' ' }),
-                el('span', { class: 'mono', text: String(l.value) }), el('span', { class: 'muted', text: ' · ' + plural(l.hosts, 'host') }));
-            })) : el('p', { class: 'muted small', text: 'Events on the same host, around the same time.' })),
-          (inc.techniques || []).length ? el('p', { class: 'muted small mono', text: 'ATT&CK ' + inc.techniques.join(', ') }) : null,
-          el('div', { class: 'muted small', text: 'Hosts' }),
-          hostChips(hosts),
+          summary(inc),
+          handoff('Use Driftkey to help me with incident "' + String(inc.id) + '". Call get_incident, and get_check_results for that incident to see any checks I have run. ' +
+            'Tell me what most likely happened and how confident you are, what the checks show, and what I should do next. ' +
+            'If a closer look would help, propose checks and I will approve them in the dashboard.'),
           storyBox(inc),
-          investigationBox('incident:' + inc.id, { incident: inc.id }),
-          reportBar(inc),
           el('h3', { text: 'Timeline' }),
           el('p', { class: 'muted small', text: 'Times are when a scan first saw each event, not when it happened.' }),
-          timeline(inc)) : null);
+          timeline(inc),
+          investigationBox('incident:' + inc.id, { incident: inc.id }),
+          reportBar(inc)) : null);
     }
 
     function draw() {
-      clear(tiles); clear(list);
+      clear(list);
       if (errText) list.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: errText }));
       if (!data) return;
       var incs = data.incidents || [];
@@ -2687,17 +2744,6 @@
         commonNote();
         return;
       }
-      var hosts = {};
-      var worst = 'info';
-      var rank = { info: 0, low: 1, medium: 2, high: 3, critical: 4 };
-      incs.forEach(function (i) {
-        (i.hosts || []).forEach(function (h) { hosts[h] = true; });
-        if ((rank[i.severity] || 0) > (rank[worst] || 0)) worst = i.severity;
-      });
-      tiles.appendChild(stat(incs.length, incs.length === 1 ? 'incident' : 'incidents'));
-      tiles.appendChild(stat(Object.keys(hosts).length, 'hosts involved'));
-      tiles.appendChild(stat(incs.filter(function (i) { return (i.hosts || []).length > 1; }).length, 'across several hosts'));
-      tiles.appendChild(el('div', { class: 'tile' }, el('div', { class: 'tile-value' }, sevBadge(worst)), el('div', { class: 'tile-label', text: 'most serious' })));
       incs.forEach(function (i) { list.appendChild(row(i)); });
       commonNote();
     }

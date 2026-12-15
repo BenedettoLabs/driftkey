@@ -555,7 +555,10 @@ details.fleet-hosts { display: block; }
 .page-lede { margin: -4px 0 16px; max-width: 760px; }
 .incident-list { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
 .incident-row .alert-body h3 { font-size: 14px; margin: 18px 0 6px; }
-.incident-links { margin-bottom: 8px; }
+.incident-summary { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.inc-verdict { font-size: 14px; }
+.inc-verdict:empty { display: none; }
+.incident-links { margin: 6px 0; }
 .incident-links .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .incident-story { margin-top: 14px; padding: 12px 14px; background: var(--info-soft); border: 1px solid var(--info-border); border-radius: 8px; }
 .incident-story h3 { margin-top: 0 !important; }
@@ -598,7 +601,7 @@ details.fleet-hosts { display: block; }
 
 .inv-handoff { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .inv-handoff .details { margin-top: 4px; }
-.incident-story > .inv-handoff, .ai-card > .inv-handoff { margin-top: 8px; }
+.ai-card > .inv-handoff { margin-top: 8px; }
 
 /* Ask your fleet */
 .ask-card { display: flex; flex-direction: column; gap: 10px; }
