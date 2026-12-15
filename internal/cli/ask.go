@@ -12,6 +12,7 @@ import (
 
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/fleet"
+	"github.com/BenedettoLabs/driftkey/internal/mcpserver"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
@@ -84,6 +85,17 @@ func runAsk(ctx context.Context, st *store.Store, p ai.Provider, question string
 		fmt.Fprintf(out, "Asking %s...\n", oneLine(p.Name()))
 	}
 	ans, err := scan.Ask(ctx, st, p, question, q, redact)
+	if question != "" && !errors.Is(err, scan.ErrNeedAI) {
+		title := question
+		if len(title) > 120 {
+			title = title[:120]
+		}
+		a := ans
+		if a == nil {
+			a = &scan.Answer{Question: question}
+		}
+		_ = scan.RecordAsk(ctx, st, a, err, scan.AskLog{Who: mcpserver.LocalUser(), Client: "driftkey CLI", Session: "cli", Thread: title})
+	}
 	if err != nil {
 		return err
 	}

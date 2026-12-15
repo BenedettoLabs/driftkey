@@ -97,6 +97,12 @@ func TestRun(t *testing.T) {
 		t.Errorf("not 22: %+v", r)
 	}
 
+	if r := run(fleet.Query{Kind: "alert", Match: []fleet.Match{{Field: "target", Op: "equals", Value: "web-2"}}}); hosts(r) != "web-2" || r.Total == 0 {
+		t.Errorf("alerts by host: %+v", r)
+	}
+	if r := run(fleet.Query{Kind: "user", Match: []fleet.Match{{Field: "host", Op: "prefix", Value: "web"}, {Field: "name", Op: "equals", Value: "root"}}}); hosts(r) != "web-1,web-2" {
+		t.Errorf("users by host: %+v", r)
+	}
 	for _, bad := range []fleet.Query{
 		{Kind: "passwords"}, {Kind: "user", Match: []fleet.Match{{Field: "password", Op: "equals", Value: "x"}}},
 		{Kind: "user", Match: []fleet.Match{{Field: "uid", Op: "lt", Value: "abc"}}}, {Kind: "user", Match: []fleet.Match{{Field: "uid", Op: "regex", Value: "."}}},

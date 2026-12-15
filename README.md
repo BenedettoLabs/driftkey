@@ -207,8 +207,15 @@ Every command and its output is saved with the investigation.
 
 ### Ask your fleet
 
-Ask about every scanned host in plain words, on the **Ask** page or with
-`driftkey ask "which hosts listen on port 4444?"`. The AI turns the question into a
+Ask about every scanned host in plain words. There are two ways, and every question and
+answer lands on the dashboard's **Assistant** page, grouped by topic:
+
+- **Built-in AI** (an API key, or a model you run yourself such as Ollama): ask in the
+  Assistant page's question box, or with `driftkey ask "which hosts listen on port 4444?"`.
+  Follow-up questions in a topic get the earlier answers as context.
+- **Your own AI assistant** through MCP (see below).
+
+With the built-in AI, the AI turns the question into a
 structured search of what Driftkey already recorded (ports, accounts, scheduled jobs,
 services, SSH keys, startup files, programs seen running and open alerts), Driftkey runs
 it, and the AI answers from the results. Nothing runs on a host. You see how the question

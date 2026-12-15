@@ -8,6 +8,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/fleet"
+	"github.com/BenedettoLabs/driftkey/internal/mcpserver"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 )
 
@@ -26,6 +27,8 @@ func (s *Server) handleAsk(r *http.Request) (int, any) {
 	var req struct {
 		Question string       `json:"question"`
 		Query    *fleet.Query `json:"query"`
+		// Topic is the key of a dashboard topic this question follows up.
+		Topic string `json:"topic"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		return http.StatusBadRequest, apiError(err.Error())
@@ -47,12 +50,37 @@ func (s *Server) handleAsk(r *http.Request) (int, any) {
 			p = nil
 		}
 	}
+	title := req.Question
+	if len(title) > 120 {
+		title = title[:120]
+	}
+	var earlier []agent.Exchange
+	if req.Topic != "" {
+		t, err := s.dashboardTopic(r, req.Topic)
+		if err != nil {
+			return storeError(err)
+		}
+		if t == nil {
+			return http.StatusNotFound, apiError("that topic is no longer in the recent activity; ask a new question")
+		}
+		title = t.Title
+		for _, k := range t.Asks {
+			if k.Question != "" && k.Answer != "" {
+				earlier = append(earlier, agent.Exchange{Question: k.Question, Answer: k.Answer})
+			}
+		}
+	}
 	var ans *scan.Answer
 	err := s.withAI(r.Context(), p, func() error {
 		var err error
-		ans, err = scan.Ask(r.Context(), s.opts.Store, p, req.Question, req.Query, s.opts.Config.AI.Redact)
+		ans, err = scan.AskWith(r.Context(), s.opts.Store, p, scan.AskRequest{Question: req.Question, Query: req.Query,
+			Redact: s.opts.Config.AI.Redact, Earlier: earlier})
 		return err
 	})
+	if req.Question != "" && !errors.Is(err, scan.ErrNeedAI) {
+		_ = scan.RecordAsk(r.Context(), s.opts.Store, askOrEmpty(ans, req.Question), err,
+			scan.AskLog{Who: mcpserver.LocalUser(), Client: DashboardClient, Session: "dashboard", Thread: title})
+	}
 	switch {
 	case errors.Is(err, scan.ErrNeedAI):
 		return http.StatusBadRequest, apiError(err.Error())
@@ -61,5 +89,29 @@ func (s *Server) handleAsk(r *http.Request) (int, any) {
 	case err != nil:
 		return http.StatusBadGateway, apiError(err.Error())
 	}
-	return http.StatusOK, ans
+	return http.StatusOK, map[string]any{"answer": ans, "topic": title}
+}
+
+// DashboardClient names questions asked on the dashboard in the activity log.
+const DashboardClient = "Driftkey dashboard"
+
+func askOrEmpty(a *scan.Answer, q string) *scan.Answer {
+	if a == nil {
+		return &scan.Answer{Question: q}
+	}
+	return a
+}
+
+// dashboardTopic finds a topic started on the dashboard by its key.
+func (s *Server) dashboardTopic(r *http.Request, key string) (*mcpserver.Thread, error) {
+	list, err := s.opts.Store.ActivitySince(r.Context(), 0, 500)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range mcpserver.Threads(list) {
+		if t.Key == key && t.Client == DashboardClient {
+			return t, nil
+		}
+	}
+	return nil, nil
 }

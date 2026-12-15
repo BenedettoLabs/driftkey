@@ -28,19 +28,20 @@ const (
 )
 
 // Fields lists, per kind, the fields a match can test. "text" is the
-// item's one-line description (an alert's title) and works for every kind.
+// item's one-line description (an alert's title) and works for every kind;
+// "host" is the host's name ("target" is accepted for it too).
 var Fields = map[string][]string{
-	KindAny:                 {"text"},
-	baseline.KindListener:   {"text", "proto", "addr", "port", "process", "exe"},
-	baseline.KindUser:       {"text", "name", "uid", "shell", "home"},
-	baseline.KindCron:       {"text", "source", "user", "schedule", "command"},
-	baseline.KindUnit:       {"text", "name", "path", "exec_start"},
-	baseline.KindSSHKey:     {"text", "user", "file", "type", "fingerprint", "comment"},
-	baseline.KindFile:       {"text", "path", "sha256", "owner", "mode", "content"},
-	baseline.KindModule:     {"text", "name", "taint"},
-	baseline.KindSUID:       {"text", "path", "owner", "mode"},
-	baseline.KindProcessExe: {"text", "exe"},
-	KindAlert:               {"text", "check_id", "technique", "severity", "evidence"},
+	KindAny:                 {"text", "host"},
+	baseline.KindListener:   {"text", "host", "proto", "addr", "port", "process", "exe"},
+	baseline.KindUser:       {"text", "host", "name", "uid", "shell", "home"},
+	baseline.KindCron:       {"text", "host", "source", "user", "schedule", "command"},
+	baseline.KindUnit:       {"text", "host", "name", "path", "exec_start"},
+	baseline.KindSSHKey:     {"text", "host", "user", "file", "type", "fingerprint", "comment"},
+	baseline.KindFile:       {"text", "host", "path", "sha256", "owner", "mode", "content"},
+	baseline.KindModule:     {"text", "host", "name", "taint"},
+	baseline.KindSUID:       {"text", "host", "path", "owner", "mode"},
+	baseline.KindProcessExe: {"text", "host", "exe"},
+	KindAlert:               {"text", "host", "check_id", "technique", "severity", "evidence"},
 	KindHost:                {"text", "target", "hostname", "kernel", "release", "group"},
 }
 
@@ -107,6 +108,9 @@ func (q *Query) Validate(groups, hosts []string) error {
 	for i := range q.Match {
 		m := &q.Match[i]
 		m.Field, m.Op = strings.ToLower(strings.TrimSpace(m.Field)), strings.ToLower(strings.TrimSpace(m.Op))
+		if m.Field == "target" && q.Kind != KindHost {
+			m.Field = "host"
+		}
 		if !has(fields, m.Field) {
 			return fmt.Errorf("%s have no field %q", KindNames[q.Kind], m.Field)
 		}
@@ -318,6 +322,8 @@ func (q *Query) matches(r Row, groups []string) bool {
 		switch {
 		case m.Field == "text":
 			vals = []string{r.Text}
+		case m.Field == "host" && r.Kind != KindHost:
+			vals = []string{r.Host}
 		case m.Field == "evidence":
 			for k, v := range r.Data {
 				if strings.HasPrefix(k, "evidence.") {

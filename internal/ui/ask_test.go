@@ -11,6 +11,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/collect"
 	"github.com/BenedettoLabs/driftkey/internal/config"
+	"github.com/BenedettoLabs/driftkey/internal/mcpserver"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
@@ -38,8 +39,9 @@ func TestAskAPI(t *testing.T) {
 			continue
 		}
 		if c.code == 200 {
-			var a scan.Answer
-			if json.Unmarshal(rec.Body.Bytes(), &a) != nil || a.Result == nil || a.Result.Total != 1 || a.Result.Rows[0].Host != "web" {
+			var body struct{ Answer scan.Answer }
+			a := &body.Answer
+			if json.Unmarshal(rec.Body.Bytes(), &body) != nil || a.Result == nil || a.Result.Total != 1 || a.Result.Rows[0].Host != "web" {
 				t.Errorf("answer: %s", rec.Body.String())
 			}
 		}
@@ -85,5 +87,64 @@ func TestActivityAPI(t *testing.T) {
 	}
 	if rec := do(t, h, "GET", "/api/activity", "", testAddr, ""); rec.Code != 401 {
 		t.Errorf("no token = %d", rec.Code)
+	}
+}
+
+// scriptedAI replies in turn and keeps the requests.
+type scriptedAI struct {
+	replies []string
+	reqs    []ai.Request
+}
+
+func (p *scriptedAI) Complete(_ context.Context, r ai.Request) (string, error) {
+	p.reqs = append(p.reqs, r)
+	if len(p.replies) == 0 {
+		return "", fmt.Errorf("no more replies")
+	}
+	out := p.replies[0]
+	p.replies = p.replies[1:]
+	return out, nil
+}
+func (p *scriptedAI) Name() string { return "fake/model" }
+
+func TestAskRecordsTopics(t *testing.T) {
+	s, h, st := storeServer(t)
+	facts := collect.Facts{Host: collect.Host{Hostname: "web", Kernel: "Linux"},
+		Users: []collect.User{{Name: "backdoor", UID: 1001, Shell: "/bin/bash"}}}
+	if _, err := scan.Process(context.Background(), st, scan.Meta{Target: "web", StartedAt: time.Now()}, facts, nil); err != nil {
+		t.Fatal(err)
+	}
+	p := &scriptedAI{replies: []string{
+		`{"understood":"accounts","query":{"kind":"user","match":[{"field":"uid","op":"gt","value":"999"}]}}`,
+		`{"answer":"web has one new account, backdoor."}`,
+		`{"understood":"shell","query":{"kind":"user","match":[{"field":"name","op":"equals","value":"backdoor"}]}}`,
+		`{"answer":"It uses /bin/bash."}`,
+	}}
+	s.opts.Provider = func(config.AI) (ai.Provider, error) { return p, nil }
+	rec := do(t, h, "POST", "/api/ask", s.Token(), testAddr, `{"question":"Any odd accounts?"}`)
+	var r1 struct{ Topic string }
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &r1) != nil || r1.Topic != "Any odd accounts?" {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	var th struct{ Threads []mcpserver.Thread }
+	_ = json.Unmarshal(do(t, h, "GET", "/api/assistant", s.Token(), testAddr, "").Body.Bytes(), &th)
+	if len(th.Threads) != 1 || th.Threads[0].Client != DashboardClient || th.Threads[0].Asks[0].Answer != "web has one new account, backdoor." {
+		t.Fatalf("topic: %+v", th.Threads)
+	}
+	// A follow-up in that topic carries the earlier exchange to the model.
+	key := th.Threads[0].Key
+	rec = do(t, h, "POST", "/api/ask", s.Token(), testAddr, `{"question":"What shell does it use?","topic":"`+key+`"}`)
+	if rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(p.reqs[2].User, "A: web has one new account, backdoor.") {
+		t.Errorf("follow-up lacks context: %s", p.reqs[2].User)
+	}
+	_ = json.Unmarshal(do(t, h, "GET", "/api/assistant", s.Token(), testAddr, "").Body.Bytes(), &th)
+	if len(th.Threads) != 1 || len(th.Threads[0].Asks) != 2 || th.Threads[0].Asks[1].Answer != "It uses /bin/bash." {
+		t.Errorf("follow-up topic: %+v", th.Threads)
+	}
+	if rec := do(t, h, "POST", "/api/ask", s.Token(), testAddr, `{"question":"x","topic":"nope"}`); rec.Code != 404 {
+		t.Errorf("unknown topic = %d", rec.Code)
 	}
 }
