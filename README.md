@@ -15,6 +15,10 @@ before a full forensic collection.
 
 > **Status:** early release. See [what it has been tested on](docs/COVERAGE.md) and what it misses.
 
+**Community edition:** free, for up to 25 hosts. A host counts once you add it or scan it
+successfully. `driftkey hosts remove <host>`, or **Remove from Driftkey** on the host's page,
+frees its place and deletes its history.
+
 ## Install
 
 Driftkey runs on macOS and Linux. Download the archive for your computer from the

@@ -354,6 +354,11 @@ func RecordFailure(ctx context.Context, st *store.Store, target string, started 
 	if st == nil || cause == nil {
 		return 0
 	}
+	// A scan refused for want of room leaves no trace of a host that was
+	// never taken on.
+	if errors.As(cause, new(*store.HostLimitError)) {
+		return 0
+	}
 	id, err := st.RecordError(ctx, target, started, time.Since(started).Milliseconds(), cause.Error())
 	if err != nil {
 		return 0

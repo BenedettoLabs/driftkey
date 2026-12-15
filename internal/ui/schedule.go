@@ -340,7 +340,10 @@ func (s *Server) pathID(r *http.Request) (int64, int, any) {
 }
 
 func storeError(err error) (int, any) {
+	var limit *store.HostLimitError
 	switch {
+	case errors.As(err, &limit):
+		return http.StatusConflict, apiError(limit.Error())
 	case errors.Is(err, store.ErrNotFound):
 		return http.StatusNotFound, apiError("not found")
 	case errors.Is(err, store.ErrGroupExists):

@@ -178,4 +178,18 @@ var migrations = []string{
 		signal_json TEXT NOT NULL,
 		PRIMARY KEY (host_id, source, kind, key)
 	);`,
+	// 14: the host limit of this edition, 25, held by the database too.
+	`CREATE VIEW managed_hosts AS
+		SELECT name FROM inventory
+		UNION
+		SELECT h.target FROM hosts h WHERE EXISTS (SELECT 1 FROM scans s WHERE s.host_id = h.id AND s.status = 'ok');
+	CREATE TRIGGER host_limit_add BEFORE INSERT ON inventory
+	WHEN NOT EXISTS (SELECT 1 FROM managed_hosts WHERE name = NEW.name)
+		AND (SELECT COUNT(*) FROM managed_hosts) >= 25
+	BEGIN SELECT RAISE(ABORT, 'host limit'); END;
+	CREATE TRIGGER host_limit_scan BEFORE INSERT ON scans
+	WHEN NEW.status = 'ok'
+		AND NOT EXISTS (SELECT 1 FROM managed_hosts WHERE name = (SELECT target FROM hosts WHERE id = NEW.host_id))
+		AND (SELECT COUNT(*) FROM managed_hosts) >= 25
+	BEGIN SELECT RAISE(ABORT, 'host limit'); END;`,
 }

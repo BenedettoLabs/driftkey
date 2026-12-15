@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/BenedettoLabs/driftkey/internal/license"
 	"io"
 	"io/fs"
 	"net"
@@ -193,6 +194,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	mux.HandleFunc("GET /api/inventory", s.api(s.handleInventory))
 	mux.HandleFunc("POST /api/inventory", s.api(s.handleSaveHost))
 	mux.HandleFunc("DELETE /api/inventory/{name}", s.api(s.handleDeleteHost))
+	mux.HandleFunc("DELETE /api/hosts/{target}", s.api(s.handleRemoveHost))
 	mux.HandleFunc("POST /api/inventory/import", s.api(s.handleImport))
 	mux.HandleFunc("POST /api/check", s.api(s.handleCheck))
 	mux.HandleFunc("POST /api/setup", s.api(s.handleSetup))
@@ -248,14 +250,17 @@ func (s *Server) api(fn func(*http.Request) (int, any)) http.HandlerFunc {
 }
 
 func (s *Server) handleInfo(r *http.Request) (int, any) {
-	theme, data := "", ""
+	theme, data, hosts := "", "", 0
 	if s.opts.Store != nil {
+		hosts, _ = s.opts.Store.ManagedHosts(r.Context())
 		theme, _ = s.opts.Store.Setting(r.Context(), themeSetting)
 		data = s.opts.Store.Path()
 	}
 	return http.StatusOK, map[string]any{
 		"version":     s.opts.Version,
 		"edition":     edition,
+		"host_limit":  license.MaxHosts,
+		"hosts_used":  hosts,
 		"theme":       theme,
 		"data_path":   data,
 		"ssh_configs": s.sshConfigs(),
@@ -457,6 +462,9 @@ func (s *Server) handleScan(r *http.Request) (int, any) {
 		Approve: approveListed(req.Trust)})
 	if code, body, ok := unknownKey(err); ok {
 		return code, body
+	}
+	if limit := new(store.HostLimitError); errors.As(err, &limit) {
+		return http.StatusConflict, apiError(limit.Error())
 	}
 	if err != nil {
 		sc.Status, sc.Error = "error", err.Error()

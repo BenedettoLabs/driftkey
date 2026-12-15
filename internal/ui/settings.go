@@ -1,9 +1,13 @@
 package ui
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/BenedettoLabs/driftkey/internal/license"
+)
 
 // edition names this build. Other editions will set their own.
-const edition = "Community (open source)"
+const edition = license.Edition
 
 const themeSetting = "theme"
 

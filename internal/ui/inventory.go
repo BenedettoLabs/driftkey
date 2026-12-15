@@ -105,6 +105,17 @@ func (s *Server) handleDeleteHost(r *http.Request) (int, any) {
 	return http.StatusOK, map[string]any{"ok": true}
 }
 
+// handleRemoveHost forgets a host and everything recorded about it.
+func (s *Server) handleRemoveHost(r *http.Request) (int, any) {
+	if code, body, ok := s.needStore(); !ok {
+		return code, body
+	}
+	if err := s.opts.Store.RemoveHost(r.Context(), r.PathValue("target")); err != nil {
+		return storeError(err)
+	}
+	return http.StatusOK, map[string]any{"ok": true}
+}
+
 // handleImport reads a list of hosts. It only previews the rows unless "save"
 // is set, and then saves the ones without errors.
 func (s *Server) handleImport(r *http.Request) (int, any) {

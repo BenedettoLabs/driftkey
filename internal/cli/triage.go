@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -360,7 +361,39 @@ func newHostsCmd(g *globalOpts) *cobra.Command {
 			return listHosts(cmd.Context(), st, cmd.OutOrStdout())
 		},
 	}
-	cmd.AddCommand(newHostsImportCmd(g))
+	cmd.AddCommand(newHostsImportCmd(g), newHostsRemoveCmd(g))
+	return cmd
+}
+
+func newHostsRemoveCmd(g *globalOpts) *cobra.Command {
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "remove <host>",
+		Short: "Forget a host: its scans, baseline, groups and schedules",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := g.load()
+			if err != nil {
+				return err
+			}
+			st, err := openStore(cmd.Context(), cfg)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			if !yes {
+				return fmt.Errorf("this deletes everything recorded about %q and cannot be undone; pass --yes to do it", args[0])
+			}
+			if err := st.RemoveHost(cmd.Context(), args[0]); errors.Is(err, store.ErrNotFound) {
+				return fmt.Errorf("no host is named %q", args[0])
+			} else if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Removed %s.\n", args[0])
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm the removal")
 	return cmd
 }
 

@@ -864,6 +864,14 @@
     var trust = trustCard();
     if (trust) m.appendChild(trust);
 
+    var full = el('div');
+    m.appendChild(full);
+    api('/api/info').then(function (i) {
+      state.info = i;
+      if (!cur() || !i.host_limit || i.hosts_used < i.host_limit) return;
+      full.appendChild(el('div', { class: 'warn-banner', role: 'status', text: 'All ' + i.host_limit + ' hosts of the Community edition are in use. Hosts you already have keep working. To add another, open one you no longer need and remove it from Driftkey.' }));
+    }, function () {});
+
     var tiles = el('div', { class: 'tiles host-tiles' });
     m.appendChild(tiles);
     function drawTiles() {
@@ -1226,6 +1234,8 @@
         if (sc.__err.status === 401) { showAuthScreen(); return; }
         if (sc.__err.status === 404) {
           hist.appendChild(el('p', { class: 'empty-note', text: 'Not scanned yet. Press “Scan now” to take a first look at this host.' }));
+          // One added here holds a place already, so it can be removed.
+          if (state.added.some(function (h) { return h.name === target; })) m.appendChild(removeBox(target));
         } else hist.appendChild(el('p', { class: 'empty-note', text: 'Could not load the history: ' + sc.__err.message }));
         return;
       }
@@ -1245,7 +1255,22 @@
         if (latestOk && latestOk.mode === 'deep' && sum.needs_review > 0) top.insertBefore(deepBanner(target, sum.needs_review), top.firstChild);
       }
       hist.appendChild(historyList(scans, null));
+      m.appendChild(removeBox(target));
     });
+  }
+
+  // removeBox forgets a host, which also frees its place under the limit.
+  function removeBox(target) {
+    var note = el('p', { class: 'ai-hint ai-unsure small', role: 'alert', text: 'This deletes its scans, baseline, groups and schedules, and cannot be undone. Nothing changes on the host.' });
+    note.hidden = true;
+    var b = el('button', { class: 'btn btn-small', type: 'button', text: 'Remove from Driftkey', onclick: function () {
+      if (note.hidden) { note.hidden = false; b.textContent = 'Confirm removal'; return; }
+      b.disabled = true;
+      api('/api/hosts/' + encodeURIComponent(target), { method: 'DELETE' })
+        .then(function () { return Promise.all([loadHosts(), api('/api/info')]); })
+        .then(function (got) { state.info = got[1]; go('#/hosts'); }, function (err) { b.disabled = false; fail(err); });
+    } });
+    return el('div', null, note, el('div', { class: 'item-actions' }, b));
   }
 
   // renderProfile shows what the host is for: the owner's words if given,
@@ -2248,7 +2273,8 @@
     function aboutCard() {
       var c = card('About');
       var i = state.info || {};
-      c.body.appendChild(el('dl', { class: 'settings-about small' }, [['Version', i.version], ['Edition', i.edition], ['Your data', i.data_path]].map(function (row) {
+      var hosts = i.host_limit ? i.hosts_used + ' of ' + i.host_limit : '';
+      c.body.appendChild(el('dl', { class: 'settings-about small' }, [['Version', i.version], ['Edition', i.edition], ['Hosts', hosts], ['Your data', i.data_path]].map(function (row) {
         return row[1] ? [el('dt', { text: row[0] }), el('dd', { class: row[0] === 'Your data' ? 'mono' : '', text: String(row[1]) })] : null;
       })));
     }

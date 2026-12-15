@@ -56,6 +56,13 @@ func (s *Store) SaveInventory(ctx context.Context, hosts []InventoryHost, groups
 		return err
 	}
 	defer tx.Rollback()
+	names := make([]string, len(hosts))
+	for i, h := range hosts {
+		names[i] = h.Name
+	}
+	if err := roomFor(ctx, tx, names...); err != nil {
+		return err
+	}
 	now := time.Now().Unix()
 	for _, h := range hosts {
 		if _, err := tx.ExecContext(ctx,

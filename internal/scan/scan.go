@@ -168,6 +168,13 @@ func Run(ctx context.Context, cfg *config.Config, dest string, o Options) (*Resu
 		return nil, err
 	}
 
+	// Say there is no room before connecting, not after.
+	if o.Store != nil {
+		if err := o.Store.RoomFor(ctx, dest); err != nil {
+			return nil, err
+		}
+	}
+
 	res := &Result{Target: dest, User: target.User, Addr: target.Addr(), StartedAt: time.Now()}
 	t, err := transport.DialSSH(ctx, target, transport.SSHOptions{
 		KnownHosts: cfg.SSH.KnownHosts,
