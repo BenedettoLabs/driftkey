@@ -72,6 +72,15 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   activated script) looks like a bind shell and is reported as critical.
 - Busy machines can raise alerts for legitimate agents that run from `/tmp` or hand a
   script a network socket.
+- Driftkey checks what is on a host and how its processes are set up, not what is in
+  their memory. It does not read memory maps, so code injected into a legitimate
+  program, memory that is both writable and executable, a deleted library still loaded,
+  and a process whose program was hollowed out are not detected. It also does not read a
+  process's own `LD_PRELOAD` setting, check whether another process is debugging it, or
+  scan for malware signatures. It does catch programs started from memory or whose file
+  was deleted (P1), libraries forced in through `/etc/ld.so.preload` (S5), new kernel
+  modules (S6), and a hijacked service that starts a shell or hands one a network
+  connection (P3, P5).
 - Accounts from LDAP, SSSD or other directory services are not listed.
 - Not collected: `at` jobs, the scripts in `/etc/cron.hourly` and its
   siblings, `/etc/anacrontab`, and OpenRC runlevel settings.
