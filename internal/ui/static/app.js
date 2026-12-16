@@ -367,7 +367,9 @@
     return el('tr', null,
       el('td', null,
         el('a', { class: 'host-alias', href: hostHref(row.target), title: row.target, text: row.target }),
-        row.source ? el('div', { class: 'host-source', title: row.source, text: row.source }) : null,
+        // The box runs right to left to cut a long path at its start; bdi
+        // keeps the path itself in order.
+        row.source ? el('div', { class: 'host-source', title: row.source }, el('bdi', { dir: 'ltr', text: row.source })) : null,
         line),
       el('td', { class: sum && sum.last_scan_id ? '' : 'muted', title: sum && sum.last_scan_id ? fmtTime(sum.last_scan_at) : null,
         text: sum && sum.last_scan_id ? relTime(sum.last_scan_at) : 'Never' }),
@@ -1539,7 +1541,7 @@
         T.items = (d.items || []).map(function (it) {
           var data = it.data && typeof it.data === 'object' ? it.data : {};
           return { uid: ++uidCounter, kind: String(it.kind), key: String(it.key), label: String(it.label || ''),
-            question: String(it.question || it.label || ''), data: data, status: String(it.status), optimistic: null, gone: it.gone === true,
+            question: String(it.question || it.label || ''), data: data, status: String(it.status), optimistic: null, gone: it.gone === true, other_hosts: Number(it.other_hosts) || 0,
             ai: it.ai && typeof it.ai === 'object' ? { recommendation: String(it.ai.recommendation || ''), reason: String(it.ai.reason || '') } : null };
         });
         T.loaded = true;
@@ -1638,7 +1640,9 @@
           severe ? sevBadge(it.data.severity) : null,
           severe ? el('span', { class: 'pill pill-warn', text: 'Needs your individual decision' }) : null,
           flagged ? el('span', { class: 'pill pill-bad', text: 'Flagged as suspicious by a scan' }) : null,
-          it.gone ? el('span', { class: 'pill', title: 'The latest scan did not find this on the host. It may have been removed.', text: 'No longer on the host' }) : null),
+          it.gone ? el('span', { class: 'pill', title: 'The latest scan did not find this on the host. It may have been removed.', text: 'No longer on the host' }) : null,
+          it.other_hosts ? el('a', { class: 'pill', href: '#/triage', title: 'Decide them all at once on the Baseline page.',
+            text: 'Same on ' + plural(it.other_hosts, 'other host') }) : null),
         el('p', { class: 'item-question', text: it.question }),
         it.ai ? el('p', { class: 'ai-hint ai-' + (RECS[it.ai.recommendation] ? it.ai.recommendation : 'unsure') },
           el('strong', { text: 'AI: ' + (RECS[it.ai.recommendation] || RECS.unsure) + '. ' }), it.ai.reason) : null,

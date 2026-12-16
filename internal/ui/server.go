@@ -622,6 +622,9 @@ type baselineItem struct {
 	AI *agent.ReviewNote `json:"ai,omitempty"`
 	// Gone means the host's latest scan no longer saw the item.
 	Gone bool `json:"gone,omitempty"`
+	// OtherHosts counts the other hosts with this exact item also waiting
+	// for review.
+	OtherHosts int `json:"other_hosts,omitempty"`
 }
 
 func (s *Server) hostFor(r *http.Request) (store.Host, int, any) {
@@ -662,6 +665,7 @@ func (s *Server) handleBaseline(r *http.Request) (int, any) {
 	var items []store.Item
 	var err error
 	elsewhere := 0
+	others := map[string]int{} // by review group ID
 	if status == "review" {
 		items, err = s.opts.Store.ReviewItems(r.Context(), h.ID)
 		if err == nil {
@@ -675,6 +679,16 @@ func (s *Server) handleBaseline(r *http.Request) (int, any) {
 					}
 				}
 				items, elsewhere = kept, n-len(kept)
+				var groups []*reviewGroup
+				if groups, _, _, err = s.fleetReview(r.Context()); err == nil {
+					for _, g := range groups {
+						for _, t := range g.Targets {
+							if t != h.Target && !claims.Taken(t, g.Kind, g.Key) {
+								others[g.ID]++
+							}
+						}
+					}
+				}
 			}
 		}
 		if kind != "" {
@@ -709,7 +723,7 @@ func (s *Server) handleBaseline(r *http.Request) (int, any) {
 	for _, it := range items {
 		bi := baseline.Item{Kind: it.Kind, Key: it.Key, Label: it.Label}
 		_ = json.Unmarshal(it.Data, &bi.Data)
-		row := baselineItem{Item: it, Question: baseline.Question(bi)}
+		row := baselineItem{Item: it, Question: baseline.Question(bi), OtherHosts: others[reviewGroupID(it)]}
 		if n, ok := hints[it.Kind+"\x00"+it.Key]; ok {
 			row.AI = &n
 		}

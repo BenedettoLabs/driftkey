@@ -57,6 +57,11 @@ func TestFleetReview(t *testing.T) {
 		t.Fatalf("the same key on a and b must be one group and c's its own: %+v", r.Groups)
 	}
 
+	one := do(t, h, "GET", "/api/hosts/a/baseline?status=review", s.Token(), testAddr, "")
+	if one.Code != 200 || !strings.Contains(one.Body.String(), `"other_hosts":1`) {
+		t.Errorf("a's key is also on b: %d %s", one.Code, one.Body.String())
+	}
+
 	rec := do(t, h, "POST", "/api/review/decisions", s.Token(), testAddr,
 		`{"group":"`+shared.ID+`","status":"accepted","targets":["a","b","c","nope"]}`)
 	if got := strings.TrimSpace(rec.Body.String()); got != `{"skipped":["c","nope"],"updated":["a","b"]}` {
