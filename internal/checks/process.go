@@ -85,10 +85,15 @@ func (c deletedExe) Run(f collect.Facts) []Finding {
 		// A new file at the path is what a package update or a deploy leaves
 		// behind, unlike a deleted program, which leaves nothing. Temporary and
 		// hidden places stay a strong warning sign.
-		if p.Replaced && !underAny(path, "/tmp/", "/var/tmp/", "/dev/shm/", "/memfd:") && !hasHiddenComponent(path) {
+		tool := developerTool(path)
+		if p.Replaced && !underAny(path, "/tmp/", "/var/tmp/", "/dev/shm/", "/memfd:") && (!hasHiddenComponent(path) || tool) {
 			sev := Medium
 			if system {
 				sev = Low
+			}
+			if tool {
+				// Still medium: an attacker can hide in these folders too.
+				sev = Medium
 			}
 			ev := evidence(p)
 			ev["replaced"] = "yes"

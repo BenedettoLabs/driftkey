@@ -30,6 +30,14 @@ func init() {
 	}
 }
 
+// versionString leaves the commit out when the build did not record one.
+func versionString() string {
+	if commit == "none" {
+		return version
+	}
+	return fmt.Sprintf("%s (%s)", version, commit)
+}
+
 type globalOpts struct {
 	configPath string
 	storePath  string
@@ -58,7 +66,7 @@ func newRootCmd() *cobra.Command {
 		Use:           "driftkey",
 		Short:         "Agentless, on-demand host triage",
 		Long:          "Driftkey connects to a host over SSH, runs read-only checks for attacker behavior,\ncompares the host to its baseline, and explains what changed.",
-		Version:       fmt.Sprintf("%s (%s)", version, commit),
+		Version:       versionString(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
@@ -109,7 +117,7 @@ func newVersionCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print the Driftkey version",
 		Run: func(cmd *cobra.Command, _ []string) {
-			fmt.Fprintf(cmd.OutOrStdout(), "driftkey %s (%s)\n", version, commit)
+			fmt.Fprintf(cmd.OutOrStdout(), "driftkey %s\n", versionString())
 		},
 	}
 }

@@ -308,7 +308,8 @@ func dialHop(ctx context.Context, via *ssh.Client, t Target, pin string, hostKey
 	auths, closeAgent := authMethods(t.IdentityFiles, t.IdentitiesOnly)
 	defer closeAgent()
 	if len(auths) == 0 {
-		return nil, errors.New("no SSH credentials found: start ssh-agent or set a key for this host")
+		return nil, fmt.Errorf("no SSH key to log in to %s: start ssh-agent and ssh-add your key, or set IdentityFile for this host "+
+			"in your SSH config (a key with a passphrase works only through ssh-agent)", t.Addr())
 	}
 	dctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

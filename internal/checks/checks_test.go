@@ -361,6 +361,28 @@ func TestP5SocketActivatedService(t *testing.T) {
 	}
 }
 
+func TestP1ReplacedDeveloperTool(t *testing.T) {
+	for _, tc := range []struct {
+		exe      string
+		replaced bool
+		want     Severity
+	}{
+		{"/home/deploy/.cargo/bin/rg", true, Medium},
+		{"/app/.venv/bin/python3", true, Medium},
+		{"/home/deploy/.cargo/bin/rg", false, High},
+		{"/home/deploy/.hidden/rg", true, High},
+		{"/home/deploy/.cargo/bin/.x", true, High},
+		{"/tmp/.venv/bin/python3", true, High},
+	} {
+		p := proc(10, 1, "x", tc.exe+" (deleted)", "x")
+		p.Replaced = tc.replaced
+		got := runCheck(t, "P1", facts(p))
+		if len(got) != 1 || got[0].Severity != tc.want {
+			t.Errorf("%s replaced=%v: got %+v, want %s", tc.exe, tc.replaced, got, tc.want)
+		}
+	}
+}
+
 func TestRunAllCleanHost(t *testing.T) {
 	f := facts(
 		proc(1, 0, "systemd", "/usr/lib/systemd/systemd", "/sbin/init"),
