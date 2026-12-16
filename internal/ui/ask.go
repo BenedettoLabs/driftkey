@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -81,6 +82,11 @@ func (s *Server) handleAsk(r *http.Request) (int, any) {
 		_ = scan.RecordAsk(r.Context(), s.opts.Store, askOrEmpty(ans, req.Question), err,
 			scan.AskLog{Who: mcpserver.LocalUser(), Client: DashboardClient, Session: "dashboard", Thread: title})
 	}
+	// A search built by hand is kept too, so it shows with recent questions.
+	if req.Question == "" && err == nil {
+		_ = scan.RecordAsk(r.Context(), s.opts.Store, builtSearch(ans), nil,
+			scan.AskLog{Who: mcpserver.LocalUser(), Client: DashboardClient, Session: "dashboard", Thread: "Searches without AI"})
+	}
 	switch {
 	case errors.Is(err, scan.ErrNeedAI):
 		return http.StatusBadRequest, apiError(err.Error())
@@ -90,6 +96,19 @@ func (s *Server) handleAsk(r *http.Request) (int, any) {
 		return http.StatusBadGateway, apiError(err.Error())
 	}
 	return http.StatusOK, map[string]any{"answer": ans, "topic": title}
+}
+
+// builtSearch words a hand-built search and its count as a question and
+// answer for the activity log. ans is not changed.
+func builtSearch(ans *scan.Answer) *scan.Answer {
+	out, r := *ans, ans.Result
+	out.Question = ans.Search
+	if r.Query.Without {
+		out.Text = fmt.Sprintf("%d of %d hosts have no match.", len(r.Hosts), r.Searched)
+	} else {
+		out.Text = fmt.Sprintf("%d found on %d of %d hosts.", r.Total, len(r.Hosts), r.Searched)
+	}
+	return &out
 }
 
 // DashboardClient names questions asked on the dashboard in the activity log.

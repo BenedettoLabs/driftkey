@@ -3,7 +3,7 @@
 
   var TOKEN_KEY = 'driftkey-token';
   var PROP_ATTRS = ['value', 'checked', 'disabled', 'type', 'placeholder', 'hidden', 'open', 'selected'];
-  var SAFE_ATTRS = ['title', 'role', 'id', 'for', 'name', 'autocomplete', 'spellcheck', 'scope', 'colspan', 'tabindex', 'data-tab'];
+  var SAFE_ATTRS = ['title', 'role', 'id', 'for', 'name', 'autocomplete', 'spellcheck', 'scope', 'colspan', 'tabindex', 'data-tab', 'min', 'max'];
 
   // ---------- helpers ----------
 
@@ -369,7 +369,7 @@
         el('a', { class: 'host-alias', href: hostHref(row.target), title: row.target, text: row.target }),
         // The box runs right to left to cut a long path at its start; bdi
         // keeps the path itself in order.
-        row.source ? el('div', { class: 'host-source', title: row.source }, el('bdi', { dir: 'ltr', text: row.source })) : null,
+        row.source ? el('div', { class: 'host-source', title: row.source }, el('bdi', { text: row.source })) : null,
         line),
       el('td', { class: sum && sum.last_scan_id ? '' : 'muted', title: sum && sum.last_scan_id ? fmtTime(sum.last_scan_at) : null,
         text: sum && sum.last_scan_id ? relTime(sum.last_scan_at) : 'Never' }),
@@ -2610,11 +2610,83 @@
         return el('tr', null,
           el('td', null, el('a', { class: 'mono', href: hostHref(x.host), text: String(x.host) })),
           el('td', { class: 'pre-text', text: String(x.text) }),
-          el('td', null, x.severity ? sevBadge(x.severity) : el('span', { class: x.status === 'accepted' ? 'muted' : 'ask-status', text: ASK_STATUS[x.status] || String(x.status || '') })),
+          el('td', null, x.severity ? sevBadge(x.severity) : el('span', { class: x.status === 'accepted' ? 'muted' : 'ask-status', text: ASK_STATUS[x.status] || String(x.status || '') }),
+            x.status === 'pending' || x.status === 'suspicious' ? el('a', { class: 'ask-review', href: triageHref(x.host), text: 'Review' }) : null),
           el('td', { class: 'muted', text: x.first_seen ? fmtTime(x.first_seen) : '' }));
       })))));
     if (r.total > rows.length) box.appendChild(el('p', { class: 'muted', text: 'Showing the first ' + rows.length + '. Narrow the question, or use driftkey ask --json for all.' }));
     return box;
+  }
+
+  // searchBuilder is a search of Driftkey's records built from menus, for
+  // when there is no AI or the question is simple. schema is GET /api/ask.
+  var searchDraft = { kind: '', match: [], without: false, days: '', open: null };
+  var SEARCH_OPS = { contains: 'contains', equals: 'is', prefix: 'starts with', suffix: 'ends with', lt: 'is less than', gt: 'is more than' };
+
+  function searchBuilder(schema, cur, saved) {
+    var q = searchDraft;
+    var fields = (schema && schema.fields) || {};
+    var kinds = (schema && schema.kinds) || {};
+    var form = el('form', { class: 'search-form', onsubmit: function (e) { e.preventDefault(); run(); } });
+    var out = el('div', { class: 'ask-out' });
+
+    function run() {
+      var query = { kind: q.kind, without: q.without,
+        match: q.match.filter(function (m) { return m.value.trim(); }).map(function (m) { return { field: m.field, op: m.op, value: m.value.trim(), not: m.not }; }) };
+      if (parseInt(q.days, 10) > 0) query.since_days = parseInt(q.days, 10);
+      clear(out);
+      out.appendChild(el('p', { class: 'muted', role: 'status', text: 'Searching…' }));
+      api('/api/ask', { method: 'POST', body: { query: query } }).then(function (d) {
+        if (!cur()) return;
+        clear(out);
+        out.appendChild(askResultView(d.answer));
+        saved();
+      }).catch(function (err) {
+        if (!cur()) return;
+        if (err.status === 401) { showAuthScreen(); return; }
+        clear(out);
+        out.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: err.message }));
+      });
+    }
+
+    function row(m, i) {
+      var value = el('input', { type: 'text', class: 'input ask-input', 'aria-label': 'Value', value: m.value, oninput: function () { m.value = value.value; } });
+      value.maxLength = 200;
+      var field = selectOf((fields[q.kind] || []).map(function (f) { return [f, f.replace(/_/g, ' ')]; }), m.field);
+      field.setAttribute('aria-label', 'Field');
+      field.onchange = function () { m.field = field.value; };
+      var op = selectOf(((schema && schema.ops) || []).map(function (o) { return [o, SEARCH_OPS[o] || o]; }), m.op);
+      op.setAttribute('aria-label', 'Comparison');
+      op.onchange = function () { m.op = op.value; };
+      var not = el('input', { type: 'checkbox', checked: m.not, onchange: function () { m.not = not.checked; } });
+      return el('div', { class: 'search-row' }, field, el('label', { class: 'small' }, not, ' not'), op, value,
+        el('button', { class: 'btn btn-small', type: 'button', text: 'Remove', onclick: function () { q.match.splice(i, 1); draw(); } }));
+    }
+
+    function draw() {
+      clear(form);
+      var kind = selectOf(Object.keys(kinds).sort(function (a, b) { return kinds[a].localeCompare(kinds[b]); }).map(function (k) { return [k, kinds[k]]; }), q.kind);
+      kind.onchange = function () {
+        q.kind = kind.value;
+        // A field the new kind does not have would be refused.
+        q.match.forEach(function (m) { if ((fields[q.kind] || []).indexOf(m.field) < 0) m.field = 'text'; });
+        draw();
+      };
+      var days = el('input', { type: 'number', min: '1', max: '3650', class: 'input search-days', value: q.days, oninput: function () { q.days = days.value; } });
+      var without = el('input', { type: 'checkbox', checked: q.without, onchange: function () { q.without = without.checked; } });
+      form.appendChild(el('div', { class: 'search-row' }, el('label', null, 'Find ', kind),
+        el('label', null, 'first seen in the last ', days, ' days (optional)')));
+      q.match.forEach(function (m, i) { form.appendChild(row(m, i)); });
+      form.appendChild(el('div', { class: 'search-row' },
+        q.match.length < 6 ? el('button', { class: 'btn btn-small', type: 'button', text: 'Add condition',
+          onclick: function () { q.match.push({ field: 'text', op: 'contains', value: '', not: false }); draw(); } }) : null,
+        el('label', { class: 'small' }, without, ' List the hosts with no match instead'),
+        el('button', { class: 'btn btn-primary', type: 'submit', text: 'Search' })));
+    }
+    draw();
+    var open = q.open === null ? !schema.ai : q.open;
+    return el('details', { class: 'card search-builder', open: open, ontoggle: function (e) { q.open = e.target.open; } },
+      el('summary', { text: 'Search without AI' }), form, out);
   }
 
   // pageAssistant is where every question about the fleet lands: asked here
@@ -2641,9 +2713,11 @@
     m.appendChild(el('h1', { class: 'page-title', text: 'Assistant' }));
     m.appendChild(el('p', { class: 'muted page-lede', text: 'Ask questions about your hosts here when no page answers them directly. ' +
       (ownOnly() ? 'Use any AI assistant connected through MCP; ' : usesOwn() ? 'Use the built-in AI or your own assistant; ' : '') +
-      'questions and answers are kept by topic. Nothing runs on a host.' }));
+      (ownOnly() || usesOwn() ? 'questions' : 'Questions') + ' and answers are kept by topic. Nothing runs on a host.' }));
     var composer = el('div', { class: 'card ask-card' });
     m.appendChild(composer);
+    var builder = el('div');
+    m.appendChild(builder);
     var list = el('div', { class: 'topic-list', 'aria-live': 'polite' });
     m.appendChild(list);
     list.appendChild(el('p', { class: 'muted', role: 'status', text: 'Loading…' }));
@@ -2654,7 +2728,12 @@
     var aiReady = null;
     var model = String((state.info && state.info.ai && state.info.ai.model) || 'the AI');
 
-    api('/api/ask').then(function (d) { if (cur()) { aiReady = !!(d && d.ai); drawComposer(); draw(); } }).catch(function () {});
+    api('/api/ask').then(function (d) {
+      if (!cur()) return;
+      aiReady = !!(d && d.ai);
+      drawComposer(); draw();
+      builder.appendChild(searchBuilder(d, cur, function () { load().catch(function () {}); }));
+    }).catch(function () {});
 
     function load() {
       return api('/api/assistant').then(function (d) {

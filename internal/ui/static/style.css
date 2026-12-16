@@ -664,6 +664,13 @@ details.fleet-hosts { display: block; }
 .chip-button:hover { border-color: var(--accent); }
 .ask-note:empty { display: none; }
 .ask-out { margin-top: 16px; }
+.ask-review { display: block; font-size: 12px; }
+.search-builder summary { cursor: pointer; font-weight: 700; }
+.search-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.search-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.search-row .input { width: auto; }
+.search-row .ask-input { flex: 1; min-width: 160px; }
+.search-row .search-days { width: 80px; }
 .ask-answer { display: flex; flex-direction: column; gap: 10px; }
 .ask-answer h3 { margin: 6px 0 0; font-size: 14px; }
 .ask-understood { margin: 0; font-size: 13px; }

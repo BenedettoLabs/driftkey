@@ -148,3 +148,24 @@ func TestAskRecordsTopics(t *testing.T) {
 		t.Errorf("unknown topic = %d", rec.Code)
 	}
 }
+
+func TestBuiltSearchIsKept(t *testing.T) {
+	s, h, st := storeServer(t)
+	if rec := do(t, h, "POST", "/api/ask", s.Token(), testAddr, `{"query":{"kind":"user"}}`); rec.Code != 200 {
+		t.Fatalf("search = %d %s", rec.Code, rec.Body.String())
+	}
+	list, err := st.ActivitySince(context.Background(), 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := map[string]bool{}
+	for _, a := range list {
+		if a.Thread != "Searches without AI" || a.Question == "" || a.Error != "" {
+			t.Errorf("activity = %+v", a)
+		}
+		tools[a.Tool] = true
+	}
+	if !tools["search_fleet"] || !tools["save_answer"] {
+		t.Errorf("tools = %v", tools)
+	}
+}

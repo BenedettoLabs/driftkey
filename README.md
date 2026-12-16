@@ -265,6 +265,9 @@ answer lands on the dashboard's **Assistant** page, grouped by topic:
   Follow-up questions in a topic get the earlier answers as context.
 - **Your own AI assistant** through MCP (see below).
 
+For a search without any AI, open **Search without AI** on the Assistant page and pick what
+to find from the menus.
+
 With the built-in AI, the AI turns the question into a
 structured search of what Driftkey already recorded (ports, accounts, scheduled jobs,
 services, SSH keys, startup files, programs seen running and open alerts), Driftkey runs
