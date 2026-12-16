@@ -323,6 +323,44 @@ func TestP5KeyUsesPeer(t *testing.T) {
 	}
 }
 
+func TestP5SocketActivatedService(t *testing.T) {
+	systemd := collect.SocketProc{Name: "systemd", PID: 1}
+	listen := collect.Socket{Proto: "tcp", State: "LISTEN", LocalAddr: "127.0.0.1", LocalPort: 9191, Procs: []collect.SocketProc{systemd}}
+	conn := func(holders ...collect.SocketProc) collect.Socket {
+		return collect.Socket{Proto: "tcp", State: "ESTAB", LocalAddr: "127.0.0.1", LocalPort: 9191, PeerAddr: "127.0.0.1", PeerPort: 36136, Procs: holders}
+	}
+	me := collect.SocketProc{PID: 10}
+	for _, tc := range []struct {
+		name, comm, cmdline string
+		ppid                int
+		socks               []collect.Socket
+		want                Severity
+	}{
+		{"script systemd accepted for", "python3", "/usr/bin/python3 /opt/worker/status.py", 1, []collect.Socket{listen, conn(me, systemd)}, Low},
+		{"shell started by a socket unit", "bash", "/bin/bash /opt/worker/status.sh", 1, []collect.Socket{listen, conn(me, systemd)}, Critical},
+		{"code on the command line", "python3", "python3 -c import", 1, []collect.Socket{listen, conn(me, systemd)}, Critical},
+		{"script in a temporary folder", "python3", "python3 /tmp/x.py", 1, []collect.Socket{listen, conn(me, systemd)}, Critical},
+		{"not started by systemd", "python3", "python3 /opt/worker/status.py", 55, []collect.Socket{listen, conn(me, systemd)}, Critical},
+		{"connection systemd does not hold", "python3", "python3 /opt/worker/status.py", 1, []collect.Socket{listen, conn(me)}, Critical},
+		{"the process listens itself (bind shell)", "python3", "python3 /opt/worker/status.py", 1,
+			[]collect.Socket{{Proto: "tcp", State: "LISTEN", LocalPort: 9191, Procs: []collect.SocketProc{me}}, conn(me)}, Critical},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := proc(10, tc.ppid, tc.comm, "/usr/bin/"+tc.comm, tc.cmdline)
+			p.FD0, p.FD1 = "socket:[1]", "socket:[1]"
+			f := facts(p)
+			f.Sockets = tc.socks
+			got := runCheck(t, "P5", f)
+			if len(got) != 1 || got[0].Severity != tc.want {
+				t.Fatalf("got %+v, want one finding of severity %s", got, tc.want)
+			}
+			if tc.want == Low && got[0].Key != "P5:service:python3:9191" {
+				t.Errorf("key = %q", got[0].Key)
+			}
+		})
+	}
+}
+
 func TestRunAllCleanHost(t *testing.T) {
 	f := facts(
 		proc(1, 0, "systemd", "/usr/lib/systemd/systemd", "/sbin/init"),

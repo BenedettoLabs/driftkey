@@ -89,7 +89,7 @@ are no findings, 2 when it reports findings, and 1 when the scan itself failed.
 | P2 | T1105 | high (medium for AppImage and `go run` folders and `~/.local/bin`; low in tool folders such as `.nvm`, `.venv`, `.cache/puppeteer`) | process running from /tmp, /var/tmp, /dev/shm or a hidden path |
 | P3 | T1505.003 | high for a download or network tool, an interactive shell, or a command that looks around or downloads; medium for a plain shell command from a web or database server; low from java or node | shell or download tool started by nginx, apache, php-fpm, a database, java or node |
 | P4 | T1036.004 | high | process disguised as a kernel thread (`[kworker/...]` with a real program behind it) |
-| P5 | T1059.004 | critical | shell, nc, socat, python or perl with stdin/stdout on a network socket (not a local one) |
+| P5 | T1059.004 | critical (low for a Python or Perl script that a systemd socket unit starts to answer each connection) | shell, nc, socat, python or perl with stdin/stdout on a network socket (not a local one) |
 | N1 | T1571 | medium (high if the program runs from /tmp, /dev/shm, /var/tmp or was deleted) | new listening port compared with the baseline |
 | S1 | T1053.003 | high | new cron entry |
 | S2 | T1543.002 | high under /etc/systemd/system or a user directory, else medium | new or changed systemd unit |

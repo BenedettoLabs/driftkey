@@ -15,6 +15,8 @@ var (
 	tools = set("curl", "wget", "nc", "ncat", "socat", "python", "python3", "perl")
 	// netTools can carry a reverse shell as well as a shell can.
 	netTools = set("nc", "ncat", "socat", "python", "python3", "perl")
+	// scriptRunners are the net tools that can also be an ordinary service.
+	scriptRunners = set("python", "python3", "perl")
 	// parents are long-running services that should not start shells.
 	parents = set("nginx", "apache2", "httpd", "postgres", "postmaster", "mysqld", "mariadbd", "java", "node", "tomcat")
 )
@@ -417,21 +419,65 @@ func (c reverseShell) Run(f collect.Facts) []Finding {
 		ev := evidence(p)
 		ev["fd0"], ev["fd1"] = p.FD0, p.FD1
 		key := "P5:" + p.Comm
+		severity := Critical
 		if s, ok := tcpSocketOf(f.Sockets, p.PID); ok {
 			ev["connection"] = connString(s)
 			key += ":" + s.PeerAddr + ":" + strconv.Itoa(s.PeerPort)
+			if socketService(p, s, f.Sockets) {
+				// The other end chose the port, so keying on it would raise
+				// a new alert for every connection to the same service.
+				severity, key = Low, "P5:service:"+p.Comm+":"+strconv.Itoa(s.LocalPort)
+				ev["port"] = strconv.Itoa(s.LocalPort)
+			}
+		}
+		title := "Possible reverse shell: " + p.Comm + " has its input or output on a network socket (fd " + fd + ")"
+		detail := "A command shell whose input and output are wired to a network connection lets whoever is on the other end " +
+			"type commands on this machine. This is the classic reverse shell. Look at the connection and decide quickly " +
+			"whether you started it yourself."
+		if severity == Low {
+			title = "Script answering connections for systemd: " + p.Comm + " on port " + ev["port"]
+			detail = "systemd accepts connections on this port and starts this script to answer each one, so its input and " +
+				"output are the connection. That is how socket-activated services work. Check that you know the service and the script."
 		}
 		out = append(out, Finding{
-			CheckID: c.ID(), Technique: c.Technique(), Severity: Critical,
-			Title: "Possible reverse shell: " + p.Comm + " has its input or output on a network socket (fd " + fd + ")",
-			Detail: "A command shell whose input and output are wired to a network connection lets whoever is on the other end " +
-				"type commands on this machine. This is the classic reverse shell. Look at the connection and decide quickly " +
-				"whether you started it yourself.",
+			CheckID: c.ID(), Technique: c.Technique(), Severity: severity,
+			Title:    title,
+			Detail:   detail,
 			Evidence: ev,
 			Key:      key,
 		})
 	}
 	return out
+}
+
+// socketService reports whether p is a script that systemd started to answer a
+// connection to a port systemd itself listens on (a socket unit with
+// Accept=yes). Only Python and Perl count: a shell or a tool like nc never
+// does, and neither does code given on the command line: that is what a bind shell looks like. A port that
+// the process or anything else but systemd listens on does not count either.
+func socketService(p collect.Process, conn collect.Socket, socks []collect.Socket) bool {
+	if p.PPID != 1 || !scriptRunners[p.Comm] || conn.State != "ESTAB" || !heldBySystemd(conn) {
+		return false
+	}
+	args := strings.Fields(p.Cmdline)
+	if len(args) < 2 || !strings.HasPrefix(args[1], "/") || underAny(args[1], "/tmp/", "/var/tmp/", "/dev/shm/", "/dev/", "/proc/") || hasHiddenComponent(args[1]) {
+		return false
+	}
+	for _, s := range socks {
+		if s.Proto == conn.Proto && s.State == "LISTEN" && s.LocalPort == conn.LocalPort && heldBySystemd(s) {
+			return true
+		}
+	}
+	return false
+}
+
+func heldBySystemd(s collect.Socket) bool {
+	for _, p := range s.Procs {
+		if p.PID == 1 && p.Name == "systemd" {
+			return true
+		}
+	}
+	return false
 }
 
 func isSocket(fd string) bool { return strings.HasPrefix(fd, "socket:[") }
