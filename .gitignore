@@ -2,3 +2,6 @@
 /dist/
 *.db
 .DS_Store
+
+# Video and demo material stays on the author's machine.
+promo/
