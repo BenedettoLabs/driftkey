@@ -156,7 +156,7 @@ type Saved struct {
 func (s *Store) ApplyScan(ctx context.Context, in ScanInput, plan func(last json.RawMessage, base []Item) (Plan, error)) (Saved, error) {
 	var out Saved
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		if err := roomFor(ctx, tx, in.Target); err != nil {
+		if err := scannable(ctx, tx, in.Target); err != nil {
 			return err
 		}
 		hostID, err := upsertHost(ctx, tx, in)

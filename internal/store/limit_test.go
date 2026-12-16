@@ -84,3 +84,44 @@ func TestHostLimit(t *testing.T) {
 		t.Errorf("removing an unknown host = %v", err)
 	}
 }
+
+// A database can hold more hosts than the limit, having been used by a build
+// with a higher one. Only the first added are scanned.
+func TestOnlyFirstHostsScanned(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "d.db"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.db.Exec(`DROP TRIGGER host_limit_add`); err != nil {
+		t.Fatal(err)
+	}
+	// Names sort against the order added, so the order added must decide.
+	name := func(i int) string { return fmt.Sprintf("h%03d", 900-i) }
+	for i := 0; i <= license.MaxHosts; i++ {
+		if _, err := st.db.Exec(`INSERT INTO inventory (name, address, user, port, identity_file, jump, added_at) VALUES (?,?,'',22,'','',?)`,
+			name(i), name(i), 1000+i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.RoomFor(ctx, name(license.MaxHosts-1)); err != nil {
+		t.Errorf("the last host within the limit: %v", err)
+	}
+	var limit *HostLimitError
+	if err := st.RoomFor(ctx, name(license.MaxHosts)); !errors.As(err, &limit) || limit.Adding != 0 || limit.Used != license.MaxHosts+1 {
+		t.Errorf("the first host past the limit = %v", err)
+	}
+	_, err = st.ApplyScan(ctx, ScanInput{Target: name(license.MaxHosts), StartedAt: time.Now()},
+		func(json.RawMessage, []Item) (Plan, error) { return Plan{Mode: ModeDeep}, nil })
+	if !errors.As(err, &limit) {
+		t.Errorf("saving its scan = %v", err)
+	}
+	// Removing an earlier host moves it up.
+	if err := st.RemoveHost(ctx, name(0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RoomFor(ctx, name(license.MaxHosts)); err != nil {
+		t.Errorf("after removing one: %v", err)
+	}
+}

@@ -17,7 +17,8 @@ before a full forensic collection.
 
 **Community edition:** free, for up to 25 hosts. A host counts once you add it or scan it
 successfully. `driftkey hosts remove <host>`, or **Remove from Driftkey** on the host's page,
-frees its place and deletes its history.
+frees its place and deletes its history. If a database holds more than 25 hosts, only the 25
+added first are scanned.
 
 ## Install
 

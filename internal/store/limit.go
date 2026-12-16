@@ -12,12 +12,17 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/license"
 )
 
-// HostLimitError means there is no room for another host.
+// HostLimitError means there is no room for another host, or, with Adding
+// zero, that a managed host is past the number that may be scanned.
 type HostLimitError struct {
 	Used, Adding int
 }
 
 func (e *HostLimitError) Error() string {
+	if e.Adding == 0 {
+		return fmt.Sprintf("Driftkey Community scans up to %d hosts, the ones added first, and %d are saved. Remove one you no longer need to scan this one.",
+			license.MaxHosts, e.Used)
+	}
 	more := ""
 	if e.Adding > 1 {
 		more = fmt.Sprintf(" This would add %d.", e.Adding)
@@ -33,10 +38,41 @@ func (s *Store) ManagedHosts(ctx context.Context) (int, error) {
 	return n, err
 }
 
-// RoomFor fails with a *HostLimitError when name would be one host too many,
-// so a caller can say so before connecting to it.
+// RoomFor fails with a *HostLimitError when name may not be scanned: it would
+// be one host too many, or it is past the limit already. A caller can then say
+// so before connecting to it.
 func (s *Store) RoomFor(ctx context.Context, name string) error {
-	return roomFor(ctx, s.db, name)
+	return scannable(ctx, s.db, name)
+}
+
+// scannable is roomFor for a scan: of the managed hosts, only the first
+// MaxHosts to be added are scanned.
+func scannable(ctx context.Context, q queryer, name string) error {
+	if err := roomFor(ctx, q, name); err != nil {
+		return err
+	}
+	var used, earlier int
+	err := q.QueryRowContext(ctx, `
+		WITH added(name, at) AS (
+			SELECT name, MIN(at) FROM (
+				SELECT name, added_at AS at FROM inventory
+				UNION ALL
+				SELECT h.target, h.first_seen FROM hosts h
+				WHERE EXISTS (SELECT 1 FROM scans s WHERE s.host_id = h.id AND s.status = 'ok')
+			) GROUP BY name
+		)
+		SELECT (SELECT COUNT(*) FROM added),
+			(SELECT COUNT(*) FROM added o WHERE o.at < a.at OR (o.at = a.at AND o.name < a.name))
+		FROM added a WHERE a.name = ?`, name).Scan(&used, &earlier)
+	switch {
+	case err == sql.ErrNoRows: // not managed yet; roomFor found it a place
+		return nil
+	case err != nil:
+		return err
+	case earlier >= license.MaxHosts:
+		return &HostLimitError{Used: used}
+	}
+	return nil
 }
 
 // roomFor checks that the names not yet managed all fit.
