@@ -105,7 +105,7 @@ func (s *Server) settingsBody(ctx context.Context) map[string]any {
 			{"id": "other", "label": "Another OpenAI-compatible server", "provider": "openai"},
 			{"id": "none", "label": "No built-in AI"},
 		},
-		"redact": c.AI.Redact, "save_answers": c.MCP.SaveAnswers, "retention": retention,
+		"redact": c.AI.Redact, "memory_checks": c.Scan.MemoryChecks, "suid_search": c.Scan.SUIDSearch, "save_answers": c.MCP.SaveAnswers, "retention": retention,
 	}
 }
 
@@ -269,7 +269,7 @@ func (s *Server) handleResetAlerts(r *http.Request) (int, any) {
 	return http.StatusOK, s.settingsBody(r.Context())
 }
 
-// handleSetData changes privacy and history settings, one or more at once.
+// handleSetData changes privacy, history and scan settings, one or more at once.
 func (s *Server) handleSetData(r *http.Request) (int, any) {
 	if s.opts.Store == nil {
 		return http.StatusServiceUnavailable, apiError("the store is disabled")
@@ -278,15 +278,21 @@ func (s *Server) handleSetData(r *http.Request) (int, any) {
 		Redact      *bool   `json:"redact"`
 		SaveAnswers *string `json:"save_answers"`
 		Retention   *string `json:"retention"`
+
+		MemoryChecks *bool `json:"memory_checks"`
+		SUIDSearch   *bool `json:"suid_search"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return http.StatusBadRequest, apiError(err.Error())
 	}
 	set := map[string]string{}
-	if in.Redact != nil {
-		set[scan.SettingRedact] = "off"
-		if *in.Redact {
-			set[scan.SettingRedact] = "on"
+	for name, on := range map[string]*bool{scan.SettingRedact: in.Redact, scan.SettingMemoryChecks: in.MemoryChecks, scan.SettingSUIDSearch: in.SUIDSearch} {
+		if on == nil {
+			continue
+		}
+		set[name] = "off"
+		if *on {
+			set[name] = "on"
 		}
 	}
 	if v := in.SaveAnswers; v != nil {

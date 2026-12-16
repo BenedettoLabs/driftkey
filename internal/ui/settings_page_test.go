@@ -72,10 +72,18 @@ func TestSettingsPageSaves(t *testing.T) {
 	if code, body := call("PUT", "/api/settings/data", `{"redact":false,"save_answers":"on_request","retention":"30d"}`); code != 200 {
 		t.Fatalf("data = %d %s", code, body)
 	}
+	if code, body := call("PUT", "/api/settings/data", `{"memory_checks":false,"suid_search":true}`); code != 200 {
+		t.Fatalf("scan steps: %d %s", code, body)
+	} else if !strings.Contains(body, `"memory_checks":false`) || !strings.Contains(body, `"suid_search":true`) {
+		t.Fatalf("scan steps not applied: %s", body)
+	}
 	if code, _ := call("PUT", "/api/settings/data", `{"retention":"soon"}`); code != 400 {
 		t.Errorf("bad retention = %d", code)
 	}
 	c := scan.Effective(ctx, s.opts.Store, s.opts.Config)
+	if c.Scan.MemoryChecks || !c.Scan.SUIDSearch {
+		t.Errorf("scan steps = %+v", c.Scan)
+	}
 	if c.AI.Redact || c.AI.Model != "tiny" || c.MCP.SaveAnswers != "on_request" || c.Store.Retention != "30d" || c.Alerts.MinSeverity != "low" || c.Alerts.Webhook == nil {
 		t.Errorf("effective = %+v", c)
 	}

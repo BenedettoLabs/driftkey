@@ -458,7 +458,7 @@ func (s *Server) handleScan(r *http.Request) (int, any) {
 	}
 
 	sc := &Scan{Target: target, Started: time.Now()}
-	res, err := s.opts.Scan(r.Context(), s.opts.Config, target, scan.Options{SSHConfigs: s.opts.SSHConfigs, Store: s.opts.Store,
+	res, err := s.opts.Scan(r.Context(), s.conf(r.Context()), target, scan.Options{SSHConfigs: s.opts.SSHConfigs, Store: s.opts.Store,
 		Approve: approveListed(req.Trust)})
 	if code, body, ok := unknownKey(err); ok {
 		return code, body

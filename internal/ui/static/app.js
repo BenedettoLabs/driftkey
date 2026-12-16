@@ -2270,6 +2270,25 @@
       draw();
     }
 
+    function scanCard() {
+      var c = card('Scans');
+      function draw() {
+        clear(c.body);
+        var memory = el('input', { type: 'checkbox', checked: d.memory_checks });
+        var suid = el('input', { type: 'checkbox', checked: d.suid_search });
+        var b = confirmButton('Save scan settings', function () {
+          return !memory.checked || !suid.checked ? 'A scan with a step turned off counts as partial: it cannot show that an earlier threat is gone.' : '';
+        }, function () { send(c, 'PUT', '/api/settings/data', { memory_checks: memory.checked, suid_search: suid.checked }, draw); });
+        c.body.appendChild(el('label', { class: 'settings-row' }, el('span', { text: 'Process memory checks' }), memory,
+          el('span', { class: 'muted small', text: 'Debuggers, odd libraries and preloads' })));
+        c.body.appendChild(el('label', { class: 'settings-row' }, el('span', { text: 'Set-user-ID search' }), suid,
+          el('span', { class: 'muted small', text: 'The slowest step on a big disk' })));
+        c.body.appendChild(b.note);
+        c.body.appendChild(el('div', { class: 'item-actions' }, b.button));
+      }
+      draw();
+    }
+
     function aboutCard() {
       var c = card('About');
       var i = state.info || {};
@@ -2286,7 +2305,7 @@
     Promise.all([api('/api/settings'), refreshInfo()]).then(function (got) {
       if (!cur()) return;
       d = got[0];
-      appearance(); aiCard(); alertsCard(); privacyCard(); historyCard(); aboutCard();
+      appearance(); aiCard(); alertsCard(); scanCard(); privacyCard(); historyCard(); aboutCard();
     }).catch(function (err) {
       if (!cur()) return;
       if (err.status === 401) { showAuthScreen(); return; }

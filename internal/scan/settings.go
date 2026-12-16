@@ -19,6 +19,9 @@ const (
 	SettingSaveAnswers = "save_answers" // "auto" or "on_request"
 	SettingRetention   = "retention"    // "90d"; "0" keeps everything
 	SettingModel       = "ai_model"     // JSON config.AI; its Redact is ignored
+	// The optional slow scan steps, each "on" or "off".
+	SettingMemoryChecks = "memory_checks"
+	SettingSUIDSearch   = "suid_search"
 )
 
 // Effective returns cfg with the person's settings applied. cfg is not
@@ -54,6 +57,14 @@ func Effective(ctx context.Context, st *store.Store, cfg *config.Config) *config
 		out.AI.Redact = true
 	case "off":
 		out.AI.Redact = false
+	}
+	for name, step := range map[string]*bool{SettingMemoryChecks: &out.Scan.MemoryChecks, SettingSUIDSearch: &out.Scan.SUIDSearch} {
+		switch get(name) {
+		case "on":
+			*step = true
+		case "off":
+			*step = false
+		}
 	}
 	if v := get(SettingSaveAnswers); v == "auto" || v == "on_request" {
 		out.MCP.SaveAnswers = v

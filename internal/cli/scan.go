@@ -61,17 +61,18 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 	if err != nil {
 		return err
 	}
+	st, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	// After openStore, so a flag wins over what the Settings page saved.
 	if o.noMemory {
 		cfg.Scan.MemoryChecks = false
 	}
 	if o.noSUID {
 		cfg.Scan.SUIDSearch = false
 	}
-	st, err := openStore(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
 	started := time.Now()
 	res, err := newHostKeyAsker(o.acceptNew).run(ctx, cfg, dest, scan.Options{
 		Store:      st,
