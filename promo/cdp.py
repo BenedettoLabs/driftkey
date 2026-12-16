@@ -35,9 +35,9 @@ class WS:
         while True:
             r = s.recv()
             if r.get('id') == s.i: return r.get('result', r)
-def start(port=9333, w=1600, h=900):
+def start(port=9333, w=1600, h=900, profile='profcdp'):
     C = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-    p = subprocess.Popen([C, '--headless=new', '--disable-gpu', '--remote-debugging-port=%d' % port, '--user-data-dir=' + os.path.join(os.path.dirname(os.path.abspath(__file__)), 'work', 'profcdp'), '--window-size=%d,%d' % (w, h), '--hide-scrollbars', 'about:blank'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p = subprocess.Popen([C, '--headless=new', '--disable-gpu', '--remote-debugging-port=%d' % port, '--user-data-dir=' + os.path.join(os.path.dirname(os.path.abspath(__file__)), 'work', profile), '--window-size=%d,%d' % (w, h), '--hide-scrollbars', 'about:blank'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(50):
         try:
             tabs = json.load(urllib.request.urlopen('http://127.0.0.1:%d/json' % port)); break

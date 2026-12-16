@@ -4,7 +4,7 @@ import wave, struct, math, random, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(os.path.join(HERE, 'work'), exist_ok=True)
 STYLE = sys.argv[1] if len(sys.argv) > 1 else os.environ.get('MUSIC_STYLE', 'pulse')
-SR = 44100; DUR = 52.0; N = int(SR * DUR)
+SR = 44100; DUR = float(os.environ.get("MUSIC_DUR", "52")); N = int(SR * DUR)
 random.seed(3)
 buf = [0.0] * N
 TAU = 2 * math.pi
