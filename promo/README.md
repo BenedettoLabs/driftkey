@@ -10,7 +10,7 @@ What it does:
 2. Starts the dashboard on that database and takes screenshots over Chrome's DevTools protocol (`cdp.py`,
    `build_scenes.py`). Title cards and the terminal scene are drawn from HTML. The terminal scene is
    staged text, not a recording.
-3. Makes a quiet music track (`music.py`) and joins everything with Swift and AVFoundation (`render.swift`).
+3. Makes a music track (`music.py`, default style pulse; also ambient, pluck and tension) and joins everything with Swift and AVFoundation (`render.swift`).
 4. Removes the planted attacks and stops the dashboard.
 
 Needs macOS, Google Chrome, Python 3, Swift, Go and the lab VMs (`lab/lab.sh up`). Set `CHROME` to use another
