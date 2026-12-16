@@ -206,22 +206,20 @@ func (r report) writeText(w io.Writer) error {
 	}
 	fmt.Fprintf(&b, "%d finding(s)\n", len(r.Findings))
 	var last checks.Severity
-	for _, f := range r.Findings {
+	for _, g := range groupFindings(r.Findings) {
+		f := g[0]
 		if f.Severity != last {
 			fmt.Fprintf(&b, "\n== %s ==\n", strings.ToUpper(string(f.Severity)))
 			last = f.Severity
 		}
-		fmt.Fprintf(&b, "\n[%s] %s (%s)\n", f.CheckID, f.Title, f.Technique)
+		fmt.Fprintf(&b, "\n[%s] %s (%s)%s\n", f.CheckID, f.Title, f.Technique, repeats(g))
 		fmt.Fprintf(&b, "  %s\n", f.Detail)
-		keys := make([]string, 0, len(f.Evidence))
-		for k, v := range f.Evidence {
-			if v != "" {
-				keys = append(keys, k)
+		for i, f := range g {
+			// A blank line keeps each match's facts together.
+			if i > 0 {
+				b.WriteString("\n")
 			}
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			fmt.Fprintf(&b, "    %-14s %s\n", k+":", f.Evidence[k])
+			writeEvidence(&b, f.Evidence)
 		}
 	}
 	r.writeTail(&b)
@@ -229,12 +227,61 @@ func (r report) writeText(w io.Writer) error {
 	return err
 }
 
+// groupFindings puts findings that read the same into one group, in the order
+// each group first appears.
+func groupFindings(findings []checks.Finding) [][]checks.Finding {
+	type same struct {
+		check, technique, title, detail string
+		severity                        checks.Severity
+	}
+	at := map[same]int{}
+	var groups [][]checks.Finding
+	for _, f := range findings {
+		k := same{f.CheckID, f.Technique, f.Title, f.Detail, f.Severity}
+		i, ok := at[k]
+		if !ok {
+			i = len(groups)
+			at[k] = i
+			groups = append(groups, nil)
+		}
+		groups[i] = append(groups[i], f)
+	}
+	return groups
+}
+
+// repeats says how many findings a group stands for, if more than one.
+func repeats(g []checks.Finding) string {
+	if len(g) < 2 {
+		return ""
+	}
+	noun := "processes"
+	for _, f := range g {
+		if f.Evidence["pid"] == "" {
+			noun = "matches"
+		}
+	}
+	return fmt.Sprintf(": %d %s", len(g), noun)
+}
+
+func writeEvidence(b *strings.Builder, evidence map[string]string) {
+	keys := make([]string, 0, len(evidence))
+	for k, v := range evidence {
+		if v != "" {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		fmt.Fprintf(b, "    %-14s %s\n", k+":", evidence[k])
+	}
+}
+
 // writeTail prints the known findings and the removed items.
 func (r report) writeTail(b *strings.Builder) {
 	if n := len(r.KnownFindings); n > 0 {
 		fmt.Fprintf(b, "\nKnown/accepted: %d finding(s) already in the baseline (not counted above)\n", n)
-		for _, f := range r.KnownFindings {
-			fmt.Fprintf(b, "  [%s] %s\n", f.CheckID, f.Title)
+		for _, g := range groupFindings(r.KnownFindings) {
+			fmt.Fprintf(b, "  [%s] %s%s\n", g[0].CheckID, g[0].Title, repeats(g))
 		}
 	}
 	if len(r.Removed) > 0 {

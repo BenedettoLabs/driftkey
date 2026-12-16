@@ -100,3 +100,24 @@ func TestScanRejectsUnknownFormat(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestTextGroupsIdenticalFindings(t *testing.T) {
+	f := func(pid string) checks.Finding {
+		return checks.Finding{CheckID: "P1", Technique: "T1036", Severity: "high", Title: "Same title",
+			Detail: "Same detail", Evidence: map[string]string{"pid": pid}}
+	}
+	r := report{Findings: []checks.Finding{f("11"), f("22")}, KnownFindings: []checks.Finding{f("33"), f("44")}}
+	var b bytes.Buffer
+	if err := r.writeText(&b); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, want := range []string{"2 finding(s)", "[P1] Same title (T1036): 2 processes", "11\n\n    pid:", "22\n", "  [P1] Same title: 2 processes"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if n := strings.Count(out, "Same detail"); n != 1 {
+		t.Errorf("detail printed %d times", n)
+	}
+}
