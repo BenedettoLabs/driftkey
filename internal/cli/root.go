@@ -82,6 +82,20 @@ func newRootCmd() *cobra.Command {
 	return root
 }
 
+// OpenStore loads the config and opens the database as the commands do, for a
+// program that embeds Driftkey. Empty paths mean the usual ones.
+func OpenStore(ctx context.Context, configPath, storePath string) (*config.Config, *store.Store, error) {
+	cfg, err := (&globalOpts{configPath: configPath, storePath: storePath}).load()
+	if err != nil {
+		return nil, nil, err
+	}
+	st, err := openStoreKeeping(ctx, cfg)
+	return cfg, st, err
+}
+
+// Version is the version the command line reports.
+func Version() string { return versionString() }
+
 // load reads the config and applies the --store flag and DRIFTKEY_STORE
 // override to store.path.
 func (o *globalOpts) load() (*config.Config, error) {

@@ -46,6 +46,12 @@ func isAdmin(ctx context.Context) bool {
 	return level >= LevelAdmin
 }
 
+// mayRespond reports whether the request behind ctx may change findings.
+func mayRespond(ctx context.Context) bool {
+	level, _ := ctx.Value(levelKey{}).(Level)
+	return level >= LevelRespond
+}
+
 // savedHost reports whether target was added or scanned before.
 func (s *Server) savedHost(ctx context.Context, target string) bool {
 	if s.opts.Store == nil {
@@ -73,7 +79,11 @@ func (s *Server) api(need Level, fn func(*http.Request) (int, any)) http.Handler
 		}
 		who, ok := auth(r)
 		if !ok {
-			writeJSON(w, http.StatusUnauthorized, apiError("missing or wrong token: open the link that `driftkey ui` printed"))
+			msg := "missing or wrong token: open the link that `driftkey ui` printed"
+			if s.opts.Authenticate != nil {
+				msg = "you are not signed in"
+			}
+			writeJSON(w, http.StatusUnauthorized, apiError(msg))
 			return
 		}
 		if who.Level < need {

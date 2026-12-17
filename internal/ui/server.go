@@ -68,6 +68,12 @@ type Options struct {
 	// Authenticate says who sent a request. Defaults to the per-run token,
 	// which may do everything.
 	Authenticate func(*http.Request) (Person, bool)
+	// Hosts are the Host header values to accept, such as "dk.example.com" or
+	// "dk.example.com:8443". Empty accepts only the loopback names.
+	Hosts []string
+	// ModelNeedsRespond keeps questions that would be sent to the AI model
+	// for people who may at least respond. Searches built by hand stay open.
+	ModelNeedsRespond bool
 }
 
 // Scan is one entry in the scan history.
@@ -226,6 +232,12 @@ func (s *Server) guard(addr string, next http.Handler) http.Handler {
 		"localhost:" + port: true,
 		"[::1]:" + port:     true,
 	}
+	if len(s.opts.Hosts) > 0 {
+		allowed = map[string]bool{}
+		for _, h := range s.opts.Hosts {
+			allowed[strings.ToLower(h)] = true
+		}
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -233,7 +245,7 @@ func (s *Server) guard(addr string, next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-store")
-		if !allowed[r.Host] {
+		if !allowed[strings.ToLower(r.Host)] {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}

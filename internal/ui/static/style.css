@@ -714,3 +714,10 @@ details.fleet-hosts { display: block; }
 .topic-body > .ask-block { border-top: 1px solid var(--border); padding-top: 12px; }
 
 .topic-review { margin: .4rem 0; padding: .45rem .7rem; border-left: 3px solid var(--warn, #b7791f); background: var(--warn-soft); }
+
+/* What a signed-in person may not do is not offered to them. */
+body[data-level="1"] .need-respond,
+body[data-level="1"] .need-admin,
+body[data-level="2"] .need-admin,
+body[data-level="1"] .settings-link,
+body[data-level="2"] .settings-link { display: none !important; }

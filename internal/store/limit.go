@@ -20,14 +20,14 @@ type HostLimitError struct {
 
 func (e *HostLimitError) Error() string {
 	if e.Adding == 0 {
-		return fmt.Sprintf("Driftkey Community scans up to %d hosts, the ones added first, and %d are saved. Remove one you no longer need to scan this one.",
+		return fmt.Sprintf("Driftkey scans up to %d hosts, the ones added first, and %d are saved. Remove one you no longer need to scan this one.",
 			license.MaxHosts, e.Used)
 	}
 	more := ""
 	if e.Adding > 1 {
 		more = fmt.Sprintf(" This would add %d.", e.Adding)
 	}
-	return fmt.Sprintf("Driftkey Community manages up to %d hosts and %d are in use.%s Remove one you no longer need to make room.",
+	return fmt.Sprintf("Driftkey manages up to %d hosts and %d are in use.%s Remove one you no longer need to make room.",
 		license.MaxHosts, e.Used, more)
 }
 

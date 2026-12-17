@@ -42,6 +42,12 @@ func (s *Server) handleAsk(r *http.Request) (int, any) {
 	if req.Question == "" && req.Query == nil {
 		return http.StatusBadRequest, apiError("ask a question")
 	}
+	if req.Question != "" && s.opts.ModelNeedsRespond && !mayRespond(r.Context()) {
+		if req.Query == nil {
+			return http.StatusForbidden, apiError("your account may search, but not ask the AI model")
+		}
+		req.Question = ""
+	}
 	var p ai.Provider
 	if req.Question != "" {
 		var err error

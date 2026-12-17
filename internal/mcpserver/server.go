@@ -39,6 +39,9 @@ type Options struct {
 	Redact bool
 	// Who is the person the assistant acts for; empty means the local user.
 	Who string
+	// ReadOnly leaves out the tools that post advice or propose checks, for a
+	// person who may only read.
+	ReadOnly bool
 	// SaveAnswers is SaveAuto (the default) or SaveOnRequest.
 	SaveAnswers string
 	// Now is for tests.
@@ -80,6 +83,13 @@ func instructionsFor(mode string) string {
 	return fmt.Sprintf(instructionsBase, saveAutoText)
 }
 
+func readOnlyNote(on bool) string {
+	if !on {
+		return ""
+	}
+	return " This person may only read: there are no tools here to propose checks or post results."
+}
+
 // New builds the MCP server.
 func New(o Options) *mcp.Server {
 	if o.Now == nil {
@@ -91,7 +101,7 @@ func New(o Options) *mcp.Server {
 	if o.Who == "" {
 		o.Who = LocalUser()
 	}
-	s := mcp.NewServer(&mcp.Implementation{Name: "driftkey", Title: "Driftkey", Version: o.Version}, &mcp.ServerOptions{Instructions: instructionsFor(scan.Effective(context.Background(), o.Store, &config.Config{MCP: config.MCP{SaveAnswers: o.SaveAnswers}}).MCP.SaveAnswers)})
+	s := mcp.NewServer(&mcp.Implementation{Name: "driftkey", Title: "Driftkey", Version: o.Version}, &mcp.ServerOptions{Instructions: instructionsFor(scan.Effective(context.Background(), o.Store, &config.Config{MCP: config.MCP{SaveAnswers: o.SaveAnswers}}).MCP.SaveAnswers) + readOnlyNote(o.ReadOnly)})
 	h := &handlers{o: o}
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool)}
 
@@ -111,22 +121,26 @@ func New(o Options) *mcp.Server {
 		Description: "A draft incident report in Markdown for one incident: summary, hosts, timeline, defanged indicators, next steps and open questions. For a person to complete and share."}, h.incidentReport)
 	add(h, s, &mcp.Tool{Name: "available_checks", Title: "Follow-up checks for a case", Annotations: read,
 		Description: "The read-only follow-up checks Driftkey can run on a host (file details, process details, account logins, service logs and more) and, per host of an incident or of one host's alerts, the arguments each may take. Use before propose_checks."}, h.availableChecks)
-	add(h, s, &mcp.Tool{Name: "propose_checks", Title: "Propose follow-up checks",
-		Annotations: &mcp.ToolAnnotations{IdempotentHint: false, DestructiveHint: new(bool), OpenWorldHint: new(bool)},
-		Description: "Propose follow-up checks for an incident or a host. Nothing runs: the checks wait in the Driftkey dashboard until a person approves them, and the results appear there. " +
-			"Only checks and arguments listed by available_checks are kept. Tell the person the checks are waiting for their approval."}, h.proposeChecks)
+	if !o.ReadOnly {
+		add(h, s, &mcp.Tool{Name: "propose_checks", Title: "Propose follow-up checks",
+			Annotations: &mcp.ToolAnnotations{IdempotentHint: false, DestructiveHint: new(bool), OpenWorldHint: new(bool)},
+			Description: "Propose follow-up checks for an incident or a host. Nothing runs: the checks wait in the Driftkey dashboard until a person approves them, and the results appear there. " +
+				"Only checks and arguments listed by available_checks are kept. Tell the person the checks are waiting for their approval."}, h.proposeChecks)
+	}
 	add(h, s, &mcp.Tool{Name: "get_check_results", Title: "Follow-up check results", Annotations: read,
 		Description: "What the follow-up checks found, once a person has run them in the dashboard: each command, its output, and the built-in AI's reading if there is one. Name the investigation by the ID the person gives, or by incident or host for the newest."}, h.checkResults)
-	add(h, s, &mcp.Tool{Name: "save_incident_story", Title: "Save the incident story",
-		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: new(bool)},
-		Description: "Post your account of an incident to its \"What happened\" box in the dashboard, credited to you. It replaces any earlier account of that incident and changes nothing else."}, h.saveStory)
-	post := &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: new(bool)}
-	add(h, s, &mcp.Tool{Name: "save_check_review", Title: "Post the verdict on check results", Annotations: post,
-		Description: "Post your reading of the latest check results to the dashboard: verdict, summary, next steps and a note per result, credited to you."}, h.saveReview)
-	add(h, s, &mcp.Tool{Name: "save_host_profile", Title: "Post what a host is for", Annotations: post,
-		Description: "Post your description of what a host is for to its \"What this host is\" box, credited to you."}, h.saveProfile)
-	add(h, s, &mcp.Tool{Name: "save_triage", Title: "Post triage advice", Annotations: post,
-		Description: "Post your advice on a host's open alerts and the items waiting for review. It shows as hints beside them; it decides nothing."}, h.saveTriage)
+	if !o.ReadOnly {
+		add(h, s, &mcp.Tool{Name: "save_incident_story", Title: "Save the incident story",
+			Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: new(bool)},
+			Description: "Post your account of an incident to its \"What happened\" box in the dashboard, credited to you. It replaces any earlier account of that incident and changes nothing else."}, h.saveStory)
+		post := &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: new(bool)}
+		add(h, s, &mcp.Tool{Name: "save_check_review", Title: "Post the verdict on check results", Annotations: post,
+			Description: "Post your reading of the latest check results to the dashboard: verdict, summary, next steps and a note per result, credited to you."}, h.saveReview)
+		add(h, s, &mcp.Tool{Name: "save_host_profile", Title: "Post what a host is for", Annotations: post,
+			Description: "Post your description of what a host is for to its \"What this host is\" box, credited to you."}, h.saveProfile)
+		add(h, s, &mcp.Tool{Name: "save_triage", Title: "Post triage advice", Annotations: post,
+			Description: "Post your advice on a host's open alerts and the items waiting for review. It shows as hints beside them; it decides nothing."}, h.saveTriage)
+	}
 	add(h, s, &mcp.Tool{Name: "save_answer", Title: "Save the answer",
 		Annotations: &mcp.ToolAnnotations{IdempotentHint: false, DestructiveHint: new(bool), OpenWorldHint: new(bool)},
 		Description: "Save answers to Driftkey's activity log, so the person sees them on the dashboard under the topic, next to the lookups you made. " +

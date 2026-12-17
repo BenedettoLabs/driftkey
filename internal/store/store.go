@@ -55,6 +55,9 @@ type Store struct {
 // DefaultRetention is used when the configured retention is empty.
 const DefaultRetention = "90d"
 
+// afterMigrate, when set by the build, adjusts the database after an upgrade.
+var afterMigrate func(context.Context, *sql.DB) error
+
 // Open opens (creating if needed) the database at path, migrates it and
 // deletes the facts of scans older than retention (such as "90d"; "" or "0"
 // keeps everything). The directory is created 0700 and the file 0600.
@@ -93,6 +96,12 @@ func Open(ctx context.Context, path, retention string) (*Store, error) {
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if afterMigrate != nil {
+		if err := afterMigrate(ctx, db); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	if retention != "" {
 		d, err := ParseRetention(retention)

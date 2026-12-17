@@ -35,6 +35,9 @@
   function $(id) { return document.getElementById(id); }
 
   var token = null;
+  // Set when a program that embeds Driftkey has signed someone in with a
+  // cookie (GET /api/session). The dashboard started by `driftkey ui` never is.
+  var session = null;
 
   function initToken() {
     var m = /(?:^#|&)token=([^&]*)/.exec(location.hash || '');
@@ -47,7 +50,7 @@
 
   function api(path, opts) {
     var o = opts || {};
-    var headers = { 'X-Driftkey-Token': token || '' };
+    var headers = session ? { 'X-Driftkey-CSRF': String(session.csrf) } : { 'X-Driftkey-Token': token || '' };
     var init = { method: o.method || 'GET', headers: headers };
     if (o.body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -57,6 +60,7 @@
       return res.text().then(function (txt) {
         var data = null;
         try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = null; }
+        if (res.status === 401 && session) signIn(session.sign_in);
         if (!res.ok) {
           var err = new Error((data && data.error) || ('Request failed (HTTP ' + res.status + ')'));
           err.status = res.status;
@@ -75,6 +79,38 @@
     appendChild(msg, ['This page needs the private link that ', el('code', { text: 'driftkey ui' }),
       ' printed in your terminal. Open that link again.']);
     $('auth-screen').hidden = false;
+  }
+
+  function setupHint() {
+    return session ? 'make a token on your account page, under your name' : 'run driftkey mcp --setup for the settings';
+  }
+
+  // ownPath accepts only a path on this server.
+  function ownPath(p) { return typeof p === 'string' && /^\/(?![\/\\])/.test(p); }
+
+  function signIn(path) { if (ownPath(path)) location.replace(path); }
+
+  // useSession shows who is signed in and hides what they may not do. The
+  // server checks every request itself; hiding only keeps the page honest.
+  function useSession(s) {
+    session = s;
+    document.body.setAttribute('data-level', String(Number(s.level) || 1));
+    if (!ownPath(s.account)) return;
+    var a = el('a', { class: 'btn btn-small', text: String(s.name) });
+    a.setAttribute('href', s.account);
+    var right = document.querySelector('.topbar-right');
+    if (right) right.appendChild(a);
+  }
+
+  // findSession asks whether someone is signed in with a cookie.
+  function findSession() {
+    return fetch('/api/session').then(function (res) {
+      return res.json().then(function (d) {
+        if (res.ok && d && d.csrf) { useSession(d); return true; }
+        if (res.status === 401 && d) signIn(d.sign_in);
+        return false;
+      });
+    }).catch(function () { return false; });
   }
 
   function showBanner(text) {
@@ -286,7 +322,7 @@
       'aria-label': 'Host to scan', spellcheck: 'false', autocomplete: 'off'
     });
     var form = el('form', { class: 'scan-form', autocomplete: 'off' }, input,
-      el('button', { class: 'btn btn-primary', type: 'submit', text: 'Scan' }));
+      el('button', { class: 'btn btn-primary need-respond', type: 'submit', text: 'Scan' }));
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var v = input.value.trim();
@@ -378,21 +414,21 @@
       el('td', { class: 'col-actions' },
         el('div', { class: 'row-actions' },
           el('button', {
-            class: 'btn btn-small btn-primary', type: 'button', disabled: busy,
+            class: 'btn btn-small btn-primary need-respond', type: 'button', disabled: busy,
             'aria-label': 'Scan ' + row.target, text: busy ? 'Scanning…' : 'Scan',
             onclick: function () { startScan(row.target); }
           }),
           el('button', {
-            class: 'btn btn-small', type: 'button', 'aria-label': 'Test the connection to ' + row.target, text: 'Test',
+            class: 'btn btn-small need-respond', type: 'button', 'aria-label': 'Test the connection to ' + row.target, text: 'Test',
             disabled: !!(state.checks[row.target] && state.checks[row.target].busy),
             onclick: function () { checkHost(row.target); }
           }),
           row.added ? el('button', {
-            class: 'btn btn-small', type: 'button', 'aria-label': 'Edit ' + row.target, text: 'Edit',
+            class: 'btn btn-small need-admin', type: 'button', 'aria-label': 'Edit ' + row.target, text: 'Edit',
             onclick: function () { editHost(row.added); }
           }) : null,
           row.added ? el('button', {
-            class: 'btn btn-small btn-bad', type: 'button', 'aria-label': 'Remove ' + row.target,
+            class: 'btn btn-small btn-bad need-admin', type: 'button', 'aria-label': 'Remove ' + row.target,
             text: state.removing === row.target ? 'Confirm' : 'Remove',
             onclick: function () { removeHost(row.target); }
           }) : null)));
@@ -406,7 +442,7 @@
       box.appendChild(el('div', { class: 'empty-card' },
         el('h2', { text: 'No hosts yet' }),
         el('p', { text: 'Add or import your hosts, or type user@host above to scan a machine directly.' }),
-        el('button', { class: 'btn btn-primary', type: 'button', text: 'Add hosts', onclick: function () { P.tab = 'add'; redrawHosts(); } })));
+        el('button', { class: 'btn btn-primary need-admin', type: 'button', text: 'Add hosts', onclick: function () { P.tab = 'add'; redrawHosts(); } })));
       return;
     }
     var groupOpts = [['', 'All groups']].concat((hostGroups || []).map(function (g) { return [String(g.id), g.name + ' (' + (g.members || []).length + ')']; }));
@@ -431,7 +467,7 @@
       }
       listBox.appendChild(el('div', { class: 'list-head' },
         el('span', { class: 'muted small', text: rows.length === all.length ? plural(all.length, 'host') : rows.length + ' of ' + plural(all.length, 'host') }),
-        el('button', { class: 'btn btn-small', type: 'button', text: 'Test ' + (page.length === 1 ? 'this connection' : 'these ' + page.length + ' connections'),
+        el('button', { class: 'btn btn-small need-respond', type: 'button', text: 'Test ' + (page.length === 1 ? 'this connection' : 'these ' + page.length + ' connections'),
           onclick: function () { checkAll(page.map(function (r) { return r.target; })); } })));
       listBox.appendChild(el('div', { class: 'table-wrap' }, el('table', { class: 'data-table host-table' },
         el('colgroup', null, el('col'), el('col', { class: 'c-when' }), el('col', { class: 'c-pill' }), el('col', { class: 'c-pill' }), el('col', { class: 'c-actions' })),
@@ -501,7 +537,7 @@
         var u = state.checks[t].unknown;
         return el('li', null, el('strong', { text: t }), el('span', { class: 'muted small', text: ' ' + u.host + ' ' }), el('code', { text: u.fingerprint }));
       })),
-      el('button', { class: 'btn btn-small', type: 'button', text: waiting.length === 1 ? 'Trust this key' : 'Trust these ' + waiting.length + ' keys',
+      el('button', { class: 'btn btn-small need-respond', type: 'button', text: waiting.length === 1 ? 'Trust this key' : 'Trust these ' + waiting.length + ' keys',
         onclick: function () { trustAndCheck(waiting); } }));
   }
 
@@ -741,13 +777,13 @@
         targets.length > 12 ? searchBox('Find a host to add or remove', groupFilter[g.id] || '', function (v) { groupFilter[g.id] = v; drawMembers(); }) : null,
         list,
         el('div', { class: 'item-actions' },
-          el('button', { class: 'btn btn-small', type: 'button', disabled: !g.members.length, text: 'Scan this group',
+          el('button', { class: 'btn btn-small need-respond', type: 'button', disabled: !g.members.length, text: 'Scan this group',
             onclick: function () {
               send('POST', '/api/groups/' + g.id + '/scan').then(function (d) {
                 if (d) notify('Scanning ' + g.name + ' in the background. A host with an untrusted key will fail until you test it and trust the key.', '#/alerts', 'Alerts');
               });
             } }),
-          el('button', { class: 'btn btn-small btn-bad', type: 'button', text: confirmDelete === g.id ? 'Confirm: delete group and its schedules' : 'Delete group',
+          el('button', { class: 'btn btn-small btn-bad need-admin', type: 'button', text: confirmDelete === g.id ? 'Confirm: delete group and its schedules' : 'Delete group',
             onclick: function () {
               if (confirmDelete !== g.id) { confirmDelete = g.id; draw(true); return; }
               confirmDelete = 0; send('DELETE', '/api/groups/' + g.id);
@@ -759,7 +795,7 @@
     function groupsCard() {
       var input = el('input', { class: 'input', type: 'text', maxlength: '64', placeholder: 'e.g. web servers', 'aria-label': 'New group name', value: form.name,
         oninput: function (e) { form.name = e.target.value; } });
-      var f = el('form', { class: 'scan-form', autocomplete: 'off' }, input, el('button', { class: 'btn', type: 'submit', text: 'Add group' }));
+      var f = el('form', { class: 'scan-form need-admin', autocomplete: 'off' }, input, el('button', { class: 'btn', type: 'submit', text: 'Add group' }));
       f.addEventListener('submit', function (e) {
         e.preventDefault();
         var name = form.name.trim();
@@ -801,7 +837,7 @@
                 el('span', { class: 'muted', text: sc.last_run ? 'Last run ' + relTime(sc.last_run) + (sc.last_note ? ': ' + sc.last_note : '') : 'Not run yet' }),
                 el('span', { class: 'muted', text: 'next ' + fmtTime(sc.next_run) }))),
             el('div', { class: 'host-actions' },
-              el('button', { class: 'btn btn-small', type: 'button', text: 'Remove', onclick: function () { send('DELETE', '/api/schedules/' + sc.id); } })));
+              el('button', { class: 'btn btn-small need-admin', type: 'button', text: 'Remove', onclick: function () { send('DELETE', '/api/schedules/' + sc.id); } })));
         })) : null,
         el('div', { class: 'alert-filters' },
           picker('Scan', form.scope, scopes, function (v) { form.scope = v; }),
@@ -809,7 +845,7 @@
           ai ? el('label', { class: 'filter' },
             el('input', { type: 'checkbox', checked: form.explain, onchange: function (e) { form.explain = e.target.checked; } }),
             el('span', { class: 'small', text: ' Explain new findings with AI (' + state.info.ai.model + ')' })) : null,
-          el('button', { class: 'btn btn-primary', type: 'button', text: 'Add schedule', onclick: function () {
+          el('button', { class: 'btn btn-primary need-admin', type: 'button', text: 'Add schedule', onclick: function () {
             var kind = form.scope.split(':')[0], arg = form.scope.slice(kind.length + 1);
             var body = { scope: kind, every_minutes: form.every, explain: form.explain };
             if (kind === 'group') body.group_id = parseInt(arg, 10);
@@ -824,7 +860,7 @@
       if (!to.length) return el('p', { class: 'hint', text: 'To be told about new findings by email, Slack, Teams or webhook, add a destination under Settings.' });
       return el('p', { class: 'hint' },
         el('span', { text: 'Scheduled scans send new findings by ' + to.join(', ') + '. ' }),
-        el('button', { class: 'btn btn-small', type: 'button', text: 'Send a test alert', onclick: function () {
+        el('button', { class: 'btn btn-small need-admin', type: 'button', text: 'Send a test alert', onclick: function () {
           api('/api/alerting/test', { method: 'POST', body: {} }).then(function (d) {
             notify('Test alert sent by ' + d.sent.join(', ') + '.');
           }).catch(fail2);
@@ -871,7 +907,7 @@
     api('/api/info').then(function (i) {
       state.info = i;
       if (!cur() || !i.host_limit || i.hosts_used < i.host_limit) return;
-      full.appendChild(el('div', { class: 'warn-banner', role: 'status', text: 'All ' + i.host_limit + ' hosts of the Community edition are in use. Hosts you already have keep working. To add another, open one you no longer need and remove it from Driftkey.' }));
+      full.appendChild(el('div', { class: 'warn-banner', role: 'status', text: 'All ' + i.host_limit + ' hosts that can be managed here are in use. Hosts you already have keep working. To add another, open one you no longer need and remove it from Driftkey.' }));
     }, function () {});
 
     var tiles = el('div', { class: 'tiles host-tiles' });
@@ -890,7 +926,7 @@
 
     var tabs = el('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Hosts sections' },
       [['list', 'All hosts'], ['add', 'Add hosts'], ['manage', 'Groups and schedules']].map(function (t) {
-        return el('button', { class: 'tab' + (P.tab === t[0] ? ' tab-active' : ''), type: 'button', role: 'tab',
+        return el('button', { class: 'tab' + (P.tab === t[0] ? ' tab-active' : '') + (t[0] === 'list' ? '' : ' need-admin'), type: 'button', role: 'tab',
           'aria-selected': String(P.tab === t[0]), text: t[1], onclick: function () { P.tab = t[0]; redrawHosts(); } });
       }));
     m.appendChild(tabs);
@@ -1111,14 +1147,14 @@
           many ? el('ul', { class: 'group-hosts' }, members.map(function (m) { return hostLine(g, m, differing); })) : renderFix(a.fix),
           el('div', { class: 'item-actions' },
             many ? null : el('a', { class: 'btn btn-small', href: scanHref(a.scan_id), text: 'Open scan' }),
-            canDecide ? el('button', { class: 'btn btn-small btn-ok', type: 'button', disabled: !!busy[g.id] || !picked.length, text: acceptText,
+            canDecide ? el('button', { class: 'btn btn-small btn-ok need-respond', type: 'button', disabled: !!busy[g.id] || !picked.length, text: acceptText,
               title: shared ? 'Accept it into the baseline of each ticked host' : 'Accept it into this host\'s baseline',
               onclick: function () {
                 // Accepting on several hosts at once takes a second click.
                 if (pickedHosts > 1 && !confirming[g.id]) { confirming[g.id] = true; draw(); return; }
                 decide(g, picked, 'accepted');
               } }) : null,
-            canDecide && toMark.length ? el('button', { class: 'btn btn-small btn-bad', type: 'button', disabled: !!busy[g.id], text: 'Mark suspicious' + on(hostsOf(toMark).length),
+            canDecide && toMark.length ? el('button', { class: 'btn btn-small btn-bad need-respond', type: 'button', disabled: !!busy[g.id], text: 'Mark suspicious' + on(hostsOf(toMark).length),
               title: 'Keep alerting on every scan until it is gone', onclick: function () { decide(g, toMark, 'suspicious'); } }) : null)) : null);
     }
 
@@ -1214,7 +1250,7 @@
     m.appendChild(el('div', { class: 'scan-head' },
       el('h1', { class: 'page-title', text: target }),
       el('div', { class: 'actions' },
-        el('button', { class: 'btn btn-primary', type: 'button', disabled: busy, text: busy ? 'Scanning…' : 'Scan now',
+        el('button', { class: 'btn btn-primary need-respond', type: 'button', disabled: busy, text: busy ? 'Scanning…' : 'Scan now',
           onclick: function () { startScan(target); } }),
         el('button', { class: 'btn', type: 'button', text: 'Baseline', onclick: function () { go(triageHref(target)); } }))));
     if (state.scanError && state.scanError.target === target) m.appendChild(renderError(state.scanError));
@@ -1265,7 +1301,7 @@
   function removeBox(target) {
     var note = el('p', { class: 'ai-hint ai-unsure small', role: 'alert', text: 'This deletes its scans, baseline, groups and schedules, and cannot be undone. Nothing changes on the host.' });
     note.hidden = true;
-    var b = el('button', { class: 'btn btn-small', type: 'button', text: 'Remove from Driftkey', onclick: function () {
+    var b = el('button', { class: 'btn btn-small need-admin', type: 'button', text: 'Remove from Driftkey', onclick: function () {
       if (note.hidden) { note.hidden = false; b.textContent = 'Confirm removal'; return; }
       b.disabled = true;
       api('/api/hosts/' + encodeURIComponent(target), { method: 'DELETE' })
@@ -1318,11 +1354,11 @@
         return g.name.toLowerCase() === group.toLowerCase() && g.members.indexOf(target) >= 0;
       });
       if (group && !member) {
-        actions.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: 'Add to group “' + group + '”', onclick: function () {
+        actions.appendChild(el('button', { class: 'btn btn-small need-admin', type: 'button', text: 'Add to group “' + group + '”', onclick: function () {
           api(base + '/groups', { method: 'POST', body: { name: group } }).then(load).catch(fail);
         } }));
       }
-      actions.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: d.role ? 'Change my description' : 'Describe it myself', onclick: function () {
+      actions.appendChild(el('button', { class: 'btn btn-small need-respond', type: 'button', text: d.role ? 'Change my description' : 'Describe it myself', onclick: function () {
         editing = true;
         var input = el('input', { class: 'input', type: 'text', maxlength: '200', value: d.role || (p ? p.purpose : ''), 'aria-label': 'What this host is' });
         var f = el('form', { class: 'scan-form', autocomplete: 'off' }, input, el('button', { class: 'btn', type: 'submit', text: 'Save' }));
@@ -1335,7 +1371,7 @@
         input.focus();
       } }));
       if (ai && !d.working) {
-        actions.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: p ? 'Ask the AI again' : 'Ask the AI what this is', onclick: function () {
+        actions.appendChild(el('button', { class: 'btn btn-small need-respond', type: 'button', text: p ? 'Ask the AI again' : 'Ask the AI what this is', onclick: function () {
           api(base + '/profile', { method: 'POST', body: {} }).then(load).catch(fail);
         } }));
       }
@@ -1433,7 +1469,7 @@
       el('h3', { text: 'What to check' }),
       el('ul', null, el('li', { text: hintFor(s.error, s.target) })),
       canRetry ? el('button', {
-        class: 'btn btn-primary', type: 'button', disabled: isRunning(s.target), text: 'Retry',
+        class: 'btn btn-primary need-respond', type: 'button', disabled: isRunning(s.target), text: 'Retry',
         onclick: function () { startScan(s.target); }
       }) : null);
   }
@@ -1554,7 +1590,7 @@
           box.appendChild(el('div', { class: 'card empty-card' },
             el('h2', { text: 'Not scanned yet' }),
             el('p', { text: 'Driftkey has not looked at ' + target + ' yet, so there is nothing to review. Scan it first.' }),
-            el('button', { class: 'btn btn-primary', type: 'button', disabled: isRunning(target), text: 'Scan ' + target,
+            el('button', { class: 'btn btn-primary need-respond', type: 'button', disabled: isRunning(target), text: 'Scan ' + target,
               onclick: function () { startScan(target); } })));
         } else if (err.status === 503) {
           box.appendChild(errorCard('Triage is not available', 'The local database is turned off, so there is no baseline to review.'));
@@ -1652,9 +1688,9 @@
           return [el('dt', { text: k }), el('dd', { class: 'mono', title: v.length > 200 ? v : null, text: v.length > 200 ? v.slice(0, 200) + '…' : v })];
         })) : null,
         el('div', { class: 'item-actions' },
-          el('button', { class: 'btn btn-small btn-ok', type: 'button', text: 'This is normal',
+          el('button', { class: 'btn btn-small btn-ok need-respond', type: 'button', text: 'This is normal',
             'aria-label': 'This is normal: ' + it.label, onclick: function () { submit([it], 'accepted', nextUid); } }),
-          el('button', { class: 'btn btn-small btn-bad', type: 'button', text: 'Suspicious',
+          el('button', { class: 'btn btn-small btn-bad need-respond', type: 'button', text: 'Suspicious',
             'aria-label': 'Suspicious: ' + it.label, onclick: function () { submit([it], 'suspicious', nextUid); } })));
     }
 
@@ -1670,7 +1706,7 @@
           el('span', { class: 'pill', text: String(list.length) }),
           severeN ? el('span', { class: 'pill pill-warn', text: severeN + ' high/critical' }) : null));
       det.appendChild(el('div', { class: 'section-bar' },
-        !eligible.length ? null : el('button', { class: 'btn btn-small', type: 'button', disabled: T.busy > 0,
+        !eligible.length ? null : el('button', { class: 'btn btn-small need-respond', type: 'button', disabled: T.busy > 0,
           text: 'Mark all normal (' + eligible.length + ')',
           'aria-label': 'Mark all ' + (KIND_LABELS[kind] || kind) + ' normal (' + eligible.length + ')',
           onclick: function () { submit(eligible, 'accepted', null); } }),
@@ -1698,7 +1734,7 @@
       if (eligible.length) {
         if (!T.confirm) {
           card.appendChild(el('div', { class: 'item-actions' },
-            el('button', { class: 'btn btn-primary', type: 'button', disabled: !eligible.length || T.busy > 0,
+            el('button', { class: 'btn btn-primary need-respond', type: 'button', disabled: !eligible.length || T.busy > 0,
               text: 'Accept everything except high-risk and suspicious items (' + eligible.length + ')',
               onclick: function () { T.confirm = true; draw(); } })));
         } else {
@@ -1872,10 +1908,10 @@
             el('button', { class: 'btn btn-primary', type: 'button', text: 'Yes, it is normal', onclick: function () { decide(g, 'accepted'); } }),
             el('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: function () { F.confirm = null; draw(); } }))) :
         el('div', { class: 'item-actions' },
-          el('button', { class: 'btn btn-small btn-ok', type: 'button', disabled: F.busy, text: 'Normal' + where,
+          el('button', { class: 'btn btn-small btn-ok need-respond', type: 'button', disabled: F.busy, text: 'Normal' + where,
             'aria-label': 'Normal' + where + ': ' + g.label,
             onclick: function () { if (careful) { F.confirm = g.id; draw(); } else decide(g, 'accepted'); } }),
-          el('button', { class: 'btn btn-small btn-bad', type: 'button', disabled: F.busy, text: 'Suspicious',
+          el('button', { class: 'btn btn-small btn-bad need-respond', type: 'button', disabled: F.busy, text: 'Suspicious',
             'aria-label': 'Suspicious' + where + ': ' + g.label, onclick: function () { decide(g, 'suspicious'); } })));
     }
 
@@ -2045,7 +2081,7 @@
     var asked = '';
     var note = el('span', { class: 'ai-hint ai-unsure small', role: 'alert' });
     note.hidden = true;
-    var b = el('button', { class: 'btn btn-small btn-primary', type: 'button', text: text, onclick: function () {
+    var b = el('button', { class: 'btn btn-small btn-primary need-respond', type: 'button', text: text, onclick: function () {
       var reason = why();
       if (reason && asked !== reason) {
         asked = reason; note.textContent = reason; note.hidden = false; b.textContent = 'Confirm';
@@ -2328,7 +2364,7 @@
     return el('div', { class: 'inv-handoff' },
       el('div', { class: 'item-actions' },
         el('strong', { text: heading || 'Continue with your AI assistant' }),
-        el('button', { class: 'btn btn-small', type: 'button', text: 'Copy prompt', title: 'For an assistant connected with driftkey mcp',
+        el('button', { class: 'btn btn-small', type: 'button', text: 'Copy prompt', title: 'For an assistant connected to Driftkey over MCP',
           onclick: function () { copyPrompt(function () { return text; }, note, fallback); } }),
         note),
       shown, fallback);
@@ -2454,7 +2490,7 @@
     var inv = d.investigation;
     var useAI = !!d.ai;
     var startBtn = function (label) {
-      return el('button', { class: 'btn btn-small', type: 'button', disabled: !!st.posting, text: label, onclick: function () {
+      return el('button', { class: 'btn btn-small need-respond', type: 'button', disabled: !!st.posting, text: label, onclick: function () {
         st.picks = {};
         invPost(scope, '/api/investigations', box._start);
       } });
@@ -2552,7 +2588,7 @@
           el('details', { class: 'details' }, el('summary', { text: 'Exact command' }), el('pre', { class: 'inv-command', text: String(c.command || '') })));
       })));
       wrap.appendChild(el('div', { class: 'item-actions' },
-        el('button', { class: 'btn btn-primary btn-small', type: 'button', disabled: !n || !!st.posting, text: 'Run ' + plural(n, 'check'), onclick: function () {
+        el('button', { class: 'btn btn-primary btn-small need-respond', type: 'button', disabled: !n || !!st.posting, text: 'Run ' + plural(n, 'check'), onclick: function () {
           var approve = [];
           picks.forEach(function (p, i) { if (p) approve.push(i); });
           invPost(scope, '/api/investigations/' + encodeURIComponent(inv.id) + '/run', { approve: approve });
@@ -2793,13 +2829,13 @@
       input.disabled = !!ui.busy;
       var builtIn = aiReady !== false && !ownOnly();
       var form = el('form', { class: 'ask-form', onsubmit: function (e) { e.preventDefault(); if (builtIn) ask(input.value, topic); } },
-        input, builtIn ? el('button', { class: 'btn btn-primary', type: 'submit', text: 'Ask', disabled: !!ui.busy }) : null);
+        input, builtIn ? el('button', { class: 'btn btn-primary need-respond', type: 'submit', text: 'Ask', disabled: !!ui.busy }) : null);
       var note = el('span', { class: 'muted small', role: 'status' });
       var fallback = el('pre', { class: 'inv-command' });
       fallback.hidden = true;
       var own = el('div', { class: 'item-actions' },
         el('span', { class: 'muted small', text: builtIn ? 'Or continue with your AI assistant:' : 'For your AI assistant:' }),
-        el('button', { class: 'btn btn-small', type: 'button', text: 'Copy prompt', title: 'For an assistant connected with driftkey mcp',
+        el('button', { class: 'btn btn-small', type: 'button', text: 'Copy prompt', title: 'For an assistant connected to Driftkey over MCP',
           onclick: function () {
             copyPrompt(function () {
               var q = input.value.trim();
@@ -2817,7 +2853,7 @@
       clear(composer);
       if (ownOnly()) {
         composer.appendChild(el('h2', { class: 'ask-title', text: 'Ask about your hosts' }));
-        composer.appendChild(el('p', { class: 'muted', text: 'Type a question and copy it into your own assistant, connected with driftkey mcp (run driftkey mcp --setup for the settings). Its answers show up below.' }));
+        composer.appendChild(el('p', { class: 'muted', text: 'Type a question and copy it into your own assistant, connected to Driftkey over MCP (' + setupHint() + '). Its answers show up below.' }));
         composer.appendChild(questionForm('new', 'Which hosts listen on port 4444?', ''));
         if (focused) { var typed = composer.querySelector('input'); if (typed) typed.focus(); }
         return;
@@ -2825,13 +2861,13 @@
       if (aiReady === false) {
         composer.appendChild(el('h2', { class: 'ask-title', text: 'Ask about your hosts' }));
         composer.appendChild(el('p', { class: 'muted', text: 'No built-in AI is set up. Either connect an AI assistant you already use through MCP ' +
-          '(run driftkey mcp --setup for the settings; its questions show up below), or set an AI provider with driftkey init: an API key, or a model you run yourself such as Ollama.' }));
+          '(' + setupHint() + '; its questions show up below), or set an AI provider with driftkey init: an API key, or a model you run yourself such as Ollama.' }));
         if (usesOwn()) composer.appendChild(questionForm('new', 'Type a question to copy for your assistant', ''));
         return;
       }
       composer.appendChild(questionForm('new', 'Ask about your hosts, like: which hosts listen on port 4444?', ''));
       composer.appendChild(el('div', { class: 'ask-examples' }, el('span', { class: 'muted', text: 'Try: ' }), ASK_EXAMPLES.map(function (q) {
-        return el('button', { class: 'chip chip-button', type: 'button', text: q, disabled: !!ui.busy, onclick: function () { ask(q, ''); } });
+        return el('button', { class: 'chip chip-button need-respond', type: 'button', text: q, disabled: !!ui.busy, onclick: function () { ask(q, ''); } });
       })));
       if (focused) { var i = composer.querySelector('input'); if (i) i.focus(); }
     }
@@ -2924,7 +2960,7 @@
         list.appendChild(el('div', { class: 'card' },
           el('h2', { text: 'No questions yet' }),
           el('p', { class: 'muted', text: 'Questions asked here, with driftkey ask, or by an AI assistant connected through MCP show up here by topic. ' +
-            'Any assistant that supports MCP works, whatever model it uses: run driftkey mcp --setup for its settings.' })));
+            'Any assistant that supports MCP works, whatever model it uses: ' + setupHint() + '.' })));
         return;
       }
       var seenClient = {};
@@ -3031,7 +3067,7 @@
       if (!story) {
         if (data.ai) {
           box.appendChild(el('p', { class: 'muted', text: 'Have the AI read every event in the timeline and explain what most likely happened, how it spread and what to check first. Secrets are masked before anything is sent.' }));
-          box.appendChild(el('button', { class: 'btn btn-primary', type: 'button', text: failed ? 'Try again' : 'Tell the story with AI', onclick: function () { tell(inc); } }));
+          box.appendChild(el('button', { class: 'btn btn-primary need-respond', type: 'button', text: failed ? 'Try again' : 'Tell the story with AI', onclick: function () { tell(inc); } }));
         } else if (!ownOnly()) {
           box.appendChild(el('p', { class: 'muted', text: 'AI stories are off. To turn them on, run driftkey init in a terminal (it sets up a free local Ollama model, Claude or OpenAI), then restart the dashboard.' }));
         } else {
@@ -3051,7 +3087,7 @@
       }
       box.appendChild(el('p', { class: 'muted small' }, 'From ' + String(story.model || 'the AI') + ', ' + String(story.confidence || 'low') + ' confidence, ' + relTime(story.created_at) +
         '. The AI only advises: Driftkey decided which events belong together, and nothing is changed for you. ',
-        data.ai ? el('button', { class: 'btn btn-small', type: 'button', text: 'Ask again', onclick: function () { tell(inc); } }) : null));
+        data.ai ? el('button', { class: 'btn btn-small need-respond', type: 'button', text: 'Ask again', onclick: function () { tell(inc); } }) : null));
       return box;
     }
 
@@ -3138,7 +3174,7 @@
           el('div', { class: 'muted small timeline-how', text: how + (e.technique ? ' · ATT&CK ' + e.technique : '') }),
           r.meaning ? el('p', { class: 'ai-hint', text: 'AI: ' + String(r.meaning) }) : null,
           r.unrelated ? el('p', { class: 'ai-hint ai-unsure', text: 'The AI thinks this may not belong to the incident.' }) : null,
-          r.step && e.item_key ? el('button', { class: 'btn btn-small', type: 'button',
+          r.step && e.item_key ? el('button', { class: 'btn btn-small need-respond', type: 'button',
             text: confirming[r.step] ? 'Confirm: this is normal' + (many ? ' on ' + plural(r.hosts.length, 'host') : '') : 'This is normal',
             title: 'Accept it into the baseline: it stops alerting and leaves the incident',
             onclick: function () {
@@ -3228,9 +3264,9 @@
           el('button', { class: 'btn btn-small', type: 'button', text: 'Use it', onclick: function () { note.value = drafts[inc.id] = String(story.closing_note); } })) : null,
         closeError[inc.id] ? el('div', { class: 'warn-banner', role: 'alert', text: closeError[inc.id] }) : null,
         el('div', { class: 'item-actions' },
-          el('button', { class: 'btn btn-small btn-ok', type: 'button', text: confirming[inc.id] === 'resolved' ? 'Confirm: resolved' : 'Resolved', onclick: function () { closeAs('resolved'); } }),
-          el('button', { class: 'btn btn-small', type: 'button', text: confirming[inc.id] === 'false_alarm' ? 'Confirm: false alarm, accept all of it' : 'False alarm', onclick: function () { closeAs('false_alarm'); } }),
-          el('button', { class: 'btn btn-small', type: 'button', text: 'Save note, keep open', onclick: function () {
+          el('button', { class: 'btn btn-small btn-ok need-respond', type: 'button', text: confirming[inc.id] === 'resolved' ? 'Confirm: resolved' : 'Resolved', onclick: function () { closeAs('resolved'); } }),
+          el('button', { class: 'btn btn-small need-respond', type: 'button', text: confirming[inc.id] === 'false_alarm' ? 'Confirm: false alarm, accept all of it' : 'False alarm', onclick: function () { closeAs('false_alarm'); } }),
+          el('button', { class: 'btn btn-small need-respond', type: 'button', text: 'Save note, keep open', onclick: function () {
             post(inc, 'note', { note: note.value }).then(function () { (data.notes = data.notes || {})[inc.id] = note.value; status.textContent = 'Saved.'; }, fail);
           } }),
           status));
@@ -3559,7 +3595,7 @@
         }
         if (aiInfo.configured) {
           box.appendChild(el('p', { class: 'muted', text: 'Have ' + String(aiInfo.model) + ' explain these results in plain English and suggest answers for the items waiting for review. Secrets are masked before anything is sent.' }));
-          box.appendChild(el('button', { class: 'btn btn-primary', type: 'button', text: 'Explain with AI', onclick: ask }));
+          box.appendChild(el('button', { class: 'btn btn-primary need-respond', type: 'button', text: 'Explain with AI', onclick: ask }));
         } else {
           box.appendChild(el('p', { class: 'muted', text: aiInfo.error ? 'AI is set up but not working: ' + aiInfo.error :
             'AI explanations are off. To turn them on, run driftkey init in a terminal (it sets up a free local Ollama model, Claude or OpenAI), then restart the dashboard.' }));
@@ -3588,7 +3624,7 @@
         box.appendChild(el('p', null, 'Suggestions for the items waiting for review: ' + c.normal + (c.normal === 1 ? ' looks' : ' look') + ' normal, ' + c.suspicious + (c.suspicious === 1 ? ' looks' : ' look') + ' suspicious, ' + c.unsure + (c.unsure === 1 ? ' needs' : ' need') + ' your confirmation. ',
           el('a', { href: triageHref(scan.target), text: 'See them under Baseline' })));
       }
-      if (aiInfo.configured) box.appendChild(el('div', { class: 'item-actions' }, el('button', { class: 'btn btn-small', type: 'button', text: 'Ask again', onclick: ask })));
+      if (aiInfo.configured) box.appendChild(el('div', { class: 'item-actions need-respond' }, el('button', { class: 'btn btn-small', type: 'button', text: 'Ask again', onclick: ask })));
       box.appendChild(own);
     }
 
@@ -3830,7 +3866,7 @@
         el('div', { class: 'actions' },
           el('button', { class: 'btn', type: 'button', text: 'Host history', onclick: function () { go(hostHref(scan.target)); } }),
           el('button', {
-            class: 'btn', type: 'button', disabled: isRunning(scan.target), text: 'Rescan',
+            class: 'btn need-respond', type: 'button', disabled: isRunning(scan.target), text: 'Rescan',
             onclick: function () { startScan(scan.target); }
           }),
           el('button', { class: 'btn', type: 'button', text: 'Export JSON', onclick: function () { exportJSON(scan); } }))),
@@ -4086,7 +4122,11 @@
   function init() {
     applyTheme(savedTheme());
     initToken();
-    if (!token) { showAuthScreen(); return; }
+    if (token) { start(); return; }
+    findSession().then(function (ok) { if (ok) start(); else showAuthScreen(); });
+  }
+
+  function start() {
     window.addEventListener('hashchange', function () {
       // A fresh private link pasted into an open tab: take its token.
       if (/(?:^#|&)token=/.test(location.hash || '')) { initToken(); location.reload(); }
