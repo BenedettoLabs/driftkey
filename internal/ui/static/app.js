@@ -98,6 +98,8 @@
   function useSession(s) {
     session = s;
     document.body.setAttribute('data-level', String(Number(s.level) || 1));
+    var before = $('banner');
+    if (s.notice && before) before.parentNode.insertBefore(el('div', { class: 'banner banner-info', role: 'status', text: String(s.notice) }), before);
     if (!ownPath(s.account)) return;
     var a = el('a', { class: 'btn btn-small', text: String(s.name) });
     a.setAttribute('href', s.account);

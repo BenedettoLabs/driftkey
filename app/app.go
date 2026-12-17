@@ -50,6 +50,8 @@ type Session struct {
 	SignIn string `json:"sign_in"`
 	// Account, if set, is a page linked under the person's name.
 	Account string `json:"account,omitempty"`
+	// Notice, if set, is shown under the navigation.
+	Notice string `json:"notice,omitempty"`
 }
 
 // Main runs the command line and returns its exit code.
