@@ -13,6 +13,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -127,7 +128,7 @@ func (d *Dashboard) Assistant(p Person) http.Handler {
 	// The localhost check is for servers without a sign-in; behind a proxy
 	// on the same machine it would refuse the public name.
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s },
-		&mcp.StreamableHTTPOptions{DisableLocalhostProtection: true})
+		&mcp.StreamableHTTPOptions{DisableLocalhostProtection: true, SessionTimeout: time.Hour})
 	d.assistants[p] = h
 	return h
 }
