@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/BenedettoLabs/driftkey/internal/mcpserver"
+	"github.com/BenedettoLabs/driftkey/internal/store"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -47,6 +49,7 @@ type globalOpts struct {
 func Execute() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	ctx = store.WithActor(ctx, mcpserver.LocalUser())
 
 	root := newRootCmd()
 	if err := root.ExecuteContext(ctx); err != nil {

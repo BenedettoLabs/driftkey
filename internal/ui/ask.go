@@ -11,6 +11,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/fleet"
 	"github.com/BenedettoLabs/driftkey/internal/mcpserver"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
+	"github.com/BenedettoLabs/driftkey/internal/store"
 )
 
 // handleAskSchema tells the Ask page what a structured search can use.
@@ -80,12 +81,12 @@ func (s *Server) handleAsk(r *http.Request) (int, any) {
 	})
 	if req.Question != "" && !errors.Is(err, scan.ErrNeedAI) {
 		_ = scan.RecordAsk(r.Context(), s.opts.Store, askOrEmpty(ans, req.Question), err,
-			scan.AskLog{Who: mcpserver.LocalUser(), Client: DashboardClient, Session: "dashboard", Thread: title})
+			scan.AskLog{Who: store.Actor(r.Context()), Client: DashboardClient, Session: "dashboard", Thread: title})
 	}
 	// A search built by hand is kept too, so it shows with recent questions.
 	if req.Question == "" && err == nil {
 		_ = scan.RecordAsk(r.Context(), s.opts.Store, builtSearch(ans), nil,
-			scan.AskLog{Who: mcpserver.LocalUser(), Client: DashboardClient, Session: "dashboard", Thread: "Searches without AI"})
+			scan.AskLog{Who: store.Actor(r.Context()), Client: DashboardClient, Session: "dashboard", Thread: "Searches without AI"})
 	}
 	switch {
 	case errors.Is(err, scan.ErrNeedAI):

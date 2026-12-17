@@ -181,6 +181,9 @@ func (s *Server) handleCheck(r *http.Request) (int, any) {
 	if err := validTarget(target); err != nil {
 		return http.StatusBadRequest, apiError(err.Error())
 	}
+	if !isAdmin(r.Context()) && !s.savedHost(r.Context(), target) {
+		return http.StatusForbidden, apiError("only an admin can connect to a host that is not saved yet")
+	}
 	select {
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()

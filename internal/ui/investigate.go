@@ -8,6 +8,7 @@ import (
 
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
+	"github.com/BenedettoLabs/driftkey/internal/store"
 	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
@@ -109,7 +110,10 @@ func (s *Server) handleRunInvestigation(r *http.Request) (int, any) {
 		return http.StatusBadRequest, apiError("approve between 1 and 8 checks")
 	}
 	approve := req.Approve
+	// The work outlives the request, so carry the approver into it.
+	who := store.Actor(r.Context())
 	s.investigate(inv.ID, func(ctx context.Context, inv *scan.Investigation, p ai.Provider) error {
+		ctx = store.WithActor(ctx, who)
 		if err := inv.Run(ctx, s.opts.FollowUp, approve); err != nil {
 			return err
 		}

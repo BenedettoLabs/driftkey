@@ -10,7 +10,6 @@ package ui
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -66,6 +65,9 @@ type Options struct {
 	// FollowUp runs follow-up checks on a host; tests replace it. Defaults
 	// to scan.SSHRunner.
 	FollowUp scan.Runner
+	// Authenticate says who sent a request. Defaults to the per-run token,
+	// which may do everything.
+	Authenticate func(*http.Request) (Person, bool)
 }
 
 // Scan is one entry in the scan history.
@@ -116,6 +118,9 @@ type Server struct {
 	investigating map[string]bool
 	sched         *scheduler
 
+	// access records the level each API route needs.
+	access map[string]Level
+
 	mu     sync.Mutex
 	nextID int
 	scans  []*Scan // oldest first
@@ -140,7 +145,7 @@ func New(o Options) (*Server, error) {
 		return nil, err
 	}
 	lifetime, stop := context.WithCancel(context.Background())
-	return &Server{opts: o, token: hex.EncodeToString(b), slots: make(chan struct{}, maxConcurrent), nextID: 1, sched: newScheduler(),
+	return &Server{opts: o, token: hex.EncodeToString(b), slots: make(chan struct{}, maxConcurrent), access: map[string]Level{}, nextID: 1, sched: newScheduler(),
 		lifetime: lifetime, stop: stop, profiling: map[int64]bool{}, telling: map[string]bool{}, investigating: map[string]bool{}, tellFailed: map[string]string{}, profileSlot: make(chan struct{}, 1)}, nil
 }
 
@@ -153,63 +158,63 @@ func (s *Server) Handler(addr string) http.Handler {
 	static, _ := fs.Sub(staticFiles, "static")
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(static))
-	mux.HandleFunc("GET /api/info", s.api(s.handleInfo))
-	mux.HandleFunc("PUT /api/settings/ai", s.api(s.handleSetAIMode))
-	mux.HandleFunc("PUT /api/settings/theme", s.api(s.handleSetTheme))
-	mux.HandleFunc("GET /api/settings", s.api(s.handleSettings))
-	mux.HandleFunc("PUT /api/settings/alerts", s.api(s.handleSetAlerts))
-	mux.HandleFunc("DELETE /api/settings/alerts", s.api(s.handleResetAlerts))
-	mux.HandleFunc("PUT /api/settings/data", s.api(s.handleSetData))
-	mux.HandleFunc("PUT /api/settings/model", s.api(s.handleSetModel))
-	mux.HandleFunc("DELETE /api/settings/model", s.api(s.handleResetModel))
-	mux.HandleFunc("POST /api/settings/model/test", s.api(s.handleTestModel))
-	mux.HandleFunc("GET /api/hosts", s.api(s.handleHosts))
-	mux.HandleFunc("GET /api/alerts", s.api(s.handleAlerts))
-	mux.HandleFunc("POST /api/alerts/decisions", s.api(s.handleGroupDecision))
-	mux.HandleFunc("GET /api/review", s.api(s.handleFleetReview))
-	mux.HandleFunc("POST /api/review/decisions", s.api(s.handleFleetDecision))
-	mux.HandleFunc("GET /api/incidents", s.api(s.handleIncidents))
-	mux.HandleFunc("POST /api/incidents/{id}/story", s.api(s.handleTellIncident))
-	mux.HandleFunc("GET /api/incidents/{id}/report", s.api(s.handleIncidentReport))
-	mux.HandleFunc("POST /api/incidents/{id}/done", s.api(s.handleStepDone))
-	mux.HandleFunc("POST /api/incidents/{id}/normal", s.api(s.handleStepNormal))
-	mux.HandleFunc("POST /api/incidents/{id}/note", s.api(s.handleCaseNote))
-	mux.HandleFunc("POST /api/incidents/{id}/close", s.api(s.handleCloseIncident))
-	mux.HandleFunc("GET /api/closed/{n}/report", s.api(s.handleClosedReport))
-	mux.HandleFunc("GET /api/investigations", s.api(s.handleInvestigation))
-	mux.HandleFunc("POST /api/investigations", s.api(s.handleStartInvestigation))
-	mux.HandleFunc("POST /api/investigations/{id}/run", s.api(s.handleRunInvestigation))
-	mux.HandleFunc("GET /api/assistant", s.api(s.handleThreads))
-	mux.HandleFunc("GET /api/activity", s.api(s.handleActivity))
-	mux.HandleFunc("GET /api/activity/{id}", s.api(s.handleActivityItem))
-	mux.HandleFunc("GET /api/ask", s.api(s.handleAskSchema))
-	mux.HandleFunc("POST /api/ask", s.api(s.handleAsk))
-	mux.HandleFunc("GET /api/groups", s.api(s.handleGroups))
-	mux.HandleFunc("POST /api/groups", s.api(s.handleCreateGroup))
-	mux.HandleFunc("PUT /api/groups/{id}/members", s.api(s.handleGroupMembers))
-	mux.HandleFunc("DELETE /api/groups/{id}", s.api(s.handleDeleteGroup))
-	mux.HandleFunc("POST /api/groups/{id}/scan", s.api(s.handleScanGroup))
-	mux.HandleFunc("POST /api/schedules", s.api(s.handleCreateSchedule))
-	mux.HandleFunc("DELETE /api/schedules/{id}", s.api(s.handleDeleteSchedule))
-	mux.HandleFunc("GET /api/inventory", s.api(s.handleInventory))
-	mux.HandleFunc("POST /api/inventory", s.api(s.handleSaveHost))
-	mux.HandleFunc("DELETE /api/inventory/{name}", s.api(s.handleDeleteHost))
-	mux.HandleFunc("DELETE /api/hosts/{target}", s.api(s.handleRemoveHost))
-	mux.HandleFunc("POST /api/inventory/import", s.api(s.handleImport))
-	mux.HandleFunc("POST /api/check", s.api(s.handleCheck))
-	mux.HandleFunc("POST /api/setup", s.api(s.handleSetup))
-	mux.HandleFunc("POST /api/alerting/test", s.api(s.handleTestAlert))
-	mux.HandleFunc("GET /api/scans", s.api(s.handleListScans))
-	mux.HandleFunc("POST /api/scans", s.api(s.handleScan))
-	mux.HandleFunc("GET /api/scans/{id}", s.api(s.handleGetScan))
-	mux.HandleFunc("POST /api/scans/{id}/ai", s.api(s.handleExplain))
-	mux.HandleFunc("GET /api/hosts/{target}/scans", s.api(s.handleHostScans))
-	mux.HandleFunc("GET /api/hosts/{target}/profile", s.api(s.handleProfile))
-	mux.HandleFunc("POST /api/hosts/{target}/profile", s.api(s.handleMakeProfile))
-	mux.HandleFunc("PUT /api/hosts/{target}/role", s.api(s.handleSetRole))
-	mux.HandleFunc("POST /api/hosts/{target}/groups", s.api(s.handleAddToGroup))
-	mux.HandleFunc("GET /api/hosts/{target}/baseline", s.api(s.handleBaseline))
-	mux.HandleFunc("POST /api/hosts/{target}/baseline/decisions", s.api(s.handleDecisions))
+	s.route(mux, "GET /api/info", LevelRead, s.handleInfo)
+	s.route(mux, "PUT /api/settings/ai", LevelAdmin, s.handleSetAIMode)
+	s.route(mux, "PUT /api/settings/theme", LevelAdmin, s.handleSetTheme)
+	s.route(mux, "GET /api/settings", LevelAdmin, s.handleSettings)
+	s.route(mux, "PUT /api/settings/alerts", LevelAdmin, s.handleSetAlerts)
+	s.route(mux, "DELETE /api/settings/alerts", LevelAdmin, s.handleResetAlerts)
+	s.route(mux, "PUT /api/settings/data", LevelAdmin, s.handleSetData)
+	s.route(mux, "PUT /api/settings/model", LevelAdmin, s.handleSetModel)
+	s.route(mux, "DELETE /api/settings/model", LevelAdmin, s.handleResetModel)
+	s.route(mux, "POST /api/settings/model/test", LevelAdmin, s.handleTestModel)
+	s.route(mux, "GET /api/hosts", LevelRead, s.handleHosts)
+	s.route(mux, "GET /api/alerts", LevelRead, s.handleAlerts)
+	s.route(mux, "POST /api/alerts/decisions", LevelRespond, s.handleGroupDecision)
+	s.route(mux, "GET /api/review", LevelRead, s.handleFleetReview)
+	s.route(mux, "POST /api/review/decisions", LevelRespond, s.handleFleetDecision)
+	s.route(mux, "GET /api/incidents", LevelRead, s.handleIncidents)
+	s.route(mux, "POST /api/incidents/{id}/story", LevelRespond, s.handleTellIncident)
+	s.route(mux, "GET /api/incidents/{id}/report", LevelRead, s.handleIncidentReport)
+	s.route(mux, "POST /api/incidents/{id}/done", LevelRespond, s.handleStepDone)
+	s.route(mux, "POST /api/incidents/{id}/normal", LevelRespond, s.handleStepNormal)
+	s.route(mux, "POST /api/incidents/{id}/note", LevelRespond, s.handleCaseNote)
+	s.route(mux, "POST /api/incidents/{id}/close", LevelRespond, s.handleCloseIncident)
+	s.route(mux, "GET /api/closed/{n}/report", LevelRead, s.handleClosedReport)
+	s.route(mux, "GET /api/investigations", LevelRead, s.handleInvestigation)
+	s.route(mux, "POST /api/investigations", LevelRespond, s.handleStartInvestigation)
+	s.route(mux, "POST /api/investigations/{id}/run", LevelRespond, s.handleRunInvestigation)
+	s.route(mux, "GET /api/assistant", LevelRead, s.handleThreads)
+	s.route(mux, "GET /api/activity", LevelRead, s.handleActivity)
+	s.route(mux, "GET /api/activity/{id}", LevelRead, s.handleActivityItem)
+	s.route(mux, "GET /api/ask", LevelRead, s.handleAskSchema)
+	s.route(mux, "POST /api/ask", LevelRead, s.handleAsk)
+	s.route(mux, "GET /api/groups", LevelRead, s.handleGroups)
+	s.route(mux, "POST /api/groups", LevelAdmin, s.handleCreateGroup)
+	s.route(mux, "PUT /api/groups/{id}/members", LevelAdmin, s.handleGroupMembers)
+	s.route(mux, "DELETE /api/groups/{id}", LevelAdmin, s.handleDeleteGroup)
+	s.route(mux, "POST /api/groups/{id}/scan", LevelRespond, s.handleScanGroup)
+	s.route(mux, "POST /api/schedules", LevelAdmin, s.handleCreateSchedule)
+	s.route(mux, "DELETE /api/schedules/{id}", LevelAdmin, s.handleDeleteSchedule)
+	s.route(mux, "GET /api/inventory", LevelRead, s.handleInventory)
+	s.route(mux, "POST /api/inventory", LevelAdmin, s.handleSaveHost)
+	s.route(mux, "DELETE /api/inventory/{name}", LevelAdmin, s.handleDeleteHost)
+	s.route(mux, "DELETE /api/hosts/{target}", LevelAdmin, s.handleRemoveHost)
+	s.route(mux, "POST /api/inventory/import", LevelAdmin, s.handleImport)
+	s.route(mux, "POST /api/check", LevelRespond, s.handleCheck)
+	s.route(mux, "POST /api/setup", LevelAdmin, s.handleSetup)
+	s.route(mux, "POST /api/alerting/test", LevelAdmin, s.handleTestAlert)
+	s.route(mux, "GET /api/scans", LevelRead, s.handleListScans)
+	s.route(mux, "POST /api/scans", LevelRespond, s.handleScan)
+	s.route(mux, "GET /api/scans/{id}", LevelRead, s.handleGetScan)
+	s.route(mux, "POST /api/scans/{id}/ai", LevelRespond, s.handleExplain)
+	s.route(mux, "GET /api/hosts/{target}/scans", LevelRead, s.handleHostScans)
+	s.route(mux, "GET /api/hosts/{target}/profile", LevelRead, s.handleProfile)
+	s.route(mux, "POST /api/hosts/{target}/profile", LevelRespond, s.handleMakeProfile)
+	s.route(mux, "PUT /api/hosts/{target}/role", LevelRespond, s.handleSetRole)
+	s.route(mux, "POST /api/hosts/{target}/groups", LevelAdmin, s.handleAddToGroup)
+	s.route(mux, "GET /api/hosts/{target}/baseline", LevelRead, s.handleBaseline)
+	s.route(mux, "POST /api/hosts/{target}/baseline/decisions", LevelRespond, s.handleDecisions)
 	return s.guard(addr, mux)
 }
 
@@ -234,19 +239,6 @@ func (s *Server) guard(addr string, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// api wraps a JSON handler with the token check.
-func (s *Server) api(fn func(*http.Request) (int, any)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		got := r.Header.Get(TokenHeader)
-		if subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
-			writeJSON(w, http.StatusUnauthorized, apiError("missing or wrong token: open the link that `driftkey ui` printed"))
-			return
-		}
-		code, body := fn(r)
-		writeJSON(w, code, body)
-	}
 }
 
 func (s *Server) handleInfo(r *http.Request) (int, any) {
@@ -448,6 +440,10 @@ func (s *Server) handleScan(r *http.Request) (int, any) {
 	target := strings.TrimSpace(req.Target)
 	if err := validTarget(target); err != nil {
 		return http.StatusBadRequest, apiError(err.Error())
+	}
+
+	if !isAdmin(r.Context()) && !s.savedHost(r.Context(), target) {
+		return http.StatusForbidden, apiError("only an admin can scan a host that is not saved yet")
 	}
 
 	select {

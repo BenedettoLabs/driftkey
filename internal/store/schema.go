@@ -192,4 +192,9 @@ var migrations = []string{
 		AND NOT EXISTS (SELECT 1 FROM managed_hosts WHERE name = (SELECT target FROM hosts WHERE id = NEW.host_id))
 		AND (SELECT COUNT(*) FROM managed_hosts) >= 25
 	BEGIN SELECT RAISE(ABORT, 'host limit'); END;`,
+	// 15: who made each decision; empty for Driftkey itself and for what
+	// was decided before this step.
+	`ALTER TABLE baseline_items ADD COLUMN decided_by TEXT NOT NULL DEFAULT '';
+	ALTER TABLE incident_cases ADD COLUMN by_who TEXT NOT NULL DEFAULT '';
+	ALTER TABLE response_done ADD COLUMN by_who TEXT NOT NULL DEFAULT '';`,
 }

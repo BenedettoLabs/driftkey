@@ -33,7 +33,7 @@ func (s *Store) SetStepDone(ctx context.Context, step string, done bool) error {
 	}
 	q, args := `DELETE FROM response_done WHERE step = ?`, []any{step}
 	if done {
-		q, args = `INSERT OR IGNORE INTO response_done(step, at) VALUES (?,?)`, []any{step, ms(time.Now())}
+		q, args = `INSERT OR IGNORE INTO response_done(step, at, by_who) VALUES (?,?,?)`, []any{step, ms(time.Now()), Actor(ctx)}
 	}
 	_, err := s.db.ExecContext(ctx, q, args...)
 	return err
@@ -59,6 +59,7 @@ type Case struct {
 	Note       string
 	Data       json.RawMessage
 	At         time.Time
+	By         string // who wrote the note or closed it
 }
 
 func checkCase(incidentID, note string) error {
@@ -80,8 +81,8 @@ func (s *Store) SetCaseNote(ctx context.Context, incidentID, note string) error 
 		if note == "" {
 			return nil
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO incident_cases(incident_id, status, note, updated_at) VALUES (?,'open',?,?)`,
-			incidentID, note, ms(time.Now()))
+		_, err := tx.ExecContext(ctx, `INSERT INTO incident_cases(incident_id, status, note, updated_at, by_who) VALUES (?,'open',?,?,?)`,
+			incidentID, note, ms(time.Now()), Actor(ctx))
 		return err
 	})
 }
@@ -124,8 +125,8 @@ func (s *Store) CloseCase(ctx context.Context, incidentID, status, note string, 
 		if _, err := tx.ExecContext(ctx, `DELETE FROM investigations WHERE scope=?`, "incident:"+incidentID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO incident_cases(incident_id, status, note, data_json, updated_at) VALUES (?,?,?,?,?)`,
-			incidentID, status, note, string(data), ms(time.Now())); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO incident_cases(incident_id, status, note, data_json, updated_at, by_who) VALUES (?,?,?,?,?,?)`,
+			incidentID, status, note, string(data), ms(time.Now()), Actor(ctx)); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM incident_cases WHERE status<>'open' AND id NOT IN
@@ -141,7 +142,7 @@ func (s *Store) ClosedCases(ctx context.Context) ([]Case, error) {
 
 // cases reads incident records; where is a constant condition.
 func (s *Store) cases(ctx context.Context, where string) ([]Case, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, incident_id, status, note, data_json, updated_at FROM incident_cases WHERE `+where+` ORDER BY id DESC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, incident_id, status, note, data_json, updated_at, by_who FROM incident_cases WHERE `+where+` ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +152,7 @@ func (s *Store) cases(ctx context.Context, where string) ([]Case, error) {
 		var c Case
 		var data string
 		var at int64
-		if err := rows.Scan(&c.ID, &c.IncidentID, &c.Status, &c.Note, &data, &at); err != nil {
+		if err := rows.Scan(&c.ID, &c.IncidentID, &c.Status, &c.Note, &data, &at, &c.By); err != nil {
 			return nil, err
 		}
 		c.Data, c.At = json.RawMessage(data), fromMS(at)

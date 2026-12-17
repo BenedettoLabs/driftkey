@@ -79,9 +79,11 @@ type Round struct {
 	ProposedBy string        `json:"proposed_by"` // a model name, or "rules"
 	// Dropped counts proposals refused because they named something
 	// Driftkey had not seen on the host, or a check that does not exist.
-	Dropped  int                   `json:"dropped,omitempty"`
-	Results  []FollowResult        `json:"results"`
-	Analysis *agent.FollowAnalysis `json:"analysis,omitempty"`
+	Dropped int `json:"dropped,omitempty"`
+	// ApprovedBy is who let these checks run.
+	ApprovedBy string                `json:"approved_by,omitempty"`
+	Results    []FollowResult        `json:"results"`
+	Analysis   *agent.FollowAnalysis `json:"analysis,omitempty"`
 }
 
 // Investigation is a saved follow-up investigation.
@@ -426,6 +428,7 @@ func (inv *Investigation) Run(ctx context.Context, run Runner, approve []int) er
 	if len(picked) == 0 {
 		return errors.New("approve at least one check")
 	}
+	r.ApprovedBy = store.Actor(ctx)
 	byHost := map[string][]int{}
 	var order []string
 	for i := range r.Proposed {
