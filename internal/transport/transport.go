@@ -147,3 +147,15 @@ func shellQuote(s string) string {
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
+
+// Action builds a Command from a fixed shell script that takes its values as
+// positional arguments ($1, $2, ...). The values are quoted, never spliced
+// into the script, and the script must be a Go constant.
+//
+// It is for programs that embed Driftkey and run their own reviewed scripts.
+// Driftkey's dashboard, scans, checks and assistant tools never call it; a
+// test (TestActionIsOnlyForEmbedders) fails if they do.
+func Action(id, body string, args []string, needsRoot bool) Command {
+	argv := append([]string{"sh", "-c", body, "sh"}, args...)
+	return Command{id: id, argv: argv, needsRoot: needsRoot}
+}

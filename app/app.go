@@ -11,6 +11,7 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"net/http"
 	"sync"
 	"time"
@@ -85,6 +86,7 @@ type Dashboard struct {
 	handler http.Handler
 	redact  bool
 	save    string
+	runner  scan.Runner
 
 	mu         sync.Mutex
 	assistants map[Person]http.Handler
@@ -106,7 +108,8 @@ func Open(ctx context.Context, o Options) (*Dashboard, error) {
 		return nil, err
 	}
 	return &Dashboard{store: st, server: srv, handler: srv.Handler("127.0.0.1:0"),
-		redact: cfg.AI.Redact, save: cfg.MCP.SaveAnswers, assistants: map[Person]http.Handler{}}, nil
+		redact: cfg.AI.Redact, save: cfg.MCP.SaveAnswers,
+		runner: scan.SSHRunner(cfg, st, o.SSHConfigs), assistants: map[Person]http.Handler{}}, nil
 }
 
 // Handler serves the pages and the API.
