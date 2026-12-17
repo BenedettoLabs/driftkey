@@ -9,19 +9,19 @@ import (
 )
 
 // DoneSteps returns the response steps the person has ticked off.
-func (s *Store) DoneSteps(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT step FROM response_done`)
+func (s *Store) DoneSteps(ctx context.Context) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT step, by_who FROM response_done`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]bool{}
+	out := map[string]string{}
 	for rows.Next() {
-		var k string
-		if err := rows.Scan(&k); err != nil {
+		var k, by string
+		if err := rows.Scan(&k, &by); err != nil {
 			return nil, err
 		}
-		out[k] = true
+		out[k] = by
 	}
 	return out, rows.Err()
 }

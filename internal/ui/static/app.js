@@ -81,6 +81,9 @@
     $('auth-screen').hidden = false;
   }
 
+  // byName says who did something, where several people share the dashboard.
+  function byName(who) { return session && who ? ' · by ' + String(who) : ''; }
+
   function setupHint() {
     return session ? 'make a token on your account page, under your name' : 'run driftkey mcp --setup for the settings';
   }
@@ -3233,6 +3236,7 @@
                     function (err) { box.checked = !box.checked; fail(err); });
                 } }),
                 ' Done on ', el('span', { class: 'mono', text: String(a.target) }),
+                a.done && a.done_by ? el('span', { class: 'muted', text: byName(a.done_by) }) : null,
                 a.gone ? el('span', { class: 'muted', text: ' (no longer seen)' }) : null);
             })),
             same ? fix(g[0], '') : g.map(function (a) { return fix(a, ' on ' + a.target); }));
@@ -3283,7 +3287,7 @@
           return el('li', null,
             el('div', null, el('span', { class: 'chip', text: c.status === 'resolved' ? 'Resolved' : 'False alarm' }), ' ',
               el('span', { text: String(c.title || '') }), ' ',
-              el('span', { class: 'muted small', title: fmtTime(c.at), text: plural((c.hosts || []).length, 'host') + ' · ' + relTime(c.at) })),
+              el('span', { class: 'muted small', title: fmtTime(c.at), text: plural((c.hosts || []).length, 'host') + ' · ' + relTime(c.at) + byName(c.by) })),
             c.note ? el('div', { class: 'small', text: String(c.note) }) : null,
             el('button', { class: 'btn btn-small', type: 'button', text: 'Download report', onclick: function () {
               api('/api/closed/' + encodeURIComponent(c.id) + '/report').then(saveMarkdown, function (err) { msg.textContent = err.message; });

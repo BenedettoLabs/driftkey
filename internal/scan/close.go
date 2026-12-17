@@ -140,6 +140,7 @@ type Closed struct {
 	Status string    `json:"status"`
 	Note   string    `json:"note"`
 	At     time.Time `json:"at"`
+	By     string    `json:"by,omitempty"` // who closed it
 	ClosedRecord
 }
 
@@ -151,7 +152,7 @@ func ClosedIncidents(ctx context.Context, st *store.Store) ([]Closed, error) {
 	}
 	out := []Closed{}
 	for _, c := range cases {
-		x := Closed{ID: c.ID, Status: c.Status, Note: c.Note, At: c.At}
+		x := Closed{ID: c.ID, Status: c.Status, Note: c.Note, At: c.At, By: c.By}
 		if err := json.Unmarshal(c.Data, &x.ClosedRecord); err != nil {
 			continue
 		}
