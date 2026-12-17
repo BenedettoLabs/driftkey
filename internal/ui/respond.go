@@ -110,6 +110,8 @@ func (s *Server) handleCaseNote(r *http.Request) (int, any) {
 }
 
 func (s *Server) handleCloseIncident(r *http.Request) (int, any) {
+	s.closing.Lock()
+	defer s.closing.Unlock()
 	inc, code, body := s.incidentFor(r.Context(), r.PathValue("id"))
 	if body != nil {
 		return code, body

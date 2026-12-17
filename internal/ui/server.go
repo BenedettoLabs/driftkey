@@ -124,6 +124,10 @@ type Server struct {
 	investigating map[string]bool
 	sched         *scheduler
 
+	// closing lets one close at a time, so two people closing the same
+	// incident make one record.
+	closing sync.Mutex
+
 	// access records the level each API route needs.
 	access map[string]Level
 

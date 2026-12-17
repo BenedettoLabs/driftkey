@@ -121,7 +121,17 @@ func TestRespondAndClose(t *testing.T) {
 	if len(r.Incidents) != 1 {
 		t.Fatalf("a returning key raised no incident: %+v", r)
 	}
-	post("/api/incidents/"+r.Incidents[0].ID+"/close", `{"status":"false_alarm","note":"ours"}`, 200)
+	// Two people close it at once: one record, and the other is told.
+	codes := make(chan int, 2)
+	path := "/api/incidents/" + r.Incidents[0].ID + "/close"
+	for range 2 {
+		go func() {
+			codes <- do(t, h, "POST", path, s.Token(), testAddr, `{"status":"false_alarm","note":"ours"}`).Code
+		}()
+	}
+	if a, b := <-codes, <-codes; min(a, b) != 200 || max(a, b) != 404 {
+		t.Fatalf("closing twice at once = %d and %d", a, b)
+	}
 	for _, n := range []string{"a", "b"} {
 		process(n, "SHA256:attacker")
 	}
