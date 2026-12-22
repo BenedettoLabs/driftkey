@@ -124,7 +124,9 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   Someone with root can change the log. In the plain files (not the journal) other accounts on
   the host may be able to write made-up lines, which can also hide guessing. Guessing from many addresses at once (such as an IPv6 network), or with
   more than 6 hours between tries, is not noticed, nor is a guessed password used later from
-  another address. Without root the log can usually not be read; the incident then says so.
+  another address. Logins that keep following about the same number of wrong passwords, and
+  logins from a private address that mostly tries other accounts, are one finding a month; once
+  you accept it, a similar attack from that address is not raised again until the next month. Without root the log can usually not be read; the incident then says so.
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
   A program that overwrites its own environment, as Redis and some other servers do,
   hides its `LD_PRELOAD` setting from P8.

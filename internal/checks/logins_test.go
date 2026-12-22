@@ -2,6 +2,7 @@ package checks
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,30 +62,44 @@ func TestGuessedLogin(t *testing.T) {
 }
 
 func TestGuessedLoginAgain(t *testing.T) {
-	keys := func(times, days, least int, worst, latest [2]int) string {
-		tr := func(x [2]int) collect.GuessTry {
-			return collect.GuessTry{Failures: x[0], Names: 1, Own: x[0], Stamp: strconv.Itoa(x[1])}
+	day := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	type tr struct{ fails, names, own, day int }
+	keys := func(addr string, shared bool, times, days, least int, worst, latest tr) string {
+		try := func(x tr) collect.GuessTry {
+			return collect.GuessTry{Failures: x.fails, Names: x.names, Own: x.own, At: day.AddDate(0, 0, x.day), Stamp: strconv.Itoa(x.day)}
 		}
 		s := ""
 		for _, f := range (guessedLogin{}).Run(collect.Facts{Logins: &collect.LoginLog{Guessed: []collect.GuessedLogin{
-			{User: "u", Address: "10.0.0.5", Times: times, Days: days, Least: least, Worst: tr(worst), Latest: tr(latest)}}}}) {
-			s += f.Key[len("L1:u:10.0.0.5"):] + string(f.Severity) + " "
+			{User: "u", Address: addr, Shared: shared, Times: times, Days: days, Least: least, Worst: try(worst), Latest: try(latest)}}}}) {
+			s += strings.TrimPrefix(f.Key, "L1:u:"+addr) + "=" + string(f.Severity) + " "
 		}
 		return s
 	}
-	for _, c := range []struct{ got, want string }{
-		// A second attack is a finding of its own.
-		{keys(2, 2, 40, [2]int{500, 1}, [2]int{40, 2}), ":1high :2high "},
-		// The same few failures every day, or many times a day, are one.
-		{keys(3, 3, 12, [2]int{14, 1}, [2]int{12, 3}), ":oftenmedium "},
-		{keys(4, 3, 12, [2]int{14, 1}, [2]int{13, 4}), ":oftenmedium "},
-		{keys(30, 1, 12, [2]int{12, 1}, [2]int{12, 30}), ":oftenmedium "},
-		// A real attack before or after the habit stands apart.
-		{keys(3, 3, 10, [2]int{45, 1}, [2]int{10, 3}), ":1high :oftenmedium "},
-		{keys(4, 4, 10, [2]int{45, 4}, [2]int{45, 4}), ":4high "},
+	const private, public = "10.0.0.5", "203.0.113.5"
+	for _, c := range []struct{ name, got, want string }{
+		{"a second attack", keys(private, false, 2, 2, 40, tr{500, 1, 500, 1}, tr{40, 1, 40, 2}), ":1=high :2=high "},
+		{"every day", keys(private, false, 3, 3, 12, tr{14, 1, 14, 1}, tr{13, 1, 13, 3}), ":often:2026-12=medium "},
+		{"many times a day", keys(private, false, 30, 1, 12, tr{12, 1, 12, 1}, tr{12, 1, 12, 1}), ":often:2026-12=medium "},
+		{"every day, 60 failures", keys(public, false, 4, 4, 60, tr{61, 1, 61, 1}, tr{60, 1, 60, 4}), ":often:2026-12=critical "},
+		{"attack before the habit", keys(private, false, 3, 3, 10, tr{45, 1, 45, 1}, tr{10, 1, 10, 3}), ":1=high :often:2026-12=medium "},
+		{"attack after the habit", keys(private, false, 4, 4, 10, tr{45, 1, 45, 4}, tr{45, 1, 45, 4}), ":4=high "},
+		{"root behind a noisy proxy", keys(private, false, 4, 4, 30, tr{300, 21, 10, 2}, tr{90, 21, 10, 4}), ":often:2026-12=critical "},
+		{"spray from the internet", keys(public, true, 1, 1, 500, tr{500, 50, 0, 1}, tr{500, 50, 0, 1}), ":others:1=high "},
+		{"spray again next month", keys(public, true, 1, 1, 500, tr{500, 50, 0, 38}, tr{500, 50, 0, 38}), ":others:38=high "},
 	} {
 		if c.got != c.want {
-			t.Errorf("got %s want %s", c.got, c.want)
+			t.Errorf("%s: got %s want %s", c.name, c.got, c.want)
 		}
+	}
+	// A spray after the account's own typos is not hidden by them.
+	at := func(d int, x tr) collect.GuessedLogin {
+		try := collect.GuessTry{Failures: x.fails, Names: x.names, Own: x.own, At: day.AddDate(0, 0, d), Stamp: strconv.Itoa(d)}
+		return collect.GuessedLogin{User: "ann", Address: public, Shared: x.own < 5, Times: 1, Days: 1, Least: x.fails, Worst: try, Latest: try}
+	}
+	run := func(gs ...collect.GuessedLogin) int {
+		return len(guessedLogin{}.Run(collect.Facts{Logins: &collect.LoginLog{Guessed: gs}}))
+	}
+	if a, b := run(at(0, tr{12, 1, 12, 0}), at(4, tr{500, 50, 0, 0})), run(at(4, tr{12, 1, 12, 0}), at(0, tr{500, 50, 0, 0})); a != 2 || b != 1 {
+		t.Errorf("spray after typos: %d findings, before: %d", a, b)
 	}
 }

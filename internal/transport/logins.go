@@ -134,7 +134,7 @@ BEGIN { off = zone(tz); year += 0; month += 0 }
   if (k in first) { count[k]++; last[k] = t }
   if (how !~ /^(password|keyboard-interactive)/ || !(a in n)) next
   if (t - lf[a] > 21600) { forget(a); next }
-  own = by[a, u] + 0; if (!((a, u) in by)) delete by[a, u]
+  own = 0; if ((a, u) in by) own = by[a, u]
   if (n[a] >= 10) got(u, a, how, own, t)
   # Typos of whoever got in are no guesses later on; what else this address
   # tried stays.

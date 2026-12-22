@@ -202,12 +202,17 @@ func TestLoginsScriptSums(t *testing.T) {
 		"every day":                     {try(day(0), "ann", 12, "ann") + try(day(1), "ann", 14, "ann") + try(day(2), "ann", 13, "ann"), "ann 0 3 3 12 14 13"},
 		"someone else got in":           {try(day(0), "invalid user x", 12, "ann"), "ann 1 1 1 12 12 12"},
 		"own login in between":          {failures(day(0), l, "root", "203.0.113.5", 10) + try(day(0).Add(time.Minute), "me", 0, "me") + try(day(0).Add(time.Hour), "root", 9, "root"), "me 1 1 1 10 10 10; root 0 1 1 19 19 19"},
+		"a stray failure of another":    {failures(day(0), l, "bob", "203.0.113.5", 1) + try(day(0).Add(time.Minute), "ann", 0, "ann") + try(day(1), "ann", 12, "ann") + try(day(2), "ann", 12, "ann"), "ann 0 2 2 12 12 12"},
 		"others cannot flush it":        {flush, "me 0 210 1 10 10 10; root 0 1 1 500 500 500"},
 		"an old line forged in between": {try(day(0), "root", 500, "root") + l(day(-9)) + " h eve: sshd\n", "root 0 1 1 500 500 500"},
 	} {
 		if got := guesses(runLogins(t, nil, c.log)); got != c.want {
 			t.Errorf("%s: got %s, want %s", name, got, c.want)
 		}
+	}
+	out := runLogins(t, nil, failures(day(0), l, "bob", "203.0.113.5", 1)+try(day(0).Add(time.Minute), "ann", 0, "ann")+try(day(1), "ann", 12, "ann"))
+	if !strings.Contains(out, "\t12\t12\t1\t12\t") {
+		t.Errorf("names after a stray failure:\n%s", out)
 	}
 	// The account that got in is counted however many names were tried.
 	names := ""

@@ -23,10 +23,10 @@ func (c guessedLogin) Run(f collect.Facts) []Finding {
 		return nil
 	}
 	type pair struct{ user, addr string }
-	direct := map[pair]bool{}
+	direct := map[pair]time.Time{}
 	for _, g := range f.Logins.Guessed {
 		if !g.Shared {
-			direct[pair{g.User, g.Address}] = true
+			direct[pair{g.User, g.Address}] = g.Latest.At
 		}
 	}
 	var out []Finding
@@ -35,16 +35,17 @@ func (c guessedLogin) Run(f collect.Facts) []Finding {
 	for _, g := range f.Logins.Guessed {
 		switch {
 		case !g.Shared:
-			out = append(out, c.guessed(g)...)
-		case direct[pair{g.User, g.Address}]:
-			// Reported already, with more to go on.
+			out = append(out, c.episodes(g, "")...)
+		case !g.Latest.At.After(direct[pair{g.User, g.Address}]):
+			// The same address guessed this account's own password after
+			// that, which is reported with more to go on.
 		case publicAddress(g.Address):
-			fd := c.finding(g, g.Worst, ":others")
-			fd.Title = "Someone logged in as " + g.User + " from " + g.Address + ", which had been guessing passwords"
-			fd.Detail = fmt.Sprintf("This address tried %d wrong passwords, %s, few or none of them for %s, and then logged in as %s with a password. "+
-				"Someone who tries one password on many accounts leaves this trace. So does an ordinary login from behind the same router as whoever was guessing.",
-				g.Worst.Failures, namesTried(g.Worst.Names), g.User, g.User)
-			out = append(out, fd)
+			for _, fd := range c.episodes(g, ":others") {
+				fd.Title = "Someone logged in as " + g.User + " from " + g.Address + ", which had been guessing passwords"
+				fd.Detail = "This address tried " + fd.Evidence["failures"] + " wrong passwords, few or none of them for " + g.User + ", and then logged in as " + g.User + " with a password. " +
+					"Someone who tries one password on many accounts leaves this trace. So does an ordinary login from behind the same router as whoever was guessing."
+				out = append(out, fd)
+			}
 		default:
 			if behind[g.Address] == nil {
 				order = append(order, g.Address)
@@ -58,7 +59,11 @@ func (c guessedLogin) Run(f collect.Facts) []Finding {
 		gs := behind[addr]
 		worst := gs[0]
 		var users []string
+		var latest time.Time
 		for _, g := range gs {
+			if g.Latest.At.After(latest) {
+				latest = g.Latest.At
+			}
 			if len(users) < 20 && !slices.Contains(users, g.User) {
 				users = append(users, g.User)
 			}
@@ -68,7 +73,7 @@ func (c guessedLogin) Run(f collect.Facts) []Finding {
 		}
 		fd := c.finding(worst, worst.Worst, "")
 		fd.Severity = Medium
-		fd.Key = "L1:" + addr + ":others"
+		fd.Key = "L1:" + addr + ":others" + month(latest)
 		fd.Title = "People log in from " + addr + ", where someone is also guessing passwords"
 		fd.Detail = fmt.Sprintf("This address tried %d wrong passwords, %s, few or none of them for the accounts that then logged in from it. "+
 			"If it is a proxy, router or jump host, the guessing may come from someone else behind it: find out who. "+
@@ -80,28 +85,38 @@ func (c guessedLogin) Run(f collect.Facts) []Finding {
 	return out
 }
 
-// guessed reports the logins of an account whose own password was tried many
-// times: the one after the most failures and the latest, each apart, so that
-// one a person has dealt with does not hide the next. A script that always
-// tries an old password first would raise a new alert every day; logins after
-// about the same few failures, again and again, are one lasting finding.
-func (c guessedLogin) guessed(g collect.GuessedLogin) []Finding {
+// month ends the key of a finding that lasts. Closing or accepting one must
+// not silence the same address for good, so it is raised again in a new month.
+func month(t time.Time) string { return ":" + t.UTC().Format("2006-01") }
+
+// episodes reports the logins of an account from one address after many wrong
+// passwords: the one after the most failures and the latest, each apart, so
+// that one a person has dealt with does not hide the next. Some do not stop: a
+// script that always tries an old password first, or people behind a proxy that
+// others guess from. Those would raise a new alert every day, so they are one
+// finding that lasts.
+func (c guessedLogin) episodes(g collect.GuessedLogin, class string) []Finding {
 	few := max(20, 2*g.Least)
-	usual := func(t collect.GuessTry) bool { return t.Names == 1 && t.Failures < 50 && t.Failures <= few }
-	habit := (g.Days >= 3 || g.Times >= 10) && usual(g.Latest)
-	var out []Finding
-	if !habit || !usual(g.Worst) {
-		out = append(out, c.finding(g, g.Worst, ":"+g.Worst.Stamp))
+	usual := func(t collect.GuessTry) bool {
+		return t.Failures <= few || t.Names != 1 && !publicAddress(g.Address)
 	}
-	if habit {
-		fd := c.finding(g, g.Latest, ":often")
-		fd.Severity = Medium
+	lasting := (g.Days >= 3 || g.Times >= 10) && usual(g.Latest)
+	var out []Finding
+	if !lasting || !usual(g.Worst) {
+		out = append(out, c.finding(g, g.Worst, class+":"+g.Worst.Stamp))
+	}
+	if lasting {
+		fd := c.finding(g, g.Latest, class+":often"+month(g.Latest.At))
+		if g.Latest.Names == 1 && g.Latest.Failures < 50 {
+			fd.Severity = Medium
+		}
 		fd.Title = "Logins as " + g.User + " from " + g.Address + " keep following wrong passwords"
-		fd.Detail = fmt.Sprintf("%d times in the last week, this address gave wrong passwords for this account and then the right one. "+
-			"A script or program with an old password does this. Find it and correct it, so that real guessing stands out. If there is no such script, treat it as guessing.", g.Times)
+		fd.Detail = fmt.Sprintf("%d times in the last week, this address gave many wrong passwords and then logged in as %s, the last time after %d, %s. "+
+			"A script or program with an old password does this, and so do people behind a proxy from which someone else is guessing. "+
+			"Find the cause and correct it, so that real guessing stands out. If you find none, treat it as guessing.", g.Times, g.User, g.Latest.Failures, namesTried(g.Latest.Names))
 		out = append(out, fd)
 	} else if g.Latest != g.Worst {
-		out = append(out, c.finding(g, g.Latest, ":"+g.Latest.Stamp))
+		out = append(out, c.finding(g, g.Latest, class+":"+g.Latest.Stamp))
 	}
 	return out
 }
