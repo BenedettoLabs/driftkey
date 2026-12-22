@@ -51,6 +51,8 @@ type Facts struct {
 	HiddenProcs []HiddenProc `json:"hidden_processes,omitempty"`
 	// Changed lists programs and libraries that differ from their package.
 	Changed []ChangedProgram `json:"changed_programs,omitempty"`
+	// Stray lists programs in the system's folders that no package installed.
+	Stray []StrayProgram `json:"stray_programs,omitempty"`
 }
 
 // Options turns off the collectors that take the most time and work on a big
@@ -118,6 +120,13 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 			return errSkipped
 		}
 		f.Changed, err = ChangedPrograms(ctx, t)
+		return
+	})
+	step("stray_programs", func() (err error) {
+		if o.SkipPackages {
+			return errSkipped
+		}
+		f.Stray, err = StrayPrograms(ctx, t)
 		return
 	})
 	// Last: searching the file systems is the slowest step on a big disk, and

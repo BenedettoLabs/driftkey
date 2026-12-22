@@ -193,6 +193,7 @@ var techniques = map[string]string{
 	"T1059.004": "Unix Shell",
 	"T1070.004": "File Deletion",
 	"T1098.004": "SSH Authorized Keys",
+	"T1036.005": "Match Legitimate Resource Name or Location",
 	"T1554":     "Compromise Host Software Binary",
 	"T1556.003": "Pluggable Authentication Modules",
 	"T1105":     "Ingress Tool Transfer",

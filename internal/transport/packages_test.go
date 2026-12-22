@@ -34,6 +34,11 @@ func (r packageRoot) write(p, content string) {
 
 func (r packageRoot) run(extra ...string) string {
 	r.t.Helper()
+	return r.runScript(packagesScript, extra...)
+}
+
+func (r packageRoot) runScript(script string, extra ...string) string {
+	r.t.Helper()
 	for _, tool := range []string{"md5sum", "sha1sum", "sha256sum", "awk", "stat", "od"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			r.t.Skip("no " + tool)
@@ -42,8 +47,8 @@ func (r packageRoot) run(extra ...string) string {
 	if out, err := exec.Command("stat", "-c", "%s", "/").CombinedOutput(); err != nil {
 		r.t.Skipf("stat is not the Linux one: %s", out)
 	}
-	body := strings.Replace(packagesScript, "\nH=\n", "\nH="+r.root+"\n", 1)
-	if body == packagesScript {
+	body := strings.Replace(script, "\nH=\n", "\nH="+r.root+"\n", 1)
+	if body == script {
 		r.t.Fatal("the script's root was not set")
 	}
 	for i := 0; i+1 < len(extra); i += 2 {

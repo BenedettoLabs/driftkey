@@ -18,6 +18,7 @@ const (
 	KindProcMem    = "process_memory"
 	KindHidden     = "hidden_process"
 	KindChanged    = "changed_program"
+	KindStray      = "stray_program"
 )
 
 // found is one indicator in one record.
@@ -207,6 +208,14 @@ func matchFacts(m *matcher, f *collect.Facts) []found {
 		m.path(h.Source, hit)
 		m.path(h.Root, hit)
 		m.path(h.MountPoint, hit)
+	}
+	for _, p := range f.Stray {
+		c.record(KindStray, func() string { return p.Path + " (belongs to no package)" })
+		for _, v := range []string{p.Path, p.Real} {
+			m.path(v, hit)
+			m.base(v, hit)
+		}
+		m.hash(p.SHA256, hit)
 	}
 	for _, p := range f.Changed {
 		c.record(KindChanged, func() string { return p.Path + " (not the file its package installed)" })

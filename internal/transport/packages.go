@@ -12,6 +12,46 @@ const (
 	GuardLibraries = "libc.so|libc-2|ld-linux|ld-musl|libpam.so|libpam_|libkeyutils.so|libselinux.so|libcrypto.so|libaudit.so|liblzma.so|libsystemd.so|libnss_"
 )
 
+// packageSetup and packageFuncs are shared by the two package scripts.
+const packageSetup = cfunc + `LC_ALL=C; export LC_ALL
+# H is always empty; tests set it to try a made-up system.
+H=
+T=$(printf "\t")
+M=
+for d in bin sbin lib lib32 lib64 libx32; do if [ -L "$H/$d" ]; then M="$M $d"; fi; done
+`
+
+const packageFuncs = `
+# stamp changes when packages are installed or removed.
+stamp() {
+  stat -c "%n %Y %Z" "$H/var/lib/dpkg/info" "$H/var/lib/dpkg/status" "$H/lib/apk/db/installed" \
+    "$H/var/lib/rpm/Packages" "$H/var/lib/rpm/Packages.db" "$H/var/lib/rpm/rpmdb.sqlite" \
+    "$H/usr/lib/sysimage/rpm/Packages.db" "$H/usr/lib/sysimage/rpm/rpmdb.sqlite" 2>/dev/null
+}
+busy() {
+  if [ "$(stamp)" != "$S" ]; then W=db; return; fi
+  for d in /proc/[0-9]*; do
+    n=; read -r n 2>/dev/null < "$d/comm"
+    case $n in dpkg|rpm|dnf|dnf5|yum|microdnf|zypper|apk) ;; *) continue;; esac
+    while read -r a u x; do
+      if [ "$a" = Uid: ] && [ "$u" = 0 ]; then W=run; return; fi
+    done 2>/dev/null < "$d/status"
+  done
+}
+# spent reports that the 35 seconds are over.
+spent() { [ "$(($(date +%s) - D))" -gt 35 ]; }
+# low runs a command at low priority within what is left of 35 seconds.
+low() {
+  t=$((35 - $(date +%s) + D))
+  if [ "$t" -lt 2 ]; then t=2; fi
+  if [ "$t" -gt 35 ]; then t=35; fi
+  if command -v timeout >/dev/null 2>&1; then set -- timeout "$t" "$@"; fi
+  if command -v nice >/dev/null 2>&1; then set -- nice -n 19 "$@"; fi
+  if command -v ionice >/dev/null 2>&1; then set -- ionice -c 2 -n 7 "$@"; fi
+  "$@"
+}
+`
+
 // packagesScript compares installed programs and libraries with the hashes in
 // the host's own package database (dpkg, rpm or apk). It writes no files (rpm
 // itself may touch its index) and runs at low priority. One tab-separated line
@@ -39,13 +79,7 @@ const (
 // root can cause that.
 //
 // The hashes come from the host, so someone with root can change them too.
-const packagesScript = cfunc + `LC_ALL=C; export LC_ALL
-# H is always empty; tests set it to try a made-up system.
-H=
-T=$(printf "\t")
-M=
-for d in bin sbin lib lib32 lib64 libx32; do if [ -L "$H/$d" ]; then M="$M $d"; fi; done
-
+const packagesScript = packageSetup + packageFuncs + `
 # Each line of the list is: rank, hash, package, path.
 common=$(cat <<"AWK"
 function norm(p,  d) {
@@ -134,24 +168,6 @@ END {
 AWK
 )
 
-# stamp changes when packages are installed or removed.
-stamp() {
-  stat -c "%n %Y %Z" "$H/var/lib/dpkg/info" "$H/var/lib/dpkg/status" "$H/lib/apk/db/installed" \
-    "$H/var/lib/rpm/Packages" "$H/var/lib/rpm/Packages.db" "$H/var/lib/rpm/rpmdb.sqlite" \
-    "$H/usr/lib/sysimage/rpm/Packages.db" "$H/usr/lib/sysimage/rpm/rpmdb.sqlite" 2>/dev/null
-}
-busy() {
-  if [ "$(stamp)" != "$S" ]; then W=db; return; fi
-  for d in /proc/[0-9]*; do
-    n=; read -r n 2>/dev/null < "$d/comm"
-    case $n in dpkg|rpm|dnf|dnf5|yum|microdnf|zypper|apk) ;; *) continue;; esac
-    while read -r a u x; do
-      if [ "$a" = Uid: ] && [ "$u" = 0 ]; then W=run; return; fi
-    done 2>/dev/null < "$d/status"
-  done
-}
-# spent reports that the 35 seconds are over.
-spent() { [ "$(($(date +%s) - D))" -gt 35 ]; }
 # packaged reports that some package installed file $1 just as it is.
 packaged() {
   m=$(low md5sum < "$1" 2>/dev/null); m=${m%% *}; q=${1#"$H"/}
@@ -159,16 +175,6 @@ packaged() {
     if grep -qxF "$m  $x" "$H"/var/lib/dpkg/info/*.md5sums 2>/dev/null; then return 0; fi
   done
   return 1
-}
-# low runs a command at low priority within what is left of 35 seconds.
-low() {
-  t=$((35 - $(date +%s) + D))
-  if [ "$t" -lt 2 ]; then t=2; fi
-  if [ "$t" -gt 35 ]; then t=35; fi
-  if command -v timeout >/dev/null 2>&1; then set -- timeout "$t" "$@"; fi
-  if command -v nice >/dev/null 2>&1; then set -- nice -n 19 "$@"; fi
-  if command -v ionice >/dev/null 2>&1; then set -- ionice -c 2 -n 7 "$@"; fi
-  "$@"
 }
 
 if ! { command -v awk && command -v sort && command -v stat && command -v xargs && command -v sha256sum; } >/dev/null 2>&1; then

@@ -37,3 +37,41 @@ func changedProgramGuide(e map[string]string) *Guide {
 	}
 	return g
 }
+
+// strayProgramGuide is the response guide for S9, a program that belongs to
+// no package.
+func strayProgramGuide(e map[string]string) *Guide {
+	q := Quote
+	path := e["path"]
+	if path == "" { // many at once
+		return &Guide{
+			Investigate: []Step{
+				{Text: "See which were added last. An intruder's is often newer than the rest.", Command: "sudo ls -ltc /usr/bin /usr/sbin | head -n 40"},
+				{Text: "Ask how the host was built, and which installers copy programs into /usr/bin."},
+			},
+			Contain: []Step{{Text: "Look closer at each one nobody can explain before you remove it."}},
+			Verify:  "Rescan the host: the finding should be gone, or list fewer files.",
+		}
+	}
+	file := path
+	if e["real_path"] != "" {
+		file = e["real_path"]
+	}
+	g := &Guide{
+		Investigate: []Step{
+			{Text: "Confirm that no package has it.", Command: "dpkg -S " + q(file) + " || rpm -qf " + q(file) + " || apk info --who-owns " + q(file)},
+			{Text: "See when it was written. The change time (Change) cannot be set back with touch.", Command: "sudo stat " + q(path) + " " + q(file)},
+			{Text: "See whether it is running or something starts it.", Command: "sudo lsof " + q(file) + "; sudo grep -rlF -- " + q(path) + " /etc/systemd /etc/cron* /var/spool/cron /etc/pam.d"},
+			{Text: "Ask whether someone or an installer put it there. If not, look its hash up in your threat intelligence before you share the file itself."},
+		},
+		Contain: []Step{
+			{Text: "Keep a copy as evidence.", Command: "sudo cp -p " + q(file) + " /root/evidence-" + base(file)},
+			{Text: "If it is an intruder's, they had root: cut the host off from the network, change passwords and keys used on it, and rebuild it from a clean image."},
+		},
+		Verify: "Rescan the host: the finding should be gone.",
+	}
+	if strings.Contains(path, "/security/pam_") {
+		g.Note = "Take a login module out of the files in /etc/pam.d before you remove it, and keep a second session open: a missing module can lock everyone out."
+	}
+	return g
+}

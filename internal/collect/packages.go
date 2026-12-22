@@ -64,19 +64,40 @@ var packageNotes = map[string]string{
 // ParseChangedPrograms parses the output of the package script. Lines that do
 // not fit are skipped.
 func ParseChangedPrograms(out []byte) ([]ChangedProgram, error) {
-	var (
-		list  []ChangedProgram
-		errs  []error
-		seen  = map[string]bool{}
-		ended bool
-	)
+	var list []ChangedProgram
+	paths := map[string]bool{}
+	set, ended, errs := packageLines(out, packageNotes, func(f []string) bool {
+		p, ok := parseChangedProgram(f)
+		if !ok || paths[p.Path] {
+			return true
+		}
+		if len(list) >= maxChangedPrograms {
+			return false
+		}
+		paths[p.Path] = true
+		list = append(list, p)
+		return true
+	})
+	if !ended {
+		errs = append(errs, errors.New(packageNotes["no end marker"]))
+	}
+	if set != "" && len(list) > 0 {
+		list[0].Set = set
+	}
+	return list, errors.Join(errs...)
+}
+
+// packageLines reads the output of a package script. Each gets the fields of
+// every line that is not a note, and returns false when it takes no more. Set
+// stands for the whole list when not all of it was printed.
+func packageLines(out []byte, notes map[string]string, each func([]string) bool) (set string, ended bool, errs []error) {
+	seen := map[string]bool{}
 	note := func(key string) {
-		if msg := packageNotes[key]; msg != "" && !seen[key] {
+		if msg := notes[key]; msg != "" && !seen[key] {
 			seen[key] = true
 			errs = append(errs, errors.New(msg))
 		}
 	}
-	paths, set := map[string]bool{}, ""
 	eachLine(out, func(line string) bool {
 		if line == "#END" {
 			ended = true
@@ -90,25 +111,16 @@ func ParseChangedPrograms(out []byte) ([]ChangedProgram, error) {
 			note(line)
 			return true
 		}
-		p, ok := parseChangedProgram(strings.Split(line, "\t"))
-		if !ok || paths[p.Path] {
-			return true
-		}
-		if len(list) >= maxChangedPrograms {
+		if !each(strings.Split(line, "\t")) {
 			note("#CAP changed")
 			return false
 		}
-		paths[p.Path] = true
-		list = append(list, p)
 		return true
 	})
-	if !ended && !seen["#CAP changed"] {
-		note("no end marker")
+	if !seen["#CAP changed"] {
+		return "", ended, errs
 	}
-	if seen["#CAP changed"] && len(list) > 0 {
-		list[0].Set = set
-	}
-	return list, errors.Join(errs...)
+	return set, true, errs
 }
 
 func parseChangedProgram(f []string) (ChangedProgram, bool) {
