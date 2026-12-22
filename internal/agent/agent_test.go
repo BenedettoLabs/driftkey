@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -275,35 +276,40 @@ func (a *answers) Complete(_ context.Context, r ai.Request) (string, error) {
 func TestAskedOnce(t *testing.T) {
 	in := Input{
 		Findings: []checks.Finding{
-			{CheckID: "S1", Severity: checks.Medium, Title: "New scheduled job", Key: "S1:c1", Evidence: map[string]string{"source": "/etc/cron.d/x"}},
-			{CheckID: "P1", Severity: checks.High, Title: "Deleted program", Key: "P1:x"},
+			{CheckID: "S1", Severity: checks.High, Title: "New scheduled job", Key: "S1:c1", Evidence: map[string]string{"source": "/etc/cron.d/x", "previous": "only-in-finding"}},
+			{CheckID: "P1", Severity: checks.High, Title: "Deleted program", Key: "P1:x", Evidence: map[string]string{"exe": "/opt/x (deleted)"}},
+			{CheckID: "X1", Severity: checks.Low, Title: "New program", Key: "X1:x"},
 		},
 		Review: []baseline.Item{
 			{Kind: baseline.KindCron, Key: "c1", Data: map[string]string{"source": "/etc/cron.d/x", "command": "/opt/only-in-item"}},
 			{Kind: baseline.KindFinding, Key: "P1:x", Data: map[string]string{"check_id": "P1"}},
+			{Kind: baseline.KindProcessExe, Key: "x", Data: map[string]string{"exe": "/opt/x"}},
 			{Kind: baseline.KindUser, Key: "u1", Data: map[string]string{"name": "deploy"}},
 		},
-		About: map[string]string{"S1:c1": baseline.KindCron + "\x00c1", "P1:x": baseline.KindFinding + "\x00P1:x"},
+		About: map[string]string{"S1:c1": baseline.KindCron + "\x00c1", "P1:x": baseline.KindFinding + "\x00P1:x", "X1:x": baseline.KindProcessExe + "\x00x"},
 		Gone:  map[string]bool{baseline.KindCron + "\x00c1": true},
 	}
 	p := &answers{replies: []string{
 		// The job is left out of the first answer.
-		`{"summary":"first","findings":[{"id":"F1","name":"P1","verdict":"likely_benign","explanation":"an update"}],"review":[{"id":"R1","name":"account deploy","recommendation":"normal","reason":"known"}]}`,
-		`{"summary":"second","findings":[{"id":"F1","name":"S1","verdict":"likely_malicious","explanation":"bad job"}]}`,
+		`{"summary":"first","findings":[{"id":"F1","name":"P1","verdict":"likely_benign","explanation":"an update"}],
+		  "review":[{"id":"R2","name":"program /opt/x","recommendation":"normal","reason":"standard"},{"id":"R3","name":"account deploy","recommendation":"normal","reason":"known"}]}`,
+		`{"summary":"second","review":[{"id":"R1","name":"cron /etc/cron.d/x","recommendation":"suspicious","reason":"bad job"}]}`,
 	}}
 	rep, err := Analyze(context.Background(), p, in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.reqs) != 2 || rep.Summary != "first" || len(rep.Findings) != 2 {
+	if len(p.reqs) != 2 || rep.Summary != "first" {
 		t.Fatalf("%d requests, %+v", len(p.reqs), rep)
 	}
 	first := p.reqs[0].User
-	if strings.Count(first, `"basis": "detection`) != 1 || strings.Count(first, `"basis": "change`) != 1 {
-		t.Errorf("basis missing:\n%s", first)
+	for _, want := range []string{`"command": "/opt/only-in-item"`, "only-in-finding", `"basis": "detection`, `"present": "no`, `"part_of_detection": "Deleted program"`} {
+		if strings.Count(first, want) != 1 {
+			t.Errorf("%s is not once in the first request:\n%s", want, first)
+		}
 	}
-	if strings.Contains(first, `"R2"`) || !strings.Contains(first, "/opt/only-in-item") || strings.Count(first, `"present": "no`) != 1 {
-		t.Errorf("first request:\n%s", first)
+	if strings.Contains(first, `"F2"`) || strings.Contains(first, `"R4"`) {
+		t.Errorf("something is asked twice:\n%s", first)
 	}
 	if strings.Contains(p.reqs[1].User, "deploy") || strings.Contains(p.reqs[1].User, `"P1"`) {
 		t.Errorf("second request repeats answered entries:\n%s", p.reqs[1].User)
@@ -312,13 +318,23 @@ func TestAskedOnce(t *testing.T) {
 	for _, n := range rep.Review {
 		got[n.Key] = n.Recommendation
 	}
-	// A serious alert called harmless is still for a person to clear.
-	if len(got) != 3 || got["c1"] != RecSuspicious || got["P1:x"] != RecUnsure || got["u1"] != RecNormal {
-		t.Errorf("review = %+v", got)
+	for _, n := range rep.Findings {
+		got["f "+n.Key] = n.Verdict
+	}
+	want := map[string]string{
+		"c1": RecSuspicious, "f S1:c1": VerdictSuspicious,
+		// A serious alert called harmless is still for a person to clear.
+		"P1:x": RecUnsure, "f P1:x": VerdictBenign,
+		// So is the program it is about.
+		"x": RecUnsure, "f X1:x": VerdictUnclear,
+		"u1": RecNormal,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v\nwant %v", got, want)
 	}
 	// When the second request fails, the first answer stands.
 	p = &answers{replies: p.replies[:1]}
-	if rep, err = Analyze(context.Background(), p, in); err != nil || len(rep.Findings) != 1 {
+	if rep, err = Analyze(context.Background(), p, in); err != nil || len(rep.Findings) != 2 {
 		t.Errorf("%v %+v", err, rep)
 	}
 }
