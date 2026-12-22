@@ -80,7 +80,7 @@ func (s *Server) handleStepNormal(r *http.Request) (int, any) {
 		return http.StatusNotFound, apiError("that is not part of this incident any more; reload it")
 	}
 	n := 0
-	for _, e := range inc.Events {
+	for _, e := range inc.Members() {
 		if e.Source != first.Source || e.Kind != first.Kind || e.Key != first.Key || e.Title != first.Title {
 			continue
 		}
@@ -125,6 +125,9 @@ func (s *Server) handleCloseIncident(r *http.Request) (int, any) {
 	}
 	if req.Status != store.CaseResolved && req.Status != store.CaseFalseAlarm {
 		return http.StatusBadRequest, apiError("status must be resolved or false_alarm")
+	}
+	if err := store.CheckNote(strings.TrimSpace(req.Note)); err != nil {
+		return http.StatusBadRequest, apiError(err.Error())
 	}
 	err := scan.CloseIncident(r.Context(), s.opts.Store, inc, req.Status, strings.TrimSpace(req.Note), s.opts.Version, s.conf(r.Context()).AI.Redact)
 	if errors.Is(err, scan.ErrStillThere) {

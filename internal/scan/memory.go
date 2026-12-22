@@ -17,11 +17,18 @@ import (
 // hold before it changes what a host has.
 var saving sync.Mutex
 
-// remember keeps the signals of every current incident.
+// remember keeps the signals of every current incident. The read and the
+// write happen under the database's write lock, so an incident closed at
+// the same moment, by this process or another, is not written back.
 func remember(ctx context.Context, st *store.Store) error {
+	return st.ReplaceRemembered(ctx, toRemember)
+}
+
+// toRemember lists the signals of every current incident. It only reads.
+func toRemember(ctx context.Context, st *store.Store) ([]store.Remembered, error) {
 	incs, _, err := Incidents(ctx, st)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var keep []store.Remembered
 	add := func(sig incident.Signal) error {
@@ -32,7 +39,7 @@ func remember(ctx context.Context, st *store.Store) error {
 	}
 	all, _, err := Signals(ctx, st)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// An event stands for its detection and its item; keep both.
 	type place struct {
@@ -41,7 +48,7 @@ func remember(ctx context.Context, st *store.Store) error {
 	}
 	inIncident := map[string]place{}
 	for _, inc := range incs {
-		for i, e := range inc.Events {
+		for i, e := range inc.Members() {
 			inIncident[e.Thing()] = place{inc.ID, i + 1}
 		}
 	}
@@ -49,11 +56,11 @@ func remember(ctx context.Context, st *store.Store) error {
 		if p, ok := inIncident[sig.Thing()]; ok {
 			sig.Case, sig.Order = p.id, p.order
 			if err := add(sig); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
-	return st.ReplaceRemembered(ctx, keep)
+	return keep, nil
 }
 
 // recall adds the remembered signals no scan reports now, and marks what is

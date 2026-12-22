@@ -75,8 +75,8 @@ func CronTabs() Command {
 	return script("cron", cronScript, true)
 }
 
-// SystemdUnits lists service and timer unit files, plus the ExecStart lines
-// of the admin-managed and per-user ones.
+// SystemdUnits lists systemd unit files, drop-ins and generators, with the
+// commands they run.
 func SystemdUnits() Command {
 	return script("systemd", systemdScript, true)
 }

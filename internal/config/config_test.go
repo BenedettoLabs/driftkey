@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -47,5 +48,29 @@ func TestExpandHome(t *testing.T) {
 	}
 	if got := ExpandHome("/abs/~/p"); got != "/abs/~/p" {
 		t.Errorf("ExpandHome changed absolute path: %q", got)
+	}
+}
+
+func TestUnknownKeysWarnByName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("scan:\n  timout: 5s\n  sudo: never\nstor:\n  path: x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(cfg.Warnings, "; ")
+	if len(cfg.Warnings) != 2 || !strings.Contains(got, `"timout" on line 2`) || !strings.Contains(got, `"stor" on line 4`) {
+		t.Errorf("warnings = %q", got)
+	}
+	if cfg.Scan.Sudo != "never" {
+		t.Error("the rest of the file was not read")
+	}
+	if err := os.WriteFile(path, []byte("# nothing set\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = Load(path); err != nil || len(cfg.Warnings) != 0 {
+		t.Errorf("empty file: %v %v", err, cfg)
 	}
 }

@@ -102,7 +102,21 @@ func LowRisk(it Item) bool {
 		return stockCron(d["source"], d["command"])
 	case KindUnit:
 		p := d["path"]
-		if isUserUnitPath(p) || riskyExe(strings.TrimLeft(firstWord(d["exec_start"]), "-@:+!")) {
+		if UnitGroup(p) == GroupGenerator {
+			return d["link"] == "/dev/null"
+		}
+		if RiskyUnit(it, nil) || riskyExe(strings.TrimLeft(firstWord(d["exec_start"]), "-@:+!")) {
+			return false
+		}
+		if UnitGroup(p) == GroupDropIn && !packaged(p) && !strings.HasPrefix(p, "/run/") {
+			// An admin's or user's drop-in passes only when it runs nothing.
+			return d["commands"] == "" && !isUserUnitPath(p)
+		}
+		if rest, ok := strings.CutPrefix(p, "/etc/systemd/user/"); ok {
+			// Top-level aliases and masks of packaged units add nothing.
+			return !strings.Contains(rest, "/") && (d["link"] == "/dev/null" || packaged(d["link"]))
+		}
+		if isUserUnitPath(p) {
 			return false
 		}
 		if rest, ok := strings.CutPrefix(p, "/etc/systemd/system/"); ok {
@@ -249,21 +263,7 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 		f.Detail = "A cron entry that was not in the baseline will run \"" + d["command"] + "\" as " + d["user"] + " on schedule \"" + d["schedule"] + "\". " +
 			"Attackers add cron jobs so their access survives a reboot or cleanup. If you or your tools added it, mark it as expected."
 	case KindUnit:
-		f.Technique = "T1543.002"
-		f.Severity = checks.Medium
-		if strings.HasPrefix(d["path"], "/etc/systemd/system") || isUserUnitPath(d["path"]) {
-			f.Severity = checks.High
-		}
-		what := "New systemd service"
-		f.Detail = "A systemd unit that is not in the baseline can start a program at boot or on a timer. Attackers install units to stay on the machine. " +
-			"If this came from software you installed, mark it as expected."
-		if old != nil {
-			what = "Changed systemd service"
-			f.Detail = "This systemd unit exists in the baseline but its start command is different now (was: " + old.Data["exec_start"] +
-				"). Attackers edit units so a trusted service starts their program. If you updated the software, mark it as expected."
-			f.Evidence["previous_exec_start"] = old.Data["exec_start"]
-		}
-		f.Title = fmt.Sprintf("%s %s (%s)", what, d["name"], d["path"])
+		unitFinding(&f, it, old)
 	case KindSSHKey:
 		f.Technique, f.Severity = "T1098.004", checks.High
 		f.Title = fmt.Sprintf("New SSH key can log in as %s", d["user"])
@@ -347,7 +347,7 @@ func Question(it Item) string {
 	case KindCron:
 		return fmt.Sprintf("Scheduled job in %s as %s (%s): %s. Is this expected?", d["source"], d["user"], d["schedule"], d["command"])
 	case KindUnit:
-		return fmt.Sprintf("Systemd unit %s (%s) runs %q. Is this expected?", d["name"], d["path"], d["exec_start"])
+		return unitQuestion(d)
 	case KindSSHKey:
 		return fmt.Sprintf("SSH key %s may log in as %s (from %s). Do you recognize it?", d["fingerprint"], d["user"], d["file"])
 	case KindProcessExe:

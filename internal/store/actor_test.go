@@ -48,7 +48,7 @@ func TestDecisionsRecordWho(t *testing.T) {
 	if err := st.SetCaseNote(who, "inc", "looking"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CloseCase(who, "inc", CaseResolved, "", json.RawMessage(`{}`), nil); err != nil {
+	if err := st.CloseCase(who, Closing{IncidentID: "inc", Status: CaseResolved, Data: json.RawMessage(`{}`)}); err != nil {
 		t.Fatal(err)
 	}
 	cases, err := st.ClosedCases(ctx)
