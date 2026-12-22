@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -83,7 +84,7 @@ func TestLoginsScriptFormats(t *testing.T) {
 			fmt.Sprintf("from\t%d\n", u),
 			fmt.Sprintf("login\troot\t203.0.113.5\tpassword\t\t1\t%d\t%d\n", u+60, u+60),
 			fmt.Sprintf("login\tann\t2001:db8::7\tpublickey\tSHA256:abc/+\t2\t%d\t%d\n", u+120, u+180),
-			fmt.Sprintf("guess\troot\t203.0.113.5\tpassword\t12\t2\t%d\t%d\t%d\t", u, u+15, u+60),
+			fmt.Sprintf("guess\troot\t203.0.113.5\tpassword\t0\t1\t1\t12\t12\t2\t6\t%d\t%d\t%d\t", u, u+15, u+60),
 			"fails\t12\t1\n",
 		} {
 			if !strings.Contains(out, want) {
@@ -160,7 +161,8 @@ func TestLoginsScriptFiles(t *testing.T) {
 func TestLoginsScriptAddressFlood(t *testing.T) {
 	var b strings.Builder
 	at := time.Now().Add(-48 * time.Hour).Unix()
-	for i := range 20000 {
+	for i := range 200000 {
+		i %= 20000
 		fmt.Fprintf(&b, "%d h sshd[1]: Failed password for x from 10.%d.%d.%d port 1 ssh2\n", at, i>>16, i>>8&255, i&255)
 	}
 	for i := range 12 {
@@ -172,33 +174,62 @@ func TestLoginsScriptAddressFlood(t *testing.T) {
 	}
 }
 
-func TestLoginsScriptEpisodes(t *testing.T) {
+// guesses gives "user shared times days least worst latest" of each guess line.
+func guesses(out string) string {
+	var got []string
+	for _, line := range strings.Split(out, "\n") {
+		if f := strings.Split(line, "\t"); f[0] == "guess" {
+			got = append(got, strings.Join([]string{f[1], f[4], f[5], f[6], f[7], f[8], f[15]}, " "))
+		}
+	}
+	sort.Strings(got)
+	return strings.Join(got, "; ")
+}
+
+func TestLoginsScriptSums(t *testing.T) {
 	l := func(x time.Time) string { return fmt.Sprintf("%d.1", x.Unix()) }
-	log := ""
-	for _, days := range []int{5, 1} {
-		at := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
-		log += failures(at, l, "root", "203.0.113.5", 10*days) + l(at.Add(time.Minute)) + " h sshd[1]: Accepted password for root from 203.0.113.5 port 1 ssh2\n"
+	noon := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -6).Add(12 * time.Hour)
+	try := func(at time.Time, user string, n int, who string) string {
+		return failures(at, l, user, "203.0.113.5", n) + l(at.Add(10*time.Minute)) + " h sshd[1]: Accepted password for " + who + " from 203.0.113.5 port 1 ssh2\n"
 	}
-	if out := runLogins(t, nil, log); strings.Count(out, "guess\t") != 2 {
-		t.Errorf("a second attack is not reported:\n%s", out)
+	day := func(d int) time.Time { return noon.AddDate(0, 0, d) }
+	flush := try(day(0), "root", 500, "root")
+	for i := range 210 {
+		flush += try(day(1).Add(time.Duration(i)*time.Minute), "me", 10, "me")
 	}
-	// Whether the account that got in was among those tried.
-	at := time.Now().Add(-time.Hour)
-	log = failures(at, l, "invalid user x", "203.0.113.5", 12) + l(at.Add(time.Minute)) + " h sshd[1]: Accepted password for ann from 203.0.113.5 port 1 ssh2\n"
-	if out := runLogins(t, nil, log); !strings.Contains(out, "\t0\nfails\t") {
-		t.Errorf("own failures:\n%s", out)
+	for name, c := range map[string]struct{ log, want string }{
+		"two attacks":                   {try(day(0), "root", 10, "root") + try(day(4), "root", 300, "root"), "root 0 2 2 10 300 300"},
+		"every day":                     {try(day(0), "ann", 12, "ann") + try(day(1), "ann", 14, "ann") + try(day(2), "ann", 13, "ann"), "ann 0 3 3 12 14 13"},
+		"someone else got in":           {try(day(0), "invalid user x", 12, "ann"), "ann 1 1 1 12 12 12"},
+		"own login in between":          {failures(day(0), l, "root", "203.0.113.5", 10) + try(day(0).Add(time.Minute), "me", 0, "me") + try(day(0).Add(time.Hour), "root", 9, "root"), "me 1 1 1 10 10 10; root 0 1 1 19 19 19"},
+		"others cannot flush it":        {flush, "me 0 210 1 10 10 10; root 0 1 1 500 500 500"},
+		"an old line forged in between": {try(day(0), "root", 500, "root") + l(day(-9)) + " h eve: sshd\n", "root 0 1 1 500 500 500"},
+	} {
+		if got := guesses(runLogins(t, nil, c.log)); got != c.want {
+			t.Errorf("%s: got %s, want %s", name, got, c.want)
+		}
+	}
+	// The account that got in is counted however many names were tried.
+	names := ""
+	for i := range 80 {
+		names += failures(day(0), l, fmt.Sprintf("invalid user n%d", i), "203.0.113.5", 1)
+	}
+	if got := runLogins(t, nil, names+try(day(0).Add(time.Minute), "root", 20, "root")); !strings.Contains(got, "\t0\t1\t1\t100\t100\t51\t20\t") {
+		t.Errorf("many names:\n%s", got)
 	}
 }
 
-func TestLoginsScriptOldYear(t *testing.T) {
-	l := func(x time.Time) string { return x.Local().Format("Jan _2 15:04:05") }
+func TestLoginsScriptNoYear(t *testing.T) {
 	in := func(user string, days int) string {
-		return l(time.Now().Add(-time.Duration(days)*24*time.Hour)) + " h sshd[1]: Accepted password for " + user + " from 192.0.2.1 port 1 ssh2\n"
+		return time.Now().Add(-time.Duration(days)*24*time.Hour).Format("Jan _2 15:04:05") + " h sshd[1]: Accepted password for " + user + " from 192.0.2.1 port 1 ssh2\n"
 	}
-	// Without a year only the order tells that the first is a year old.
+	// Without a year only the order tells that the first may be a year old.
 	out := runLogins(t, map[string]string{"auth.log": in("old", 3) + in("older", 100) + in("now", 1)}, "")
-	if strings.Contains(out, "\told\t") || !strings.Contains(out, "\tnow\t") {
+	if !strings.Contains(out, "#YEAR\n") || strings.Contains(out, "\tolder\t") {
 		t.Errorf("got\n%s", out)
+	}
+	if out = runLogins(t, map[string]string{"auth.log": in("a", 100) + in("b", 3) + in("c", 1)}, ""); strings.Contains(out, "#YEAR") {
+		t.Errorf("in order:\n%s", out)
 	}
 }
 
@@ -210,7 +241,7 @@ func TestLoginsScriptManyAddressesOfOneAccount(t *testing.T) {
 	}
 	fmt.Fprintf(&b, "%d h sshd[1]: Accepted password for root from 203.0.113.5 port 1 ssh2\n", at+1)
 	out := runLogins(t, nil, b.String())
-	if !strings.Contains(out, "login\troot\t") || !strings.Contains(out, "login\tbob\tother addresses\tpassword\t\t2000\t") {
+	if !strings.Contains(out, "login\troot\t") || !strings.Contains(out, "login\tbob\tother addresses\tpassword\t\t1900\t") {
 		t.Errorf("got %d lines\n%.300s", strings.Count(out, "\n"), out)
 	}
 }

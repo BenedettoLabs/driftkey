@@ -7,13 +7,22 @@ package transport
 //
 //	from   epoch of the first SSH line read
 //	login  user  address  method  key  count  first  last
-//	guess  user  address  method  failures  names  first-failure  last-failure  login  stamp  own
+//	guess  user  address  method  shared  times  days  least  <try>  <try>
 //	fails  failures  addresses
 //
-// stamp is the time as the log has it, own the failures for the account that
-// then got in. names and own are -1 when not known. "#SKIP perm" means the log can only be
-// read with more rights, "#SKIP nolog" that there is none, "#CAP" that some
-// lines were left out. "#END" ends a complete answer.
+// guess sums up the logins of one account from one address after 10 or more
+// wrong passwords: how many times, on how many days, the fewest failures, and
+// then the one with the most failures and the latest, each as
+//
+//	failures  names  own  first-failure  last-failure  login  stamp
+//
+// own counts the failures for the account that then got in. With fewer than 5
+// of those shared is 1: the address was guessing, but mostly at others. stamp
+// is the time as the log has it. names is -1 when not known. "#SKIP perm"
+// means the log can only be read with more rights, "#SKIP nolog" that there is
+// none, "#CAP" that not everything was counted, "#YEAR" that lines without a
+// year go back in time, so some may be a year older. "#END" ends a complete
+// answer.
 //
 // From the journal only lines sent by root count, which other accounts cannot
 // fake. Whoever writes a user name into a failed login picks the text up to the
@@ -52,54 +61,64 @@ function forget(a,  l, i, c) {
   held--; delete n[a]; delete names[a]; delete tried[a]; delete ff[a]; delete lf[a]; delete unsure[a]
 }
 # room makes space when very many addresses try: first those idle for 6 hours,
-# then those with few tries.
-function room(t,  x) {
-  if (t < full) return
+# then the least active. It always frees a quarter, so it runs seldom.
+function room(t,  x, sum, mean) {
   for (x in n) if (t - lf[x] > 21600) forget(x)
-  if (held < 20000) return
+  if (held <= 15000) return
   cap = 1
-  for (x in n) if (n[x] < 10) forget(x)
-  if (held >= 20000) full = t + 600
+  for (x in n) sum += n[x]
+  mean = sum / held
+  for (x in n) if (n[x] <= mean) forget(x)
+  for (x in n) if (held > 15000 && n[x] <= 2 * mean) forget(x)
+  for (x in n) if (held > 15000) forget(x)
 }
-# restart drops everything read so far.
-function restart() {
-  split("", n); split("", names); split("", tried); split("", by); split("", ff); split("", lf); split("", unsure)
-  split("", count); split("", first); split("", last); split("", ways); split("", any); split("", guess)
-  held = kept = groups = addrs = total = guesses = from = full = 0
+# got notes a login of account u from address a after n[a] failures.
+function got(u, a, how, own, t,  p, try, d) {
+  p = u "\t" a "\t" how "\t" (own < 5 ? 1 : 0)
+  if (!(p in times)) {
+    if (pairs[u] >= 50) { cap = 1; return }
+    pairs[u]++; least[p] = n[a]; most[p] = -1
+  }
+  try = n[a] "\t" (unsure[a] ? -1 : names[a] + 0) "\t" own "\t" ff[a] "\t" lf[a] "\t" t "\t" stamp
+  times[p]++; d = int(t / 86400); if (d != day[p]) { day[p] = d; ondays[p]++ }
+  if (n[a] < least[p]) least[p] = n[a]
+  if (n[a] > most[p]) { most[p] = n[a]; worst[p] = try }
+  latest[p] = try
 }
 function plain(s) { gsub(/[\001-\037\177]/, " ", s); return substr(s, 1, 64) }
 BEGIN { off = zone(tz); year += 0; month += 0 }
+/^#cut$/ { cap = 1; next }
 {
+  if (NR >= 400000) cap = 1
   t = when(); if (!t || t > now + 7200) next
-  # Lines without a year that jump back in time: those before were from an
-  # earlier year.
-  if (skip == 3) { if (t < prev - 172800) restart(); prev = t }
-  if (t < now - 7 * 86400) next
   # Only the sender counts, not a line that quotes one of sshd.
   msg = $0; for (i = 0; i < skip; i++) sub(/^[^ ]+ +/, "", msg)
   if (!match(msg, /^[^ ]+ ([a-z0-9]+\.[a-z]+ )?sshd(-[a-z]+)?(\.[a-z]+)?(\[[0-9]+\])?: /)) next
   msg = substr(msg, RSTART + RLENGTH)
+  if (skip == 3) { if (from && t < prev - 172800) undated = 1; prev = t }
+  if (t < now - 7 * 86400) next
   if (!from) from = t
-  times = 1
+  rep = 1
   if (msg ~ /^message repeated [0-9]+ times: \[ /) {
-    split(msg, w, " "); times = w[3] + 0; sub(/^message repeated [0-9]+ times: \[ /, "", msg); sub(/\]$/, "", msg)
+    split(msg, w, " "); rep = w[3] + 0; sub(/^message repeated [0-9]+ times: \[ /, "", msg); sub(/\]$/, "", msg)
   }
   if (msg ~ /^Failed (password|keyboard-interactive[^ ]*) for /) {
-    sub(/^Failed [^ ]+ for /, "", msg); sub(/^(invalid|illegal) user /, "", msg)
+    sub(/^Failed [^ ]+ for /, "", msg); real = !sub(/^(invalid|illegal) user /, "", msg)
     if (!match(msg, / from [^ ]+ port [0-9]+( ssh2)?$/)) next
     u = substr(msg, 1, RSTART - 1); split(substr(msg, RSTART + 1), w, " "); a = w[2]
-    total += times
+    total += rep
     if (!(a in any) && addrs < 20000) { any[a] = 1; addrs++ }
     if ((a in n) && t - lf[a] > 21600) forget(a)
     if (!(a in n)) {
       if (held >= 20000) room(t)
-      if (held >= 20000) next
       held++; n[a] = 0; ff[a] = t
     }
-    n[a] += times; lf[a] = t; u = plain(u)
-    if ((a, u) in by) by[a, u] += times
-    else if (names[a] < 50 && kept < 200000) { by[a, u] = times; tried[a] = tried[a] u "\n"; names[a]++; kept++ }
-    else unsure[a] = 1
+    n[a] += rep; lf[a] = t; u = plain(u)
+    # Only an account that exists can get in later, so those are always
+    # counted. Of made-up names 50 are enough.
+    if ((a, u) in by) by[a, u] += rep
+    else if (real && kept < 400000 || names[a] < 50 && kept < 200000) { by[a, u] = rep; tried[a] = tried[a] u "\n"; names[a]++; kept++ }
+    else if (names[a] < 50) unsure[a] = 1
     next
   }
   if (msg !~ /^Accepted [^ ]+ for /) next
@@ -109,26 +128,23 @@ BEGIN { off = zone(tz); year += 0; month += 0 }
   for (i = 6; i in w; i++) if (w[i] ~ /^(SHA256|MD5):/) { key = w[i]; break }
   u = plain(u); way = a; fp = key
   # One account cannot fill the list for the others.
-  if (!((u "\t" a "\t" how "\t" key) in count) && ways[u] >= 100) { way = "other addresses"; fp = "" }
+  if (!((u "\t" a "\t" how "\t" key) in count) && ways[u] >= 200) { way = "other addresses"; fp = ""; cap = 1 }
   k = u "\t" way "\t" how "\t" fp; gsub(/[\001-\010\013-\037\177]/, " ", k)
   if (!(k in count)) { if (groups >= 2000) cap = 1; else { groups++; ways[u]++; first[k] = t } }
   if (k in first) { count[k]++; last[k] = t }
   if (how !~ /^(password|keyboard-interactive)/ || !(a in n)) next
   if (t - lf[a] > 21600) { forget(a); next }
-  own = ((a, u) in by) ? by[a, u] : unsure[a] ? -1 : 0
-  if (n[a] >= 10) {
-    # The latest 200 are kept.
-    guess[guesses++ % 200] = u "\t" a "\t" how "\t" n[a] "\t" (unsure[a] && names[a] < 50 ? -1 : names[a]) "\t" ff[a] "\t" lf[a] "\t" t "\t" stamp "\t" own
-    forget(a)
-  } else if (own > 0) {
-    # Typos of whoever got in are no guesses; what else was tried stays.
-    n[a] -= own; by[a, u] = 0
-  }
+  own = by[a, u] + 0; if (!((a, u) in by)) delete by[a, u]
+  if (n[a] >= 10) got(u, a, how, own, t)
+  # Typos of whoever got in are no guesses later on; what else this address
+  # tried stays.
+  if (own) { n[a] -= own; by[a, u] = 0; if (n[a] <= 0) forget(a) }
 }
 END {
   if (from) print "from\t" from
   for (k in count) print "login\t" k "\t" count[k] "\t" first[k] "\t" last[k]
-  for (k in guess) print "guess\t" guess[k]
+  for (p in times) print "guess\t" p "\t" times[p] "\t" ondays[p] "\t" least[p] "\t" worst[p] "\t" latest[p]
+  if (undated) print "#YEAR"
   if (total) print "fails\t" total "\t" addrs
   if (cap) print "#CAP"
   exit !from
@@ -147,7 +163,9 @@ files() {
     done
     if [ -f "$L/$b" ] || [ -n "$old" ]; then
       for f in "$old" "$L/$b"; do
-        if [ -n "$f" ] && [ -f "$f" ]; then tail -c 60000000 "$f" 2>/dev/null | grep -a "sshd"; fi
+        if [ -n "$f" ] && [ -f "$f" ]; then
+          if [ "$(wc -c < "$f")" -gt 60000000 ]; then echo "#cut"; fi
+          tail -c 60000000 "$f" 2>/dev/null | grep -a "sshd"; fi
       done
       return
     fi

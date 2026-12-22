@@ -3,6 +3,7 @@ package incident
 import (
 	"net"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/collect"
@@ -64,7 +65,9 @@ func LoginsAround(inc Incident, target string, after, before time.Time, log coll
 	for _, e := range inc.Members() {
 		if e.Source == "finding" && e.Kind == "L1" {
 			if e.Target == target {
-				guessed[[2]string{e.Evidence["user"], e.Evidence["address"]}] = true
+				for _, u := range append(strings.Split(e.Evidence["users"], ", "), e.Evidence["user"]) {
+					guessed[[2]string{u, e.Evidence["address"]}] = true
+				}
 			}
 		}
 		for _, c := range Clues(e.Signal) {
@@ -104,7 +107,7 @@ func LoginsAround(inc Incident, target string, after, before time.Time, log coll
 		if !inWindow && len(why) == 0 {
 			continue
 		}
-		if canTell && inWindow && !known[l.Address] {
+		if canTell && inWindow && !known[l.Address] && net.ParseIP(l.Address) != nil {
 			why = append(why, LoginNew)
 		}
 		out.Logins = append(out.Logins, LoginRow{Login: l, Why: why})

@@ -20,7 +20,8 @@ func loginScan(t *testing.T, st *store.Store, at, in time.Time, key bool) {
 			{User: "ann", Address: "192.0.2.1", Method: "publickey", Key: "SHA256:ann", Count: 2, First: in.Add(-47 * time.Hour), Last: in.Add(-40 * time.Hour)}}}}
 	if !at.Before(in) {
 		f.Logins.Logins = append(f.Logins.Logins, collect.Login{User: "root", Address: "203.0.113.5", Method: "password", Count: 1, First: in, Last: in})
-		f.Logins.Guessed = []collect.GuessedLogin{{User: "root", Address: "203.0.113.5", Method: "password", Failures: 400, Names: 9, Own: 9, At: in, Stamp: "s"}}
+		try := collect.GuessTry{Failures: 400, Names: 9, Own: 90, At: in, Stamp: "s"}
+		f.Logins.Guessed = []collect.GuessedLogin{{User: "root", Address: "203.0.113.5", Method: "password", Times: 1, Days: 1, Least: 400, Worst: try, Latest: try}}
 	}
 	if key {
 		f.Files = []collect.WatchedFile{{Path: "/etc/ld.so.preload", Lines: []string{"/usr/lib/x.so"}}}

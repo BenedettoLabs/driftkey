@@ -44,15 +44,27 @@ type Login struct {
 	Last    time.Time `json:"last"`
 }
 
-// GuessedLogin is a login with a password from an address that had just tried
-// many wrong ones.
+// GuessedLogin sums up the logins of one account with a password, from one
+// address that had just tried 10 or more wrong ones.
 type GuessedLogin struct {
-	User     string    `json:"user"`
-	Address  string    `json:"address"`
-	Method   string    `json:"method"`
+	User    string `json:"user"`
+	Address string `json:"address"`
+	Method  string `json:"method"`
+	// Shared says the wrong passwords were mostly for other accounts.
+	Shared bool `json:"shared,omitempty"`
+	Times  int  `json:"times"`
+	Days   int  `json:"days"`
+	Least  int  `json:"least"` // the fewest failures before one of them
+	// Worst had the most failures, Latest was the last. They may be the same.
+	Worst  GuessTry `json:"worst"`
+	Latest GuessTry `json:"latest"`
+}
+
+// GuessTry is one login and the failures before it.
+type GuessTry struct {
 	Failures int       `json:"failures"`
-	Names    int       `json:"names"` // account names tried, counted up to 50; -1 when not known
-	Own      int       `json:"own"`   // failures for this account; -1 when not known
+	Names    int       `json:"names"` // account names tried; -1 when not known
+	Own      int       `json:"own"`   // failures for the account that got in
 	From     time.Time `json:"from"`
 	To       time.Time `json:"to"`
 	At       time.Time `json:"at"`
@@ -92,6 +104,8 @@ func ParseLogins(out []byte) (*LoginLog, error) {
 			log.Note = "no SSH log was found on the host"
 		case line == "#CAP":
 			log.Note = "the SSH log was too long to count everything"
+		case line == "#YEAR":
+			log.Note = "the SSH log has no years and is out of order, so some logins may be a year older"
 		case line == "#END":
 			ended = true
 			return false
@@ -105,16 +119,21 @@ func ParseLogins(out []byte) (*LoginLog, error) {
 			if l.User != "" && l.Address != "" && l.Count > 0 && !l.First.IsZero() && !l.Last.Before(l.First) {
 				log.Logins = append(log.Logins, l)
 			}
-		case f[0] == "guess" && len(f) == 11 && len(log.Guessed) < 200:
-			g := GuessedLogin{User: clean(f[1]), Address: address(f[2]), Method: clean(f[3]), Failures: count(f[4]), Names: orUnknown(f[5]), Own: orUnknown(f[10]),
-				From: unixTime(f[6]), To: unixTime(f[7]), At: unixTime(f[8]), Stamp: clean(f[9])}
-			if g.User != "" && g.Address != "" && g.Failures > 0 && !g.At.IsZero() {
+		case f[0] == "guess" && len(f) == 22 && len(log.Guessed) < maxRecords:
+			g := GuessedLogin{User: clean(f[1]), Address: address(f[2]), Method: clean(f[3]), Shared: f[4] == "1",
+				Times: count(f[5]), Days: count(f[6]), Least: count(f[7]), Worst: guessTry(f[8:15]), Latest: guessTry(f[15:22])}
+			if g.User != "" && g.Address != "" && g.Times > 0 && !g.Worst.At.IsZero() && !g.Latest.At.IsZero() {
 				log.Guessed = append(log.Guessed, g)
 			}
 		}
 		return true
 	})
-	slices.SortStableFunc(log.Guessed, func(a, b GuessedLogin) int { return a.At.Compare(b.At) })
+	slices.SortStableFunc(log.Guessed, func(a, b GuessedLogin) int {
+		if c := a.Latest.At.Compare(b.Latest.At); c != 0 {
+			return c
+		}
+		return strings.Compare(a.User+"\x00"+a.Address, b.User+"\x00"+b.Address)
+	})
 	slices.SortStableFunc(log.Logins, func(a, b Login) int {
 		if c := b.Last.Compare(a.Last); c != 0 {
 			return c
@@ -129,6 +148,10 @@ func ParseLogins(out []byte) (*LoginLog, error) {
 		return log, errors.New("reading the SSH log did not finish")
 	}
 	return log, nil
+}
+
+func guessTry(f []string) GuessTry {
+	return GuessTry{Failures: count(f[0]), Names: orUnknown(f[1]), Own: count(f[2]), From: unixTime(f[3]), To: unixTime(f[4]), At: unixTime(f[5]), Stamp: clean(f[6])}
 }
 
 func orUnknown(s string) int {
