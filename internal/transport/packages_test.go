@@ -201,6 +201,21 @@ func TestPackagesScriptFakeDpkgProcess(t *testing.T) {
 	}
 }
 
+// A file that only root can read is not a changed one, whatever the hash tool
+// says about it.
+func TestPackagesScriptUnreadable(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read everything")
+	}
+	r := dpkgHost(t, map[string]string{"usr/bin/su": "su", "usr/bin/ls": "ls"})
+	if err := os.Chmod(filepath.Join(r.root, "usr/bin/su"), 0o111); err != nil {
+		t.Fatal(err)
+	}
+	if out := r.run(); changedPaths(out) != "" || !strings.Contains(out, "#CAP noroot\n") {
+		t.Errorf("got:\n%s", out)
+	}
+}
+
 // However many other files differ, those that guard the host are listed.
 func TestPackagesScriptFlood(t *testing.T) {
 	files := map[string]string{"usr/sbin/sshd": "sshd"}

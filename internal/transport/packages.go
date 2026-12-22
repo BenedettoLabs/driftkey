@@ -238,7 +238,7 @@ B=$({
   done; done
 } | awk -v h="$H" -v u="$(id -u)" "$join")
 
-W=; busy; Q=
+W=; busy; Q=; N=
 now=$(date +%s)
 # Each line is: rank, what, path, moved-to, hash in the database, package.
 order=$(cat <<"AWK"
@@ -260,6 +260,8 @@ printf "%s\n" "$O" | {
     case $a in "#"*) printf "%s\n" "$a"; continue;; "") continue;; esac
     if [ "$to" = - ]; then to=; fi
     if [ "$pkg" = - ]; then pkg=; fi
+    # busybox says FAILED for a file it may not read, too.
+    if [ "$a" = bad ] && ! [ -r "$H$p" ]; then N=1; continue; fi
     if [ "$K" = apk ] && [ -L "$H$p" ]; then
       # apk keeps the hash of where a link points.
       l=$(readlink "$H$p"; printf x); l=${l%x}; l=${l%?}
@@ -295,6 +297,7 @@ printf "%s\n" "$O" | {
     printf "changed\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" "$p" "$r" "$pkg" "$v" "$1" "$2" "$3" "$4" "$5" "$x" "$k"
   done
   if [ -n "$Q" ]; then printf "#CAP busy\n"; fi
+  if [ -n "$N" ]; then printf "#CAP noroot\n"; fi
 }
 printf "#END\n"
 `
