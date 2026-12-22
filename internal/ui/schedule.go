@@ -24,7 +24,7 @@ import (
 // the first time trusts its SSH key, which a person should be there for.
 
 const (
-	backgroundScans  = 2 // at once, leaving room for scans started by hand
+	backgroundScans  = scan.Parallel // at once, leaving room for scans started by hand
 	minEveryMinutes  = 15
 	maxEveryMinutes  = 31 * 24 * 60
 	maxGroupName     = 64
@@ -151,31 +151,18 @@ func (s *Server) scanMany(ctx context.Context, targets []string, explain, first 
 	var (
 		mu  sync.Mutex
 		sum batchResult
-		wg  sync.WaitGroup
 	)
-	for _, target := range targets {
-		select {
-		case <-ctx.Done():
-			wg.Wait()
-			return sum
-		case s.sched.slots <- struct{}{}:
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			defer func() { <-s.sched.slots }()
-			one := s.scanOne(ctx, target, explain, first)
-			mu.Lock()
-			defer mu.Unlock()
-			sum.ok += one.ok
-			sum.failed += one.failed
-			sum.skipped += one.skipped
-			sum.fresh += one.fresh
-			sum.aiFailed += one.aiFailed
-			sum.news = append(sum.news, one.news...)
-		}()
-	}
-	wg.Wait()
+	scan.Each(ctx, s.sched.slots, targets, func(target string) {
+		one := s.scanOne(ctx, target, explain, first)
+		mu.Lock()
+		defer mu.Unlock()
+		sum.ok += one.ok
+		sum.failed += one.failed
+		sum.skipped += one.skipped
+		sum.fresh += one.fresh
+		sum.aiFailed += one.aiFailed
+		sum.news = append(sum.news, one.news...)
+	})
 	return sum
 }
 
@@ -238,7 +225,8 @@ func (s *Server) scanOne(ctx context.Context, target string, explain, first bool
 	for _, f := range res.Findings {
 		if f.BaselineStatus != store.FindingBaselined && !seen[f.CheckID+"\x00"+f.Key+"\x00"+f.Title] {
 			out.fresh++
-			news.Findings = append(news.Findings, notify.Finding{Severity: string(f.Severity), CheckID: f.CheckID, Title: f.Title})
+			news.Findings = append(news.Findings, notify.Finding{Severity: string(f.Severity), CheckID: f.CheckID, Title: f.Title,
+				Technique: f.Technique, Evidence: f.Evidence, ScanID: res.ScanID, Key: f.Key})
 		}
 	}
 	// Ask the AI only when something is new, so a standing alert is not

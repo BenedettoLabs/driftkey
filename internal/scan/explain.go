@@ -124,7 +124,7 @@ func hadRoot(ctx context.Context, st *store.Store, hostID int64) bool {
 	}
 	for _, r := range recs {
 		var sum summary
-		if json.Unmarshal(r.Summary, &sum) == nil && sum.Root {
+		if json.Unmarshal(r.Summary, &sum) == nil && (sum.Root || sum.HadRoot) {
 			return true
 		}
 	}

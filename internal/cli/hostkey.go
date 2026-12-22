@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"golang.org/x/crypto/ssh"
 
@@ -29,6 +30,8 @@ type hostKeyAsker struct {
 	// ask is false when nobody can answer, such as in a script.
 	ask       bool
 	acceptNew bool
+	// mu, when several hosts are scanned at once, keeps to one question at a time.
+	mu *sync.Mutex
 }
 
 func newHostKeyAsker(acceptNew bool) hostKeyAsker {
@@ -52,14 +55,28 @@ func (a hostKeyAsker) run(ctx context.Context, cfg *config.Config, dest string, 
 		if !errors.As(err, &unknown) || i == maxNewKeys {
 			return res, err
 		}
-		if !a.ask {
+		yes, answered := false, false
+		if a.ask {
+			yes, answered = a.confirm(unknown)
+		}
+		if !answered {
 			return nil, fmt.Errorf("%w\nRun the scan in a terminal to confirm the fingerprint, or pass --accept-new-host-keys to trust it unseen", unknown)
 		}
-		fmt.Fprintf(a.out, "%s has not been seen before. Its key fingerprint is\n  %s\nTrust it and connect? (yes/no): ", unknown.Host, unknown.Fingerprint)
-		answer, _ := bufio.NewReader(a.in).ReadString('\n')
-		if strings.ToLower(strings.TrimSpace(answer)) != "yes" {
+		if !yes {
 			return nil, unknown
 		}
 		trusted[unknown.Fingerprint] = true
 	}
+}
+
+// confirm asks the person about one key. answered is false when there was
+// nothing to read, as with input from /dev/null.
+func (a hostKeyAsker) confirm(unknown *transport.UnknownHostKeyError) (yes, answered bool) {
+	if a.mu != nil {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+	}
+	fmt.Fprintf(a.out, "%s has not been seen before. Its key fingerprint is\n  %s\nTrust it and connect? (yes/no): ", unknown.Host, unknown.Fingerprint)
+	answer, err := bufio.NewReader(a.in).ReadString('\n')
+	return strings.ToLower(strings.TrimSpace(answer)) == "yes", err == nil || answer != ""
 }

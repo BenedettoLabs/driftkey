@@ -148,7 +148,7 @@ func LowRisk(it Item) bool {
 		return !checks.RiskySUIDDir(p) && (strings.HasPrefix(p, "/usr/") || strings.HasPrefix(p, "/bin/") || strings.HasPrefix(p, "/sbin/") || strings.HasPrefix(p, "/snap/"))
 	case KindUser:
 		uid, err := strconv.Atoi(d["uid"])
-		if err != nil {
+		if err != nil || uid < 0 {
 			return false
 		}
 		if d["name"] == "root" && uid == 0 {
@@ -192,7 +192,7 @@ func loopback(addr string) bool {
 
 func loginShell(sh string) bool {
 	if sh == "" {
-		return false
+		return true // the system then starts /bin/sh
 	}
 	for _, s := range []string{"nologin", "false", "/sync", "/halt", "/shutdown"} {
 		if strings.HasSuffix(sh, s) {
@@ -237,6 +237,11 @@ func riskyExe(exe string) bool {
 // drift check. The finding's Key is "<check id>:<item key>".
 func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 	id := driftID(it)
+	// A changed set-user-id file is reported even where a new one is left to
+	// the direct check, which does not say what changed.
+	if it.Kind == KindSUID && old != nil {
+		id = CheckSUID
+	}
 	if id == "" {
 		return f, false
 	}
@@ -246,6 +251,9 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 		if v != "" {
 			f.Evidence[k] = v
 		}
+	}
+	if oddFinding(it, &f) {
+		return f, true
 	}
 	switch it.Kind {
 	case KindListener:
@@ -265,6 +273,11 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 	case KindUnit:
 		unitFinding(&f, it, old)
 	case KindSSHKey:
+		if old != nil {
+			keyFinding(&f, it, *old)
+			break
+		}
+		delete(f.Evidence, "options_hash")
 		f.Technique, f.Severity = "T1098.004", checks.High
 		f.Title = fmt.Sprintf("New SSH key can log in as %s", d["user"])
 		f.Detail = "A public key was added to " + d["file"] + ". Whoever holds the matching private key can log in as " + d["user"] + " without a password. " +
@@ -312,6 +325,10 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 			f.Detail += " The kernel marks this one as built outside the kernel tree or unsigned (" + d["taint"] + "), which ordinary distribution modules are not."
 		}
 	case KindSUID:
+		if old != nil {
+			suidChangeFinding(&f, it, *old)
+			break
+		}
 		f.Technique, f.Severity = "T1548.001", checks.High
 		f.Title = "New program that runs with " + orUnknown(d["owner"]) + " rights: " + d["path"]
 		f.Detail = "This file has the set-user-id or set-group-id bit, so anyone who runs it gets its owner's rights, and it was not in the baseline. " +
@@ -339,6 +356,9 @@ func orUnknown(s string) string {
 // Question phrases an item as a plain-English triage question.
 func Question(it Item) string {
 	d := it.Data
+	if q := oddQuestion(it); q != "" {
+		return q
+	}
 	switch it.Kind {
 	case KindListener:
 		return fmt.Sprintf("New listening port %s:%s (%s). Is this expected on this host?", d["addr"], d["port"], orUnknown(d["process"]))

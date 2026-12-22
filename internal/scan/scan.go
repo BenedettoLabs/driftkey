@@ -84,7 +84,9 @@ type Result struct {
 	ItemsAdded   int             `json:"items_added"`
 	AutoAccepted int             `json:"auto_accepted"`
 	Removed      []baseline.Item `json:"removed"`
-	FactsPruned  bool            `json:"facts_pruned,omitempty"`
+	// Root says whether the scan could read what needs root.
+	Root        bool `json:"-"`
+	FactsPruned bool `json:"facts_pruned,omitempty"`
 	// Fixes holds a response guide per finding, by finding key (or
 	// "<check>:<title>" for findings without one).
 	Fixes map[string]*remedy.Guide `json:"fixes"`
@@ -110,6 +112,7 @@ func NewResult(f collect.Facts, errs []error, findings []checks.Finding) *Result
 	r := &Result{
 		Hostname: f.Host.Hostname, Kernel: f.Host.Kernel, Release: f.Host.Release,
 		CollectedAt: f.CollectedAt,
+		Root:        f.Host.Root,
 		Errors:      []string{},
 		Findings:    findings,
 		Processes:   f.Processes, Sockets: f.Sockets, Users: f.Users,

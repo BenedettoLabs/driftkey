@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
@@ -19,7 +20,7 @@ import (
 const (
 	maxRecords   = 200_000 // per collector
 	maxValueLen  = 4096    // characters kept from one value
-	maxLineBytes = 16384   // longer lines are cut before parsing
+	maxLineBytes = 1 << 20 // longer lines are cut before parsing
 )
 
 // Host identifies the target.
@@ -124,6 +125,9 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 // output returned with it is still valid up to that point.
 var errTruncated = errors.New("output truncated at the size limit")
 
+// errTooMany reports that a list was cut at maxRecords.
+var errTooMany = errors.New("too many entries, the rest are not listed")
+
 // runOK runs a command and returns stdout. A non-zero exit is an error. A
 // truncated result returns both its (partial) stdout and errTruncated.
 func runOK(ctx context.Context, t transport.Transport, cmd transport.Command) ([]byte, error) {
@@ -145,11 +149,11 @@ func runOK(ctx context.Context, t transport.Transport, cmd transport.Command) ([
 }
 
 // clean makes a target-supplied value safe to store and print: valid UTF-8,
-// no control characters, bounded length.
+// no control characters or marks that reorder text on screen, bounded length.
 func clean(s string) string {
 	s = strings.ToValidUTF8(s, "�")
 	s = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
 			return ' '
 		}
 		return r
@@ -161,8 +165,8 @@ func clean(s string) string {
 }
 
 // eachLine calls fn for every line of data (without the newline), cutting
-// overlong lines. fn returns false to stop.
-func eachLine(data []byte, fn func(line string) bool) {
+// overlong lines, and returns how many it cut. fn returns false to stop.
+func eachLine(data []byte, fn func(line string) bool) (cut int) {
 	for len(data) > 0 {
 		var line []byte
 		if i := bytes.IndexByte(data, '\n'); i >= 0 {
@@ -172,22 +176,28 @@ func eachLine(data []byte, fn func(line string) bool) {
 		}
 		if len(line) > maxLineBytes {
 			line = line[:maxLineBytes]
+			cut++
 		}
 		if !fn(strings.TrimSuffix(string(line), "\r")) {
-			return
+			return cut
 		}
 	}
+	return cut
 }
 
 // section is one file's worth of lines from a framed script output.
 type section struct {
 	Name  string
 	Lines []string
+	// Cut says lines are missing: the file, or all files together, went over
+	// a size limit.
+	Cut bool
 }
 
 // parseSections splits the output of a framing script (see transport's
 // scripts): a "DKMARK <nonce>" first line, then "<nonce> FILE <name>"
-// headers each followed by that file's lines. Only headers that carry the
+// headers each followed by that file's lines, and "<nonce> CUT" after a file
+// that was cut (its last, partial line is dropped). Only headers that carry the
 // nonce count, so file content cannot forge one. Names are returned raw
 // (the keys script puts a tab in them); callers clean what they keep.
 func parseSections(out []byte) []section {
@@ -205,13 +215,23 @@ func parseSections(out []byte) []section {
 		}
 		if name, ok := strings.CutPrefix(line, nonce+" FILE "); ok {
 			if len(sections) >= maxRecords {
+				sections[len(sections)-1].Cut = true
 				return false
 			}
 			sections = append(sections, section{Name: name})
 			return true
 		}
+		if len(sections) > 0 && line == nonce+" CUT" {
+			s := &sections[len(sections)-1]
+			s.Cut = true
+			if n := len(s.Lines); n > 0 {
+				s.Lines = s.Lines[:n-1]
+			}
+			return true
+		}
 		if len(sections) > 0 {
 			if total++; total > 4*maxRecords {
+				sections[len(sections)-1].Cut = true
 				return false
 			}
 			s := &sections[len(sections)-1]

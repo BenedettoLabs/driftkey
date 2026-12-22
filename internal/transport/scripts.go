@@ -24,6 +24,11 @@ M=DK$U
 printf "DKMARK %s\n" "$M"
 `
 
+// sizefunc defines z, which sets $s to the size of file $1.
+const sizefunc = `
+z() { s=$(stat -L -c %s "$1" 2>/dev/null) || s=$(wc -c 2>/dev/null < "$1"); s=${s:-0}; }
+`
+
 // processesScript prints one tab-separated line per process:
 //
 //	pid ppid uid comm exe cwd fd0 fd1 fd2 cmdline [replaced]
@@ -33,37 +38,81 @@ printf "DKMARK %s\n" "$M"
 // socket, such as a service's line to the system log, reads "unix:[inode]", so
 // that "socket:[inode]" is left for network sockets.
 //
-// followed by a final "#END" line so a cut-off run is detectable. It skips
-// its own shell and any process that vanishes while being read.
-const processesScript = cfunc + `l() {
-  case $v in "socket:["*"]") n=${v#socket:?}; n=${n%?}
-    if awk -v n="$n" "\$7 == n { f = 1; exit } END { exit !f }" "$d/net/unix" 2>/dev/null; then v="unix:[$n]"; fi;;
-  esac
+// The kernel's list of Unix sockets holds names that any program chooses, so
+// it is not trusted alone. The inodes read as "unix" are looked up at the end
+// in the tables of network sockets, which hold only numbers, in this network
+// namespace and in those of the processes concerned. Each one found there is
+// printed as "#INET <inode>", then "#INETOK" says the lookup finished.
+//
+// Working directories and descriptors are cut with "..." at the end. A
+// command line over 4096 bytes ends with " [cut, sha256 <hash of all of it>]".
+//
+// A final "#END" line makes a cut-off run detectable. The script skips its
+// own shell and any process that vanishes while being read.
+const processesScript = cfunc + `LC_ALL=C; export LC_ALL
+u=$(cat <<"AWK"
+$7 == n && $1 ~ /^[0-9A-Fa-f]+:$/ && length($2) == 8 && length($3) == 8 && length($4) == 8 && length($5) == 4 && length($6) == 2 && ($2 $3 $4 $5 $6) ~ /^[0-9A-Fa-f]+$/ { f = 1; exit }
+END { exit !f }
+AWK
+)
+t=$(cat <<"AWK"
+$1 == "i" { w[$2] = 1; next }
+$10 in w { print "#INET " $10; delete w[$10] }
+END { print "#INETOK" }
+AWK
+)
+I=; P=; S="|$(readlink /proc/self/ns/net 2>/dev/null)|"
+l() {
+  case $v in "socket:["*"]") ;; *) return;; esac
+  n=${v#socket:?}; n=${n%?}
+  if [ "$n" != "$ln" ]; then
+    ln=$n; lu=
+    if awk -v n="$n" "$u" "$d/net/unix" 2>/dev/null; then
+      lu=1; I="$I $n"
+      w=$(readlink "$d/ns/net" 2>/dev/null)
+      case $S in *"|$w|"*) ;; *) S="$S$w|"; P="$P $p";; esac
+    fi
+  fi
+  if [ -n "$lu" ]; then v="unix:[$n]"; fi
 }
+k() { if [ "${#v}" -gt "$1" ]; then v=$(printf %s "$v" | head -c "$1")...; fi; }
 for d in /proc/[0-9]*; do
   p=${d#/proc/}
   if [ "$p" = "$$" ]; then continue; fi
-  ppid=; uid=
+  ppid=; uid=; ln=
   while read -r k v; do
     case $k in
       PPid:) ppid=$v;;
       Uid:) uid=${v%%[[:space:]]*};;
     esac
   done 2>/dev/null < "$d/status" || continue
+  if [ -z "$ppid" ] || [ -z "$uid" ]; then [ -d "$d" ] || continue; fi
   comm=; IFS= read -r comm 2>/dev/null < "$d/comm"
   v=$comm; c; comm=$v
   v=$(readlink "$d/exe" 2>/dev/null); c; exe=$v
-  v=$(readlink "$d/cwd" 2>/dev/null); c; cwd=$v
-  v=$(readlink "$d/fd/0" 2>/dev/null); c; l; f0=$v
-  v=$(readlink "$d/fd/1" 2>/dev/null); c; l; f1=$v
-  v=$(readlink "$d/fd/2" 2>/dev/null); c; l; f2=$v
-  v=$(tr "[:cntrl:]" " " 2>/dev/null < "$d/cmdline" | head -c 4096)
+  v=$(readlink "$d/cwd" 2>/dev/null); c; k 1024; cwd=$v
+  v=$(readlink "$d/fd/0" 2>/dev/null); c; l; k 512; f0=$v
+  v=$(readlink "$d/fd/1" 2>/dev/null); c; l; k 512; f1=$v
+  v=$(readlink "$d/fd/2" 2>/dev/null); c; l; k 512; f2=$v
+  v=$(tr "[:cntrl:]" " " 2>/dev/null < "$d/cmdline" | head -c 4097)
+  if [ "${#v}" -gt 4096 ]; then
+    h=$(sha256sum "$d/cmdline" 2>/dev/null); h=${h%% *}
+    v="$(printf %s "$v" | head -c 4000) [cut, sha256 $h]"
+  fi
   r=
   case $exe in
     *" (deleted)") if [ -f "$d/root${exe%" (deleted)"}" ]; then r="\treplaced"; fi;;
   esac
   printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s%b\n" "$p" "$ppid" "$uid" "$comm" "$exe" "$cwd" "$f0" "$f1" "$f2" "$v" "$r"
 done
+if [ -n "$I" ]; then
+  {
+    for n in $I; do printf "i %s\n" "$n"; done
+    for p in self $P; do
+      for n in tcp tcp6 udp udp6 udplite udplite6 raw raw6 icmp icmp6; do cat "/proc/$p/net/$n"; done
+    done
+  } 2>/dev/null | awk "$t"
+fi
 printf "#END\n"
 `
 
@@ -136,8 +185,9 @@ else
 fi
 `
 
-// cronScript prints each crontab file under a "<nonce> FILE <path>" header.
-const cronScript = prelude + `
+// cronScript prints each crontab file under a "<nonce> FILE <path>" header,
+// and a "<nonce> CUT" line after a file that is over the size limit.
+const cronScript = prelude + sizefunc + `
 # User crontabs: Debian uses crontabs/, SUSE tabs/, Red Hat and Arch the
 # spool directory itself, and BusyBox /etc/crontabs.
 for f in /etc/crontab /etc/cron.d/* /var/spool/cron/* /var/spool/cron/crontabs/* /var/spool/cron/tabs/* /etc/crontabs/*; do
@@ -148,8 +198,9 @@ for f in /etc/crontab /etc/cron.d/* /var/spool/cron/* /var/spool/cron/crontabs/*
   [ -f "$f" ] || continue
   v=$f; c
   printf "%s FILE %s\n" "$M" "$v"
-  head -c 65536 "$f" 2>/dev/null
+  head -c 262144 "$f" 2>/dev/null
   printf "\n"
+  z "$f"; if [ "$s" -gt 262144 ]; then printf "%s CUT\n" "$M"; fi
 done
 exit 0
 `
@@ -266,10 +317,12 @@ exit 0
 `
 
 // authorizedKeysScript prints each account's authorized_keys and
-// authorized_keys2 under a "<nonce> FILE <user><TAB><path>" header.
-const authorizedKeysScript = prelude + `
+// authorized_keys2 under a "<nonce> FILE <user><TAB><path>" header, and a
+// "<nonce> CUT" line after a file that is over the size limit. The last
+// account counts even when /etc/passwd does not end with a new line.
+const authorizedKeysScript = prelude + sizefunc + `
 seen=
-while IFS=: read -r u x uid gid gecos home shell; do
+while IFS=: read -r u x uid gid gecos home shell || [ -n "$u" ]; do
   [ -n "$home" ] || continue
   for n in authorized_keys authorized_keys2; do
     f=$home/.ssh/$n
@@ -279,8 +332,9 @@ while IFS=: read -r u x uid gid gecos home shell; do
     v=$u; c; hu=$v
     v=$f; c
     printf "%s FILE %s\t%s\n" "$M" "$hu" "$v"
-    head -c 65536 "$f" 2>/dev/null
+    head -c 524288 "$f" 2>/dev/null
     printf "\n"
+    z "$f"; if [ "$s" -gt 524288 ]; then printf "%s CUT\n" "$M"; fi
   done
 done < /etc/passwd
 exit 0
@@ -308,11 +362,64 @@ exit 0
 // suidScript prints one "<path><TAB><owner>:<mode>" line per set-user-id or
 // set-group-id file on the local file systems of the usual program and data
 // directories, then "#END". Container image layers are skipped.
+//
+// /etc, /run, /boot, /mnt and /media are searched too, unless they are a
+// network mount, and so are the local file systems mounted below them, for at
+// most 40 seconds. File systems mounted nosuid are left out there: the bit
+// does nothing on them. "#SLOW" says that time ran out and "#MORE" that there
+// are over 2000 files.
 const suidScript = cfunc + `
-find /usr /bin /sbin /opt /srv /home /root /tmp /var /dev/shm -xdev \( -path /var/lib/docker -o -path /var/lib/containers -o -path /var/lib/lxcfs \) -prune -o -type f \( -perm -4000 -o -perm -2000 \) -print 2>/dev/null | head -n 2000 | while IFS= read -r f; do
-  v=$f; c; p=$v
-  v=$(stat -c %U:%a "$f" 2>/dev/null); c
-  printf "%s\t%s\n" "$p" "$v"
+q() {
+  "$@" -xdev \( -path /var/lib/docker -o -path /var/lib/containers -o -path /var/lib/lxcfs \) -prune -o -type f \( -perm -4000 -o -perm -2000 \) -print 2>/dev/null
+}
+s=
+for d in /etc /run /boot /mnt /media; do
+  if [ ! -d "$d" ] || [ -L "$d" ]; then continue; fi
+  t=
+  while read -r a m y o; do if [ "$m" = "$d" ]; then t=$y; fi; done 2>/dev/null < /proc/mounts
+  case $t in
+    nfs*|cifs|smb*|fuse*|9p|virtiofs|ceph|glusterfs|lustre|gpfs|afs|autofs|davfs*) ;;
+    *) s="$s $d";;
+  esac
 done
+set --
+seen=
+while read -r a m y o z; do
+  case $m in
+    /run/docker*|/run/containerd*|/run/containers*|/run/k3s*|/run/crio*) continue;;
+    /etc/*|/run/*|/boot/*|/mnt/*|/media/*) ;;
+    *) continue;;
+  esac
+  case $y in ext2|ext3|ext4|xfs|btrfs|f2fs|zfs|jfs|reiserfs|bcachefs|nilfs2|tmpfs|ramfs) ;; *) continue;; esac
+  case ",$o," in *,nosuid,*) continue;; esac
+  m=$(printf %b "$m")
+  i=$(stat -c %d:%i "$m" 2>/dev/null)
+  if [ -n "$i" ]; then
+    case "$seen" in *"|$i|"*) continue;; esac
+    seen="$seen|$i|"
+  fi
+  set -- "$@" "$m"
+done 2>/dev/null < /proc/mounts
+{
+  q find /usr /bin /sbin /opt /srv /home /root /tmp /var /dev/shm $s
+  if [ $# -gt 0 ]; then
+    if timeout 5 true 2>/dev/null; then
+      q timeout 40 find "$@"
+      case $? in 124|137|143) printf "#SLOW\n";; esac
+    else
+      q find "$@"
+    fi
+  fi
+} | head -n 2001 | {
+  n=0
+  while IFS= read -r f; do
+    if [ "$f" = "#SLOW" ]; then printf "#SLOW\n"; continue; fi
+    n=$((n+1))
+    if [ "$n" -gt 2000 ]; then printf "#MORE\n"; break; fi
+    v=$f; c; p=$v
+    v=$(stat -c %U:%a "$f" 2>/dev/null); c
+    printf "%s\t%s\n" "$p" "$v"
+  done
+}
 printf "#END\n"
 `

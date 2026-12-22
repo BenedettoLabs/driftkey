@@ -96,13 +96,13 @@ const (
 	OpInsert Op = "insert"
 	// OpUpdate refreshes label and data, keeping the status.
 	OpUpdate Op = "update"
-	// OpRepend refreshes label and data and sets the status back to pending.
+	// OpRepend refreshes label and data and reopens the decision.
 	OpRepend Op = "repending"
 	// OpDelete removes the item.
 	OpDelete Op = "delete"
 )
 
-// ItemOp is one baseline change. Status is used by OpInsert.
+// ItemOp is one baseline change. Status is used by OpInsert and OpRepend.
 type ItemOp struct {
 	Op     Op
 	Kind   string
@@ -243,8 +243,8 @@ func applyOp(ctx context.Context, tx *sql.Tx, hostID, scanID int64, op ItemOp) e
 			op.Label, data, hostID, op.Kind, op.Key)
 	case OpRepend:
 		_, err = tx.ExecContext(ctx,
-			`UPDATE baseline_items SET label=?, data_json=?, status='pending', decided_at=NULL, decided_by='' WHERE host_id=? AND kind=? AND key=?`,
-			op.Label, data, hostID, op.Kind, op.Key)
+			`UPDATE baseline_items SET label=?, data_json=?, status=?, decided_at=NULL, decided_by='' WHERE host_id=? AND kind=? AND key=?`,
+			op.Label, data, orDefault(op.Status, StatusPending), hostID, op.Kind, op.Key)
 	case OpDelete:
 		_, err = tx.ExecContext(ctx, `DELETE FROM baseline_items WHERE host_id=? AND kind=? AND key=?`, hostID, op.Kind, op.Key)
 	default:

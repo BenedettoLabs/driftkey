@@ -3,7 +3,6 @@ package scan
 import (
 	"encoding/json"
 	"sort"
-	"strings"
 
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/store"
@@ -30,19 +29,23 @@ var collectorOf = map[string]string{
 // groupCollector names the collector of each group of sources added after
 // release. Such a group is covered apart from the rest of its kind.
 var groupCollector = map[string]string{
-	baseline.KindUnit + ":" + baseline.GroupDropIn:     "systemd",
-	baseline.KindUnit + ":" + baseline.GroupActivation: "systemd",
-	baseline.KindUnit + ":" + baseline.GroupUserDir:    "systemd",
-	baseline.KindUnit + ":" + baseline.GroupGenerator:  "systemd",
+	baseline.KindUnit + ":" + baseline.GroupDropIn:       "systemd",
+	baseline.KindUnit + ":" + baseline.GroupActivation:   "systemd",
+	baseline.KindUnit + ":" + baseline.GroupUserDir:      "systemd",
+	baseline.KindUnit + ":" + baseline.GroupGenerator:    "systemd",
+	baseline.KindCron + ":" + baseline.GroupCronVariable: "cron",
+	baseline.KindCron + ":" + baseline.GroupUnreadable:   "cron",
+	baseline.KindCron + ":" + baseline.GroupCronie:       "cron",
+	baseline.KindSSHKey + ":" + baseline.GroupUnreadable: "authorized_keys",
+	baseline.KindUser + ":" + baseline.GroupUnreadable:   "users",
+	baseline.KindSUID + ":" + baseline.GroupSystemDir:    "suid",
 }
 
 // coverageLabel is what a scan must have covered before the item can be
 // called new: its kind, or "kind:group" for sources added later.
 func coverageLabel(it baseline.Item) string {
-	if it.Kind == baseline.KindUnit {
-		if g := baseline.UnitGroup(it.Data["path"]); g != "" {
-			return it.Kind + ":" + g
-		}
+	if g := baseline.SourceGroup(it); g != "" {
+		return it.Kind + ":" + g
 	}
 	return it.Kind
 }
@@ -72,11 +75,7 @@ func coveredBefore(last json.RawMessage, base []store.Item) map[string]bool {
 // coveredNow adds the kinds this scan collected: those whose collector did
 // not fail, and any that returned items anyway.
 func coveredNow(before map[string]bool, current []baseline.Item, errs []error) []string {
-	failed := map[string]bool{}
-	for _, err := range errs {
-		name, _, _ := strings.Cut(err.Error(), ":")
-		failed[name] = true
-	}
+	failed := failedCollectors(errs)
 	all := map[string]bool{baseline.KindFinding: true}
 	for k := range before {
 		all[k] = true

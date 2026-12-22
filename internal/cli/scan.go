@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/checks"
+	"github.com/BenedettoLabs/driftkey/internal/config"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
@@ -28,34 +30,60 @@ type scanOpts struct {
 	acceptNew  bool
 	noMemory   bool
 	noSUID     bool
+	group      string
+	failOn     string
+	// run and asker replace the real scan and terminal in tests.
+	run   scanFunc
+	asker func() hostKeyAsker
 }
 
+type scanFunc = func(context.Context, *config.Config, string, scan.Options) (*scan.Result, error)
+
 func newScanCmd(g *globalOpts) *cobra.Command {
-	o := &scanOpts{}
+	o := &scanOpts{run: scan.Run}
+	o.asker = func() hostKeyAsker { return newHostKeyAsker(o.acceptNew) }
+	return scanCommand(g, o)
+}
+
+func scanCommand(g *globalOpts, o *scanOpts) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "scan <host>",
-		Short: "Scan a host over SSH",
-		Long: "Scan a host over SSH. <host> is an alias from your ssh config, or user@host[:port].\n" +
+		Use:   "scan <host>... [--group <name>]",
+		Short: "Scan hosts over SSH",
+		Long: "Scan hosts over SSH. <host> is an alias from your ssh config, or user@host[:port].\n" +
 			"Driftkey collects facts with read-only commands, runs its checks and prints the findings.\n" +
-			"It exits 0 with no findings, 2 with findings and 1 when the scan itself failed.",
-		Args: cobra.ExactArgs(1),
+			"It exits 0 with no findings, 2 with findings and 1 when the scan itself failed.\n" +
+			"With several hosts or --group it exits 3 when any host could not be scanned.\n" +
+			"With --fail-on, only findings at least that severe give exit 2.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 && o.group == "" {
+				return errors.New("name a host to scan, or a group with --group")
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runScan(cmd.Context(), cmd.OutOrStdout(), g, o, args[0])
+			return runScan(cmd.Context(), cmd.OutOrStdout(), g, o, args)
 		},
 	}
 	cmd.Flags().BoolVar(&o.noAI, "no-ai", false, "run checks only, without asking the AI model")
-	cmd.Flags().StringVar(&o.format, "format", "text", "output format: text or json")
+	cmd.Flags().StringVar(&o.format, "format", "text", "output format: text, json or jsonl (one line per finding)")
+	cmd.Flags().StringVar(&o.group, "group", "", "scan the hosts of a saved group")
+	cmd.Flags().StringVar(&o.failOn, "fail-on", "", "exit 2 only for findings at least this severe: low, medium, high or critical")
 	cmd.Flags().StringArrayVar(&o.sshConfigs, "ssh-config", nil, "extra OpenSSH client config file (repeatable, globs allowed)")
-	cmd.Flags().BoolVar(&o.reviewAll, "review-all", false, "on a first scan, leave every item for review instead of accepting low-risk ones automatically")
+	cmd.Flags().BoolVar(&o.reviewAll, "review-all", false, "on a first scan, leave every item for review instead of accepting low-risk ones automatically; later scans do the same until you have decided them")
 	cmd.Flags().BoolVar(&o.acceptNew, "accept-new-host-keys", false, "trust a host seen for the first time without asking (for scripts); a changed key is still refused")
 	cmd.Flags().BoolVar(&o.noMemory, "no-memory", false, "skip the process memory checks (debugger, odd libraries, preload)")
 	cmd.Flags().BoolVar(&o.noSUID, "no-suid", false, "skip the search for set-user-id programs (the slowest step on a big disk)")
 	return cmd
 }
 
-func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, dest string) error {
-	if o.format != "text" && o.format != "json" {
-		return fmt.Errorf("unknown --format %q (use text or json)", o.format)
+func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, hosts []string) error {
+	if o.format != "text" && o.format != "json" && o.format != "jsonl" {
+		return fmt.Errorf("unknown --format %q (use text, json or jsonl)", o.format)
+	}
+	switch o.failOn {
+	case "", "low", "medium", "high", "critical":
+	default:
+		return fmt.Errorf("unknown --fail-on %q (use low, medium, high or critical)", o.failOn)
 	}
 	cfg, err := g.load()
 	if err != nil {
@@ -73,18 +101,30 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 	if o.noSUID {
 		cfg.Scan.SUIDSearch = false
 	}
-	started := time.Now()
-	res, err := newHostKeyAsker(o.acceptNew).run(ctx, cfg, dest, scan.Options{
-		Store:      st,
-		SSHConfigs: o.sshConfigs,
-		ReviewAll:  o.reviewAll,
-		OnNewHostKey: func(host string, key ssh.PublicKey) {
-			fmt.Fprintf(os.Stderr, "Pinned new host key for %s: %s\n", host, ssh.FingerprintSHA256(key))
-		},
-	}, scan.Run)
+	targets, err := scanTargets(ctx, st, hosts, o.group)
 	if err != nil {
-		scan.RecordFailure(ctx, st, dest, started, err)
 		return err
+	}
+	if len(targets) > 1 || o.group != "" {
+		return scanBatch(ctx, out, cfg, st, o, targets)
+	}
+	dest := targets[0]
+	started := time.Now()
+	res, err := o.scanHost(ctx, cfg, st, o.asker(), dest)
+	if err != nil {
+		if o.format == "jsonl" {
+			return errors.Join(writeFailure(out, dest, started, err), err)
+		}
+		return err
+	}
+	if o.format == "jsonl" {
+		if err := writeEvents(ctx, out, st, res); err != nil {
+			return err
+		}
+		if failing(newReport(res).Findings, o.failOn) {
+			return exitCode(exitFindings)
+		}
+		return nil
 	}
 
 	r := newReport(res)
@@ -102,11 +142,28 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, des
 	} else {
 		err = r.writeText(out)
 	}
-	if err == nil && len(r.Findings) > 0 {
+	if err == nil && failing(r.Findings, o.failOn) {
 		// Scripts and cron jobs can tell a clean host from one with findings.
-		return exitCode(2)
+		return exitCode(exitFindings)
 	}
 	return err
+}
+
+// scanHost scans one host and records a failure in its history.
+func (o *scanOpts) scanHost(ctx context.Context, cfg *config.Config, st *store.Store, asker hostKeyAsker, dest string) (*scan.Result, error) {
+	started := time.Now()
+	res, err := asker.run(ctx, cfg, dest, scan.Options{
+		Store:      st,
+		SSHConfigs: o.sshConfigs,
+		ReviewAll:  o.reviewAll,
+		OnNewHostKey: func(host string, key ssh.PublicKey) {
+			fmt.Fprintf(os.Stderr, "Pinned new host key for %s: %s\n", host, ssh.FingerprintSHA256(key))
+		},
+	}, o.run)
+	if err != nil {
+		scan.RecordFailure(ctx, st, dest, started, err)
+	}
+	return res, err
 }
 
 // exitCode ends the program with that status and no error message.
