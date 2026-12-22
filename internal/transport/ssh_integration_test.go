@@ -76,7 +76,7 @@ func startTestServer(t *testing.T, clientKey ssh.PublicKey) string {
 							}
 							n := binary.BigEndian.Uint32(req.Payload[:4])
 							cmd := exec.Command("sh", "-c", string(req.Payload[4:4+n]))
-							cmd.Stdout, cmd.Stderr = ch, ch.Stderr()
+							cmd.Stdin, cmd.Stdout, cmd.Stderr = ch, ch, ch.Stderr()
 							req.Reply(true, nil)
 							code := 0
 							if err := cmd.Run(); err != nil {

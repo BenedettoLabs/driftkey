@@ -29,6 +29,29 @@ func (c Command) String() string {
 	return strings.Join(parts, " ")
 }
 
+// scriptEnd marks the end of a script sent to runner.
+const scriptEnd = "\n#driftkey-end"
+
+// runner runs the script it reads, and nothing when the connection ended
+// before all of it arrived.
+const runner = `_dk=$(cat); case $_dk in *"#driftkey-end") eval "$_dk";; *) echo "the script did not arrive in full" >&2; exit 97;; esac`
+
+// wire is the command as it is sent: the command line, and what goes to its
+// standard input. A script goes there rather than on the command line, which
+// sudo writes to the host's log in full. On a host with a small log, one scan
+// would push out the very lines an investigation needs. The name after the
+// runner tells whoever reads that log what ran.
+func (c Command) wire() (line, stdin string) {
+	if len(c.argv) < 3 || c.argv[0] != "sh" || c.argv[1] != "-c" {
+		return c.String(), ""
+	}
+	argv := []string{"sh", "-c", runner, "driftkey-" + strings.TrimPrefix(c.id, "followup-")}
+	if len(c.argv) > 4 {
+		argv = append(argv, c.argv[4:]...)
+	}
+	return Command{argv: argv}.String(), c.argv[2] + scriptEnd
+}
+
 // Result is the output of one command.
 type Result struct {
 	Stdout   []byte

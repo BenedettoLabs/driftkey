@@ -351,7 +351,7 @@ func (s *sshTransport) run(ctx context.Context, cmd Command, sudo bool) (Result,
 	}
 	defer sess.Close()
 
-	line := cmd.String()
+	line, stdin := cmd.wire()
 	if sudo {
 		line = "sudo -n " + line
 	}
@@ -362,6 +362,9 @@ func (s *sshTransport) run(ctx context.Context, cmd Command, sudo bool) (Result,
 	stderr := &limitedBuffer{max: 64 << 10}
 	sess.Stdout = stdout
 	sess.Stderr = stderr
+	if stdin != "" {
+		sess.Stdin = strings.NewReader(stdin)
+	}
 
 	done := make(chan error, 1)
 	go func() { done <- sess.Run(line) }()
