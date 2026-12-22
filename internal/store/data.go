@@ -484,15 +484,34 @@ func latestScanID(ctx context.Context, q queryer, hostID int64) (int64, error) {
 	return id, err
 }
 
+// highRisk is true for a high or critical detection, which is never
+// accepted in bulk.
+const highRisk = `(kind='finding' AND COALESCE(json_extract(data_json,'$.severity'),'') IN ('high','critical'))`
+
 // AcceptAll marks as accepted every pending item of the host and every item
-// in current (inserting the ones the baseline does not have yet). It returns
-// how many items changed or were added.
+// in current (inserting the ones the baseline does not have yet). Items held
+// as suspicious and high or critical detections are left for a person to
+// decide one by one. It returns how many items changed or were added.
 func (s *Store) AcceptAll(ctx context.Context, hostID int64, current []ItemOp) (int, error) {
 	n := 0
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		latest, _ := latestScanID(ctx, tx, hostID)
 		for _, op := range current {
 			data := string(orJSON(op.Data, "{}"))
+			var held bool
+			err := tx.QueryRowContext(ctx,
+				`SELECT status='suspicious' OR (status<>'accepted' AND `+highRisk+`) FROM baseline_items WHERE host_id=? AND kind=? AND key=?`,
+				hostID, op.Kind, op.Key).Scan(&held)
+			if errors.Is(err, sql.ErrNoRows) {
+				// Not in the baseline yet.
+				err = tx.QueryRowContext(ctx, `SELECT `+highRisk+` FROM (SELECT ? AS kind, ? AS data_json)`, op.Kind, data).Scan(&held)
+			}
+			if err != nil {
+				return err
+			}
+			if held {
+				continue
+			}
 			res, err := tx.ExecContext(ctx,
 				`INSERT INTO baseline_items(host_id, kind, key, label, data_json, status, first_seen_scan, decided_at, decided_by)
 				 VALUES (?,?,?,?,?,'accepted',?,?,?)
@@ -510,7 +529,7 @@ func (s *Store) AcceptAll(ctx context.Context, hostID int64, current []ItemOp) (
 				}
 			}
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT kind, key FROM baseline_items WHERE host_id=? AND status='pending'`, hostID)
+		rows, err := tx.QueryContext(ctx, `SELECT kind, key FROM baseline_items WHERE host_id=? AND status='pending' AND NOT `+highRisk, hostID)
 		if err != nil {
 			return err
 		}

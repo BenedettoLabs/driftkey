@@ -103,6 +103,9 @@ func (o *globalOpts) load() (*config.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, w := range cfg.Warnings {
+		fmt.Fprintf(os.Stderr, "Warning: config file: %s\n", w)
+	}
 	switch {
 	case o.storePath != "":
 		cfg.Store.Path = o.storePath

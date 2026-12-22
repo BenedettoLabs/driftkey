@@ -261,16 +261,22 @@ func finishTriage(out io.Writer, target string, accepted, suspicious, skipped, t
 	return nil
 }
 
+func showHelp(cmd *cobra.Command, _ []string) error { return cmd.Help() }
+
 func newBaselineCmd(g *globalOpts) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "baseline",
 		Short: "Show or update a host's baseline",
+		// Without these an unknown subcommand prints help and succeeds.
+		Args: cobra.NoArgs,
+		RunE: showHelp,
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "accept <host>",
-		Short: "Accept everything from the latest scan as the new normal",
-		Long: "Mark every item from the host's latest scan, and every pending item, as accepted.\n" +
-			"Use it after a change you made on purpose, such as installing software.",
+		Short: "Accept the latest scan as the new normal",
+		Long: "Mark the items from the host's latest scan, and the pending ones, as accepted.\n" +
+			"Use it after a change you made on purpose, such as installing software.\n" +
+			"Items held as suspicious and high or critical alerts are left as they are.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := g.load()
@@ -282,12 +288,7 @@ func newBaselineCmd(g *globalOpts) *cobra.Command {
 				return err
 			}
 			defer st.Close()
-			n, err := scan.AcceptLatest(cmd.Context(), st, args[0])
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Accepted %d item(s) on %s.\n", n, args[0])
-			return nil
+			return acceptBaseline(cmd.Context(), st, args[0], cmd.OutOrStdout())
 		},
 	}, &cobra.Command{
 		Use:   "show <host>",
@@ -307,6 +308,30 @@ func newBaselineCmd(g *globalOpts) *cobra.Command {
 		},
 	})
 	return cmd
+}
+
+// acceptBaseline accepts the latest scan and says what it left out.
+func acceptBaseline(ctx context.Context, st *store.Store, target string, out io.Writer) error {
+	n, err := scan.AcceptLatest(ctx, st, target)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Accepted %d item(s) on %s.\n", n, target)
+	host, err := st.HostByTarget(ctx, target)
+	if err != nil {
+		return err
+	}
+	c, err := st.BaselineCounts(ctx, host.ID)
+	if err != nil {
+		return err
+	}
+	// Whatever is still not accepted was held back.
+	if left := c.Pending + c.Suspicious; left > 0 {
+		fmt.Fprintf(out, "Left %d item(s): held as suspicious, or high-risk alerts.\n"+
+			"Review the undecided ones with: driftkey triage %s\n"+
+			"See all of them with: driftkey baseline show %s\n", left, target, target)
+	}
+	return nil
 }
 
 func showBaseline(ctx context.Context, st *store.Store, target string, out io.Writer) error {

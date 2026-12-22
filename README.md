@@ -147,6 +147,10 @@ driftkey baseline show myserver     # items per kind and status
 driftkey hosts                      # last scan, active findings, items to review
 ```
 
+`baseline accept` leaves out items held as suspicious and high or critical alerts, and says
+how many it left. Decide those one by one with `driftkey triage <host>`;
+`driftkey baseline show <host>` lists every item and its status.
+
 `--format json` keeps its keys (`host`, `collected_at`, `counts`, `errors`, `findings`) and
 adds `mode`, `scan_id`, `baseline`, `items_added`, `removed` and `known_findings`.
 `findings` holds the active ones.

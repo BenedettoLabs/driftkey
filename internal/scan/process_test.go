@@ -112,8 +112,15 @@ func TestDeepThenNormalFlow(t *testing.T) {
 	}
 	host, _ := st.HostByTarget(ctx, "web")
 	c, _ := st.BaselineCounts(ctx, host.ID)
-	if c.Pending != 0 || c.Suspicious != 0 || c.Accepted != res.ItemsAdded {
+	if c.Pending != 0 || c.Suspicious != 1 || c.Accepted != res.ItemsAdded-1 {
 		t.Errorf("after accept: %+v (added %d)", c, res.ItemsAdded)
+	}
+	// The person looks at the held P2 and accepts it.
+	held, _ := st.Baseline(ctx, host.ID, store.StatusSuspicious, "")
+	for _, it := range held {
+		if err := st.Decide(ctx, host.ID, []store.Decision{{Kind: it.Kind, Key: it.Key, Status: store.StatusAccepted}}); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// 4. Same facts again: normal mode, the known P2 is "baselined" and inactive.

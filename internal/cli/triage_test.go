@@ -188,7 +188,8 @@ func TestBaselineShowAndHosts(t *testing.T) {
 		}
 	}
 	n, err := scan.AcceptLatest(context.Background(), st, "web")
-	if err != nil || n != res.ItemsAdded {
+	// All but the program in /tmp, which is held as suspicious.
+	if err != nil || n != res.ItemsAdded-1 {
 		t.Errorf("accept = %d, %v (added %d)", n, err, res.ItemsAdded)
 	}
 	b.Reset()

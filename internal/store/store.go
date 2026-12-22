@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite" // registers the "sqlite" driver
+	"modernc.org/sqlite" // also registers the "sqlite" driver
 )
 
 // Item and finding statuses.
@@ -101,7 +101,7 @@ func Open(ctx context.Context, path, retention string) (*Store, error) {
 		return nil, fmt.Errorf("store: open: %w", err)
 	}
 	s := &Store{db: db, reads: reads, path: path}
-	if err := s.migrate(ctx); err != nil {
+	if err := retryBusy(ctx, openWait, func() error { return s.migrate(ctx) }); err != nil {
 		s.Close()
 		return nil, err
 	}
@@ -125,6 +125,28 @@ func Open(ctx context.Context, path, retention string) (*Store, error) {
 		}
 	}
 	return s, nil
+}
+
+// openWait is how long opening waits for others creating the same database.
+const openWait = 10 * time.Second
+
+// retryBusy runs fn again while the database is busy, for at most wait.
+// Setting up a new file can report busy without waiting busy_timeout.
+func retryBusy(ctx context.Context, wait time.Duration, fn func() error) error {
+	deadline := time.Now().Add(wait)
+	for pause := 5 * time.Millisecond; ; pause = min(2*pause, 200*time.Millisecond) {
+		err := fn()
+		var se *sqlite.Error
+		// 5 is SQLITE_BUSY; the low byte drops the extended code.
+		if !errors.As(err, &se) || se.Code()&0xff != 5 || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(pause):
+		}
+	}
 }
 
 // pathEscape escapes a file path for use as the opaque part of a file: URI.
