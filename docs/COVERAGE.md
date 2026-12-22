@@ -116,7 +116,7 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   folders of PAM modules. A packaged link that was replaced by a file, or now leads to a file no
   package installed, is reported as well. `/usr/local` is meant for such programs and is not looked at, nor are
   shared libraries and other folders. A program that an administrator or an installer script put
-  in `/usr/bin` is reported too, once, until you mark it as expected. It uses the same package
+  in `/usr/bin` is reported too, once, until you mark it as expected. A link to a packaged settings file is not noticed. It uses the same package
   records as S8, with the same limits.
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
   A program that overwrites its own environment, as Redis and some other servers do,

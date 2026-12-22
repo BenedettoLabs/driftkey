@@ -50,8 +50,8 @@ func TestStrayScriptDpkg(t *testing.T) {
 	// A moved file counts as the package's; a made-up move of nothing does not.
 	r.write("var/lib/dpkg/diversions", "/usr/bin/tool\n/usr/bin/tool.real\nother\n/usr/bin/nothing\n/usr/bin/planted\nother\n")
 	out := r.runScript(strayScript)
-	want := "/usr/bin/.x>/usr/bin/.x:0 /usr/bin/python>/opt/evil:1 /usr/lib/x86_64-linux-gnu/security/pam_evil.so>/usr/lib/x86_64-linux-gnu/security/pam_evil.so:0 " +
-		"/usr/bin/docker-compose>/usr/bin/docker-compose:0 /usr/bin/kept>/usr/bin/kept:0 /usr/bin/planted>/usr/bin/planted:0 " +
+	want := "/usr/bin/python>/opt/evil:1 /usr/lib/x86_64-linux-gnu/security/pam_evil.so>/usr/lib/x86_64-linux-gnu/security/pam_evil.so:0 " +
+		"/usr/bin/.x>/usr/bin/.x:0 /usr/bin/docker-compose>/usr/bin/docker-compose:0 /usr/bin/kept>/usr/bin/kept:0 /usr/bin/planted>/usr/bin/planted:0 " +
 		"/usr/sbin/two words>/usr/sbin/two words:0"
 	if got := strays(out); got != want {
 		t.Errorf("got  %s\nwant %s\n%s", got, want, out)
@@ -61,7 +61,7 @@ func TestStrayScriptDpkg(t *testing.T) {
 	}
 	// New files during an install are left out, but not where people log in.
 	out = r.runScript(strayScript, "W=; busy;", "W=run;")
-	if got := strays(out); strings.Count(got, ">") != 3 || !strings.Contains(out, "#CAP busy\n") {
+	if got := strays(out); strings.Count(got, ">") != 2 || !strings.Contains(out, "#CAP busy\n") {
 		t.Errorf("during an install: %s\n%s", got, out)
 	}
 }
@@ -111,6 +111,10 @@ func TestStrayScriptHiding(t *testing.T) {
 			r.write("usr/bin/evil", "x")
 			r.write("var/lib/dpkg/diversions", "/usr/bin/python3\n/usr/bin/evil\n:\n")
 		}, "/usr/bin/evil>/usr/bin/evil:0", "other"},
+		"a package's diversion of its own file": {func(r packageRoot) {
+			r.write("usr/bin/evil", "x")
+			r.write("var/lib/dpkg/diversions", "/usr/share/doc/x\n/usr/bin/evil\npy\n")
+		}, "/usr/bin/evil>/usr/bin/evil:0", "other"},
 		"sbin led elsewhere": {func(r packageRoot) { r.write("opt/s/evil", "x"); r.link(r.root+"/opt/s", "usr/sbin") },
 			"/usr/sbin/evil>/opt/s/evil:0", "other"},
 	} {
@@ -157,6 +161,30 @@ func TestStrayScriptRpm(t *testing.T) {
 	}
 	if out := rpm("exit 124"); out != "#SKIP format\n#END\n" {
 		t.Errorf("cut short:\n%s", out)
+	}
+}
+
+// Neither many long links nor an rpm that is cut short hide a changed sshd.
+func TestPackagesScriptManyLinks(t *testing.T) {
+	r := dpkgHost(t, map[string]string{"usr/sbin/sshd": "sshd"})
+	r.write("usr/sbin/sshd", "evil")
+	long := "opt/" + strings.Repeat("x", 200)
+	for i := range 900 {
+		r.write(long+strconv.Itoa(i), "x")
+		r.link(r.root+"/"+long+strconv.Itoa(i), "usr/bin/l"+strconv.Itoa(i))
+	}
+	if out := r.run(); changedPaths(out) != "/usr/sbin/sshd" {
+		t.Errorf("got:\n%.500s", out)
+	}
+}
+
+func TestPackagesScriptRpmCutShort(t *testing.T) {
+	r := packageRoot{t, t.TempDir()}
+	r.write("usr/sbin/sshd", "evil")
+	r.write("rpm", "#!/bin/sh\nprintf '"+md5hex("sshd")+"\\t1\\t0\\tssh\\t/usr/sbin/sshd\\n'\nexit 124\n")
+	out := r.run("command -v rpm", "true", "low rpm", r.root+"/rpm")
+	if changedPaths(out) != "/usr/sbin/sshd" || !strings.Contains(out, "#CAP time\n") {
+		t.Errorf("got:\n%s", out)
 	}
 }
 
@@ -208,7 +236,7 @@ func TestStrayScriptFlood(t *testing.T) {
 	r.write("usr/bin/sshd-auth", "x")
 	r.write("usr/bin/.zz", "x")
 	out := r.runScript(strayScript)
-	if got := strings.Fields(strays(out)); len(got) != 103 || !strings.HasPrefix(strings.Join(got, " "), "/usr/bin/.zz>/usr/bin/.zz:0 /usr/bin/sshd-auth>/usr/bin/sshd-auth:0 /usr/lib/security/pam_evil.so") {
+	if got := strings.Fields(strays(out)); len(got) != 102 || got[0] != "/usr/bin/sshd-auth>/usr/bin/sshd-auth:0" || !strings.HasPrefix(got[1], "/usr/lib/security/pam_evil.so") || got[2] != "/usr/bin/.zz>/usr/bin/.zz:0" {
 		t.Errorf("%d listed", len(got))
 	}
 	if !strings.Contains(out, "#CAP changed\n") || !strings.Contains(out, "#SET 154 ") {

@@ -109,13 +109,17 @@ function rank(p,  f, i, n, g) {
     return 3
   }
   if (p ~ /^\/usr\/libexec\//) return index("|` + GuardPrograms + `|", "|" f "|") ? 1 : 3
-  if (!extras) { extras = split(ENVIRON["X"], g, "\n") + 1; for (i in g) extra[g[i]] = 1 }
   return (p in extra) ? 2 : 0
 }
 function add(h, pkg, p,  r) {
   r = rank(p)
   if (r && h ~ /^[0-9a-f]+$/) print r "\t" h "\t" pkg "\t" p
 }
+AWK
+)
+# First on standard input: other files to compare, up to a line with "=".
+extras=$(cat <<"AWK"
+!begun { if ($0 == "=") begun = 1; else extra[$0] = 1; next }
 AWK
 )
 dpkg=$(cat <<"AWK"
@@ -196,24 +200,34 @@ D=$(date +%s)
 S=$(stamp)
 K=; L=
 # Files elsewhere that a command is a link to are compared too.
-X=$(for f in "$H"/usr/bin/* "$H"/usr/sbin/* "$H"/bin/* "$H"/sbin/*; do
-  if [ -L "$f" ] && [ -f "$f" ]; then r=$(readlink -f "$f" 2>/dev/null); printf "%s\n" "${r#"$H"}"; fi
-done | grep -Ev "^(/usr)?/s?bin/[^/]*$" | sort -u | head -n 1000)
-export X
+X=$(i=0; for f in "$H"/usr/bin/* "$H"/usr/sbin/* "$H"/bin/* "$H"/sbin/*; do
+  if [ -L "$f" ] && [ -f "$f" ]; then
+    i=$((i+1)); if [ "$i" -gt 5000 ]; then printf "=MANY\n"; break; fi
+    r=$(readlink -f "$f" 2>/dev/null); printf "%s\n" "${r#"$H"}"
+  fi
+done | grep -Ev "^(/usr)?/s?bin/[^/]*$" | sort -u)
+if printf "%s\n" "$X" | grep -qx "=MANY"; then printf "#CAP unread\n"; fi
+more() { printf "%s\n=\n" "$X"; }
 if [ -d "$H/var/lib/dpkg/info" ] && [ -s "$H/var/lib/dpkg/status" ]; then
   K=dpkg
   set -- "$H"/var/lib/dpkg/info/*.md5sums
   if [ -f "$H/var/lib/dpkg/diversions" ]; then set -- "$H/var/lib/dpkg/diversions" "$@"; fi
-  L=$(awk -v m="$M" "$common$dpkg" "$@" 2>/dev/null | sort -u)
+  L=$(more | awk -v m="$M" "$common
+$extras
+$dpkg" - "$@" 2>/dev/null | sort -u)
 elif [ -f "$H/lib/apk/db/installed" ]; then
   K=apk
-  L=$(awk -v m="$M" "$common$apk" "$H/lib/apk/db/installed" 2>/dev/null | sort -u)
+  L=$(more | awk -v m="$M" "$common
+$extras
+$apk" - "$H/lib/apk/db/installed" 2>/dev/null | sort -u)
 elif command -v rpm >/dev/null 2>&1; then
   K=rpm
-  L=$({ low rpm -qa --qf "[%{FILEDIGESTS}\t%{FILEVERIFYFLAGS}\t%{FILEFLAGS}\t%{=NAME}\t%{FILENAMES}\n]" 2>/dev/null || printf "=FAIL\n"; } | awk -v m="$M" "$common$rpm" | sort -u)
+  L=$({ more; low rpm -qa --qf "[%{FILEDIGESTS}\t%{FILEVERIFYFLAGS}\t%{FILEFLAGS}\t%{=NAME}\t%{FILENAMES}\n]" 2>/dev/null || printf "=FAIL\n"; } | awk -v m="$M" "$common
+$extras
+$rpm" | sort -u)
 fi
 if [ -z "$K" ]; then printf "#SKIP nodb\n#END\n"; exit 0; fi
-case $L in "=FAIL"*) printf "#CAP time\n"; L=$(printf "%s\n" "$L" | grep -v "^=FAIL");; esac
+if printf "%s\n" "$L" | grep -qx "=FAIL"; then printf "#CAP time\n"; L=$(printf "%s\n" "$L" | grep -vx "=FAIL"); fi
 if [ -z "$L" ]; then printf "#SKIP format\n#END\n"; exit 0; fi
 
 # Paths have no spaces or quotes (see rank), so xargs keeps them whole.
@@ -244,7 +258,7 @@ now=$(date +%s)
 order=$(cat <<"AWK"
 $0 == "=" { second = 1; next }
 !second { if (substr($0, 1, 1) == "#") print "0\t" $0; else kind[$2] = $1; next }
-$1 == 0 { print rank($4) "\tmoved\t" $4 "\t" $3 "\t-\t-"; next }
+$1 == 0 { print (rank($4) == 1 ? 1 : 2) "\tmoved\t" $4 "\t" $3 "\t-\t-"; next }
 ($4 in kind) && !($4 in done) { done[$4] = 1; print $1 "\t" kind[$4] "\t" $4 "\t-\t" $2 "\t" $3 }
 AWK
 )

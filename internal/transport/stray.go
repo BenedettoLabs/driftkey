@@ -10,8 +10,8 @@ package transport
 // ends elsewhere, or that is a file now (real-path is then path). kind is elf,
 // script, other, big (not read), folder, or odd for what is no regular file.
 // "#OK <n>" counts the names looked at; the other "#" lines are those of
-// packagesScript. PAM modules, taken names, hidden ones and those of
-// GuardPrograms come first and are not subject to the limit of 100.
+// packagesScript. PAM modules, taken names and those of GuardPrograms
+// come first and are not subject to the limit of 100; hidden names are next.
 //
 // Links to a packaged file are fine wherever they came from; that covers
 // /etc/alternatives. packagesScript compares the files they lead to. A link of
@@ -37,10 +37,10 @@ dpkg=$(cat <<"AWK"
 $0 == "==" { part++; next }
 substr($0, 1, 1) == "@" { pkg = $0; sub(/.*\//, "", pkg); sub(/\.[a-z0-9]*$/, "", pkg); if (part == 2) sums[pkg] = 1; next }
 !part { lines++; p = norm($0); if (p in need) { has[p] = 1; by[p] = by[p] pkg "\n" }; next }
-part == 1 { k = (k + 1) % 3; if (k == 1) from = norm($0); else if (k == 2) to[from] = norm($0); next }
-{ p = substr($0, 35); sub(/^\.?\//, "", p); p = norm("/" p); if (p in need || p in to) hash[p] = 1 }
+part == 1 { k = (k + 1) % 3; if (k == 1) from = norm($0); else if (k == 2) to[from] = norm($0); else div[from] = $0; next }
+{ p = substr($0, 35); sub(/^\.?\//, "", p); p = norm("/" p); if (p in need || p in to) hash[p] = 1; q = pkg; sub(/:.*/, "", q); if ((p in to) && q != div[p]) other[p] = 1 }
 function setup(  f, p, i, c, l) {
-  for (f in to) if (f in hash) moved[to[f]] = 1; else if (to[f] in need) linkto[to[f]] = 1
+  for (f in to) if (f in other) moved[to[f]] = 1; else if (to[f] in need) linkto[to[f]] = 1
   for (p in moved) has[p] = 1
   for (p in by) if (!(p in hash) && !(p in to)) {
     c = split(by[p], l, "\n"); waslink[p] = 1
@@ -79,8 +79,8 @@ END {
     else if (r in has) continue
     else if ((p in has) && !(p in free)) t = 1
     f = path[i]; sub(/.*\//, "", f)
-    first = t || path[i] ~ /\/security\// || substr(f, 1, 1) == "." || index("|` + GuardPrograms + `|", "|" f "|")
-    print (first ? 1 : 2) "\t" t "\t" path[i] "\t" real[i]
+    first = t || path[i] ~ /\/security\// || index("|` + GuardPrograms + `|", "|" f "|")
+    print (first ? 1 : substr(f, 1, 1) == "." ? 1.5 : 2) "\t" t "\t" path[i] "\t" real[i]
   }
 }
 AWK
@@ -176,9 +176,7 @@ printf "%s\n" "$O" | {
     if [ "$rank" != 1 ]; then
       i=$((i+1))
       if [ "$i" -gt 100 ]; then printf "#CAP changed\n"; break; fi
-    elif [ "$j" -ge 400 ] || spent; then
-      if [ "$j" -ge 0 ]; then printf "#CAP changed\n"; j=-1; fi
-      continue
+    elif [ "$j" -ge 400 ] || spent; then printf "#CAP changed\n"; break
     else j=$((j+1))
     fi
     x=; k=odd
