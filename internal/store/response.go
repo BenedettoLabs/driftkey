@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
+	"unicode/utf8"
 )
 
 // DoneSteps returns the response steps the person has ticked off.
@@ -46,10 +48,10 @@ const (
 	CaseFalseAlarm = "false_alarm"
 )
 
-const (
-	maxNote   = 4000
-	maxClosed = 200
-)
+// MaxNote is the longest note on an incident, in characters.
+const MaxNote = 2000
+
+const maxClosed = 200
 
 // Case is a person's record about an incident.
 type Case struct {
@@ -63,10 +65,10 @@ type Case struct {
 }
 
 func checkCase(incidentID, note string) error {
-	if incidentID == "" || len(incidentID) > 64 || len(note) > maxNote {
-		return errors.New("store: note or incident ID too long")
+	if incidentID == "" || len(incidentID) > 64 {
+		return errors.New("store: bad incident ID")
 	}
-	return nil
+	return CheckNote(note)
 }
 
 // SetCaseNote keeps the person's note on an open incident.
@@ -100,33 +102,106 @@ func (s *Store) CaseNotes(ctx context.Context) (map[string]string, error) {
 	return out, nil
 }
 
-// CloseCase records a closed incident and clears its ticks and open note.
-func (s *Store) CloseCase(ctx context.Context, incidentID, status, note string, data json.RawMessage, steps []string) error {
-	if err := checkCase(incidentID, note); err != nil {
+// CheckNote says whether a note on an incident can be saved. The limit is
+// in characters, as the dashboard's note box counts them.
+func CheckNote(note string) error {
+	if utf8.RuneCountInString(note) > MaxNote {
+		return fmt.Errorf("the note is too long: %d characters at most", MaxNote)
+	}
+	return nil
+}
+
+// ItemRef names a baseline item of a host.
+type ItemRef struct {
+	HostID    int64
+	Kind, Key string
+}
+
+// SignalRef names a kept signal.
+type SignalRef struct {
+	Target, Source, Kind, Key string
+}
+
+// Closing is everything that closing an incident writes.
+type Closing struct {
+	IncidentID, Status, Note string
+	Data                     json.RawMessage
+	Steps                    []string    // ticks to clear
+	Accept                   []ItemRef   // accepted into the baseline, if still there
+	Drop                     []ItemRef   // removed from the baseline, unless accepted
+	Forget                   []SignalRef // signals no longer kept
+	// Scans is the latest scan of each host that was looked at to decide
+	// the incident can be closed. If a host has a newer one, nothing is
+	// written and ErrNewScan is returned.
+	Scans map[int64]int64
+}
+
+// ErrNewScan means a scan was saved while an incident was being closed.
+var ErrNewScan = errors.New("store: a scan finished while the incident was being closed")
+
+// CloseCase closes an incident: it makes every change and records the
+// closed incident in one transaction, so either all of it happens or none.
+func (s *Store) CloseCase(ctx context.Context, c Closing) error {
+	if err := checkCase(c.IncidentID, c.Note); err != nil {
 		return err
 	}
-	if len(data) > 4*maxReport {
+	if len(c.Data) > 4*maxReport {
 		return errors.New("store: closed incident too large")
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		for _, k := range steps {
+		for host, scan := range c.Scans {
+			id, err := latestScanID(ctx, tx, host)
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			if id != scan {
+				return ErrNewScan
+			}
+		}
+		latest := map[int64]int64{}
+		for _, it := range c.Accept {
+			scan, ok := latest[it.HostID]
+			if !ok {
+				var err error
+				if scan, err = latestScanID(ctx, tx, it.HostID); err != nil && !errors.Is(err, ErrNotFound) {
+					return err
+				}
+				latest[it.HostID] = scan
+			}
+			// Something already gone from the host may have no item left.
+			err := decide(ctx, tx, it.HostID, scan, Decision{Kind: it.Kind, Key: it.Key, Status: StatusAccepted})
+			if err != nil && !errors.As(err, new(ErrUnknownItem)) {
+				return err
+			}
+		}
+		for _, it := range c.Drop {
+			if _, err := tx.ExecContext(ctx, forgetItem, it.HostID, it.Kind, it.Key); err != nil {
+				return err
+			}
+		}
+		for _, r := range c.Forget {
+			if _, err := tx.ExecContext(ctx, forgetSignal, r.Source, r.Kind, r.Key, r.Target); err != nil {
+				return err
+			}
+		}
+		for _, k := range c.Steps {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM response_done WHERE step=?`, k); err != nil {
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM incident_cases WHERE incident_id=? AND status='open'`, incidentID); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM incident_cases WHERE incident_id=? AND status='open'`, c.IncidentID); err != nil {
 			return err
 		}
 		// The report keeps the story and checks; the same things coming back
 		// start a clean incident.
-		if _, err := tx.ExecContext(ctx, `DELETE FROM incident_stories WHERE id=?`, incidentID); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM incident_stories WHERE id=?`, c.IncidentID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM investigations WHERE scope=?`, "incident:"+incidentID); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM investigations WHERE scope=?`, "incident:"+c.IncidentID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO incident_cases(incident_id, status, note, data_json, updated_at, by_who) VALUES (?,?,?,?,?,?)`,
-			incidentID, status, note, string(data), ms(time.Now()), Actor(ctx)); err != nil {
+			c.IncidentID, c.Status, c.Note, string(c.Data), ms(time.Now()), Actor(ctx)); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM incident_cases WHERE status<>'open' AND id NOT IN
@@ -161,12 +236,11 @@ func (s *Store) cases(ctx context.Context, where string) ([]Case, error) {
 	return out, rows.Err()
 }
 
-// ForgetItem drops an item that is no longer on its host, so that if it
+// forgetItem drops an item that is no longer on its host, so that if it
 // comes back it is new again. Accepted items are kept.
-func (s *Store) ForgetItem(ctx context.Context, hostID int64, kind, key string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM baseline_items WHERE host_id=? AND kind=? AND key=? AND status<>'accepted'`, hostID, kind, key)
-	return err
-}
+const forgetItem = `DELETE FROM baseline_items WHERE host_id=? AND kind=? AND key=? AND status<>'accepted'`
+
+const forgetSignal = `DELETE FROM incident_signals WHERE source=? AND kind=? AND key=? AND host_id IN (SELECT id FROM hosts WHERE target=?)`
 
 // Remembered is a signal of an open incident, kept so the incident does not
 // lose it when a later scan no longer reports it.
@@ -176,9 +250,18 @@ type Remembered struct {
 	Signal            json.RawMessage
 }
 
-// ReplaceRemembered keeps exactly these signals.
-func (s *Store) ReplaceRemembered(ctx context.Context, rs []Remembered) error {
+// ReplaceRemembered keeps exactly the signals read returns. It takes the
+// write lock before calling read and holds it until they are saved, so no
+// other writer, in this process or another, can change anything in between.
+// read gets its own connections to the database and must only read: a write
+// there would wait for the lock and fail.
+func (s *Store) ReplaceRemembered(ctx context.Context, read func(context.Context, *Store) ([]Remembered, error)) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		// Not from the shared pool: writers waiting for the lock can fill it.
+		rs, err := read(ctx, &Store{db: s.reads, path: s.path})
+		if err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM incident_signals`); err != nil {
 			return err
 		}
@@ -221,8 +304,6 @@ func (s *Store) Remembered(ctx context.Context) ([]Remembered, error) {
 
 // Forget drops a kept signal.
 func (s *Store) Forget(ctx context.Context, target, source, kind, key string) error {
-	_, err := s.db.ExecContext(ctx,
-		`DELETE FROM incident_signals WHERE source=? AND kind=? AND key=? AND host_id IN (SELECT id FROM hosts WHERE target=?)`,
-		source, kind, key, target)
+	_, err := s.db.ExecContext(ctx, forgetSignal, source, kind, key, target)
 	return err
 }

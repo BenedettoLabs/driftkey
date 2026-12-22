@@ -50,7 +50,7 @@ func newWatchCmd(g *globalOpts) *cobra.Command {
 }
 
 func newAlertsCmd(g *globalOpts) *cobra.Command {
-	cmd := &cobra.Command{Use: "alerts", Short: "Check alert destinations"}
+	cmd := &cobra.Command{Use: "alerts", Short: "Check alert destinations", Args: cobra.NoArgs, RunE: showHelp}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "test",
 		Short: "Send a test alert to every configured destination",

@@ -95,6 +95,16 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
   A program that overwrites its own environment, as Redis and some other servers do,
   hides its `LD_PRELOAD` setting from P8.
+- A shell or tool is recognised by its process name or its program file's name. A copy
+  under another file name is recognised only by the place it runs from (P2).
+- Whether a connection is a network or a local one is read from the kernel's tables for
+  TCP, UDP, raw and ICMP sockets. Other kinds, such as SCTP and MPTCP, are not in them.
+- Set-user-ID programs are looked for in `/usr`, `/opt`, `/srv`, `/home`, `/root`, `/tmp`,
+  `/var`, `/dev/shm`, `/etc`, `/run`, `/boot`, `/mnt` and `/media`. Network mounts in the
+  last five are skipped, as are file systems mounted there with `nosuid`. Local disks
+  mounted there get at most 40 seconds; when that is not enough, the scan says so.
+- `authorized_keys` files are read up to 512 KB and crontabs up to 256 KB. The scan
+  reports a file that is bigger.
 - Accounts from LDAP, SSSD or other directory services are not listed.
 - Not collected: `at` jobs, the scripts in `/etc/cron.hourly` and its
   siblings, `/etc/anacrontab`, and OpenRC runlevel settings.

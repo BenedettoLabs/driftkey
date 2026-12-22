@@ -49,17 +49,55 @@ func Normal(ctx context.Context, st *store.Store, e incident.Event) error {
 
 // forget stops keeping an event's detection and item.
 func forget(ctx context.Context, st *store.Store, e incident.Event) error {
-	if err := st.Forget(ctx, e.Target, e.Source, e.Kind, e.Key); err != nil {
-		return err
+	for _, r := range signalRefs(e) {
+		if err := st.Forget(ctx, r.Target, r.Source, r.Kind, r.Key); err != nil {
+			return err
+		}
 	}
-	return st.Forget(ctx, e.Target, "change", e.ItemKind, e.ItemKey)
+	return nil
+}
+
+func signalRefs(e incident.Event) []store.SignalRef {
+	return []store.SignalRef{{Target: e.Target, Source: e.Source, Kind: e.Kind, Key: e.Key},
+		{Target: e.Target, Source: "change", Kind: e.ItemKind, Key: e.ItemKey}}
 }
 
 // CloseIncident records a person's decision that an incident is over.
-// Status is store.CaseResolved or store.CaseFalseAlarm.
+// Status is store.CaseResolved or store.CaseFalseAlarm. Every member of the
+// incident is covered, those past the display limit too. Either all of it
+// is saved or nothing is.
 func CloseIncident(ctx context.Context, st *store.Store, inc incident.Incident, status, note, version string, redact bool) error {
 	if status != store.CaseResolved && status != store.CaseFalseAlarm {
 		return errors.New("an incident is closed as resolved or as a false alarm")
+	}
+	if err := store.CheckNote(note); err != nil {
+		return err
+	}
+	// No scan of this process saves while the incident is checked and closed.
+	saving.Lock()
+	defer saving.Unlock()
+
+	c := store.Closing{IncidentID: inc.ID, Status: status, Note: note, Scans: map[int64]int64{}}
+	members := inc.Members()
+	hosts := map[string]int64{}
+	for _, e := range members {
+		if _, ok := hosts[e.Target]; ok {
+			continue
+		}
+		h, err := st.HostByTarget(ctx, e.Target)
+		if err != nil {
+			return err
+		}
+		hosts[e.Target] = h.ID
+		if status == store.CaseResolved {
+			// Noted before looking, so a scan saved by another process
+			// after this stops the close.
+			id, err := st.LatestScanID(ctx, h.ID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			c.Scans[h.ID] = id
+		}
 	}
 	if status == store.CaseResolved {
 		if err := gone(ctx, st, inc); err != nil {
@@ -70,42 +108,36 @@ func CloseIncident(ctx context.Context, st *store.Store, inc incident.Incident, 
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(ClosedRecord{Title: inc.Title, Severity: inc.Severity, Hosts: inc.Hosts,
-		Events: len(inc.Events) + inc.Omitted, Report: md})
+	c.Data, err = json.Marshal(ClosedRecord{Title: inc.Title, Severity: inc.Severity, Hosts: inc.Hosts,
+		Events: len(members), Report: md})
 	if err != nil {
 		return err
 	}
-	var steps []string
-	for _, e := range inc.Events {
-		steps = append(steps, StepID(e))
+	for _, e := range members {
+		c.Steps = append(c.Steps, StepID(e))
+		c.Forget = append(c.Forget, signalRefs(e)...)
 		if e.ItemKind == "" || e.ItemKey == "" {
 			continue
 		}
+		it := store.ItemRef{HostID: hosts[e.Target], Kind: e.ItemKind, Key: e.ItemKey}
 		if status == store.CaseFalseAlarm {
-			if err := Normal(ctx, st, e); err != nil {
-				return err
-			}
-			continue
-		}
-		h, err := st.HostByTarget(ctx, e.Target)
-		if err != nil {
-			return err
-		}
-		if err := st.ForgetItem(ctx, h.ID, e.ItemKind, e.ItemKey); err != nil {
-			return err
-		}
-		if err := forget(ctx, st, e); err != nil {
-			return err
+			c.Accept = append(c.Accept, it)
+		} else {
+			c.Drop = append(c.Drop, it)
 		}
 	}
-	return st.CloseCase(ctx, inc.ID, status, note, data, steps)
+	err = st.CloseCase(ctx, c)
+	if errors.Is(err, store.ErrNewScan) {
+		return fmt.Errorf("%w: a new scan finished just now; reload and try again", ErrStillThere)
+	}
+	return err
 }
 
 // gone checks that no host's latest scan still sees any of an incident.
 func gone(ctx context.Context, st *store.Store, inc incident.Incident) error {
 	seen := map[string]map[string]bool{}
 	var left []string
-	for _, e := range inc.Events {
+	for _, e := range inc.Members() {
 		ids, ok := seen[e.Target]
 		if !ok {
 			h, err := st.HostByTarget(ctx, e.Target)

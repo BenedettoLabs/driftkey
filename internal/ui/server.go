@@ -199,6 +199,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	s.route(mux, "GET /api/activity/{id}", LevelRead, s.handleActivityItem)
 	s.route(mux, "GET /api/ask", LevelRead, s.handleAskSchema)
 	s.route(mux, "POST /api/ask", LevelRead, s.handleAsk)
+	s.route(mux, "POST /api/sweep", LevelRead, s.handleSweep)
 	s.route(mux, "GET /api/groups", LevelRead, s.handleGroups)
 	s.route(mux, "POST /api/groups", LevelAdmin, s.handleCreateGroup)
 	s.route(mux, "PUT /api/groups/{id}/members", LevelAdmin, s.handleGroupMembers)

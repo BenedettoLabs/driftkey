@@ -2,6 +2,7 @@ package collect
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -125,20 +126,37 @@ func SUID(ctx context.Context, t transport.Transport) ([]SUIDFile, error) {
 	if out == nil {
 		return nil, err
 	}
-	files, complete := ParseSUID(out)
-	if !complete && err == nil {
-		err = errTruncated
-	}
-	return files, err
+	files, perr := parseSUID(out)
+	return files, errors.Join(err, perr)
 }
 
 // ParseSUID parses "<path>\t<owner>:<mode>" lines. complete is false when
-// the closing "#END" line is missing.
+// files are missing from the list.
 func ParseSUID(out []byte) (files []SUIDFile, complete bool) {
+	files, err := parseSUID(out)
+	return files, err == nil
+}
+
+var (
+	errSUIDMore = errors.New("more than 2000 set-user-id files, the rest are not listed")
+	errSUIDSlow = errors.New("searching the mounted file systems under /etc, /run, /boot, /mnt and /media took too long, some set-user-id files may be missing")
+)
+
+func parseSUID(out []byte) (files []SUIDFile, err error) {
+	complete := false
+	var errs []error
 	eachLine(out, func(line string) bool {
 		if line == "#END" {
 			complete = true
 			return false
+		}
+		switch line {
+		case "#MORE":
+			errs = append(errs, errSUIDMore)
+			return true
+		case "#SLOW":
+			errs = append(errs, errSUIDSlow)
+			return true
 		}
 		p, om, ok := strings.Cut(line, "\t")
 		if !ok || !strings.HasPrefix(p, "/") {
@@ -149,7 +167,10 @@ func ParseSUID(out []byte) (files []SUIDFile, complete bool) {
 		files = append(files, f)
 		return len(files) < maxRecords
 	})
-	return files, complete
+	if !complete {
+		errs = append(errs, errTruncated)
+	}
+	return files, errors.Join(errs...)
 }
 
 // splitOwnerMode splits "root:4755"; a malformed value gives empty fields.

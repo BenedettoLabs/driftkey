@@ -2,9 +2,12 @@
 package config
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -20,6 +23,8 @@ type Config struct {
 	// Alerts sends word of new findings from scheduled scans.
 	Alerts Alerts `yaml:"alerts"`
 	MCP    MCP    `yaml:"mcp"`
+	// Warnings names the keys of the file that Driftkey does not know.
+	Warnings []string `yaml:"-"`
 }
 
 // MCP configures `driftkey mcp`, the server AI assistants connect to.
@@ -99,10 +104,32 @@ func Load(path string) (*Config, error) {
 	if err := yaml.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
+	cfg.Warnings = unknownKeys(data)
 	if err := cfg.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return cfg, nil
+}
+
+// unknownField is how yaml.v3 reports a key that has no field.
+var unknownField = regexp.MustCompile(`^line (\d+): field (.*) not found in type `)
+
+// unknownKeys names the keys nothing reads, such as a misspelled one. They
+// are not an error, so an older Driftkey still reads a newer file.
+func unknownKeys(data []byte) []string {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	var te *yaml.TypeError
+	if !errors.As(dec.Decode(Default()), &te) {
+		return nil
+	}
+	var out []string
+	for _, e := range te.Errors {
+		if m := unknownField.FindStringSubmatch(e); m != nil {
+			out = append(out, fmt.Sprintf("unknown key %q on line %s is ignored", m[2], m[1]))
+		}
+	}
+	return out
 }
 
 func (c *Config) validate() error {
