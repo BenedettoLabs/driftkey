@@ -19,11 +19,12 @@ const (
 //
 //	changed  path  real-path  package  moved-to  size  mtime  ctime  uid  mode  sha256  kind
 //
-// where kind is elf, script, other, or odd for something that is no regular
-// file or far too big, which is not read. moved-to is set when dpkg was told to
+// where kind is elf, script, other, odd for something that is no regular file,
+// or big for one over 2 GB; those two are not read, and sha256 is also empty
+// once the time is up. moved-to is set when dpkg was told to
 // keep the package's own file elsewhere and no package accounts for the file
 // in its place. "#OK <n>" counts the files that match, "#SET <n> <hash>" covers
-// the paths of all that differ, "#SKIP <reason>" says why nothing was compared,
+// the paths, sizes and change times of all that differ, "#SKIP <reason>" says why nothing was compared,
 // "#CAP <what>" that some were not, and "#END" comes last.
 //
 // Compared are the files in the bin and sbin folders, also those below
@@ -33,8 +34,9 @@ const (
 // Missing files are not reported.
 //
 // A file written in the last 15 minutes is left out, with "#CAP busy", while
-// root is running a package manager or the database changes. Older ones never
-// are, so running something called dpkg hides nothing.
+// root is running a package manager or the database changes; one that guards
+// the host only while the database changes. Older ones never are. No user but
+// root can cause that.
 //
 // The hashes come from the host, so someone with root can change them too.
 const packagesScript = cfunc + `LC_ALL=C; export LC_ALL
@@ -139,13 +141,22 @@ stamp() {
     "$H/usr/lib/sysimage/rpm/Packages.db" "$H/usr/lib/sysimage/rpm/rpmdb.sqlite" 2>/dev/null
 }
 busy() {
-  if [ "$(stamp)" != "$S" ]; then return 0; fi
+  if [ "$(stamp)" != "$S" ]; then W=db; return; fi
   for d in /proc/[0-9]*; do
     n=; read -r n 2>/dev/null < "$d/comm"
     case $n in dpkg|rpm|dnf|dnf5|yum|microdnf|zypper|apk) ;; *) continue;; esac
     while read -r a u x; do
-      if [ "$a" = Uid: ] && [ "$u" = 0 ]; then return 0; fi
+      if [ "$a" = Uid: ] && [ "$u" = 0 ]; then W=run; return; fi
     done 2>/dev/null < "$d/status"
+  done
+}
+# spent reports that the 35 seconds are over.
+spent() { [ "$(($(date +%s) - D))" -gt 35 ]; }
+# packaged reports that some package installed file $1 just as it is.
+packaged() {
+  m=$(low md5sum < "$1" 2>/dev/null); m=${m%% *}; q=${1#"$H"/}
+  for x in "$q" "${q#usr/}"; do
+    if grep -qxF "$m  $x" "$H"/var/lib/dpkg/info/*.md5sums 2>/dev/null; then return 0; fi
   done
   return 1
 }
@@ -183,7 +194,7 @@ if [ -z "$L" ]; then printf "#SKIP format\n#END\n"; exit 0; fi
 
 # Paths have no spaces or quotes (see rank), so xargs keeps them whole.
 R=$(printf "%s\n" "$L" | awk -F "\t" -v h="$H" "{ print h \$4 }" | sort -u | xargs stat -L -c "%f %s %n" 2>/dev/null)
-G=$(printf "%s\n" "$R" | awk "substr(\$1, 1, 1) == \"8\" && length(\$1) == 4 && \$2 < 536870912 { print \"f \" \$3; next } NF == 3 { print \"o \" \$3 }")
+G=$(printf "%s\n" "$R" | awk "substr(\$1, 1, 1) == \"8\" && length(\$1) == 4 && \$2 < 2147483648 { print \"f \" \$3; next } NF == 3 { print \"o \" \$3 }")
 pick=$(cat <<"AWK"
 $0 == "=" { second = 1; next }
 !second { split($0, x, " "); is[substr(x[2], length(h) + 1)] = x[1]; next }
@@ -203,7 +214,7 @@ B=$({
   done; done
 } | awk -v h="$H" -v u="$(id -u)" "$join")
 
-busy; W=$?; Q=
+W=; busy; Q=
 now=$(date +%s)
 # Each line is: rank, what, path, moved-to, hash in the database, package.
 order=$(cat <<"AWK"
@@ -214,7 +225,7 @@ $1 == 0 { print rank($4) "\tmoved\t" $4 "\t" $3 "\t-\t-"; next }
 AWK
 )
 O=$({ printf "%s\n" "$B"; printf "=\n"; printf "%s\n" "$L"; } | awk -F "\t" -v m="$M" "$common$order" | sort -t "$T" -k1,1n -k3,3)
-printf "%s\n" "$O" | awk -F "\t" "\$1 > 1 && \$2 == \"bad\" { print \$3 }" | {
+printf "%s\n" "$O" | awk -F "\t" -v h="$H" "\$1 > 1 { print h \$3 }" | xargs stat -L -c "%n %s %Z" 2>/dev/null | {
   x=$(cat); if [ -n "$x" ]; then
     printf "#SET %s " "$(printf "%s\n" "$x" | wc -l | tr -d " ")"; x=$(printf "%s\n" "$x" | sha256sum); printf "%s\n" "${x%% *}"
   fi
@@ -234,19 +245,25 @@ printf "%s\n" "$O" | {
     if [ "$a" = moved ]; then
       if ! [ -e "$H$p" ]; then continue; fi
       # A link to a file that a package does account for is compared there.
-      if [ -L "$H$p" ] && printf "%s\n" "$L" | awk -F "\t" -v r="$r" "\$1 > 0 && \$4 == r { f = 1 } END { exit !f }"; then continue; fi
+      if [ -L "$H$p" ] && [ -f "$H$r" ] && packaged "$H$r"; then continue; fi
       if ! [ -f "$H$p" ]; then a=odd; fi
     fi
     set -- $(stat -L -c "%s %Y %Z %u %a" "$H$p" 2>/dev/null)
     if [ "$#" != 5 ]; then continue; fi
-    if [ "$W" = 0 ] && [ "$((now - $3))" -lt 900 ]; then Q=1; continue; fi
+    if [ "$W" = db ] || { [ "$W" = run ] && [ "$rank" != 1 ]; }; then
+      age=$((now - $3))
+      if [ "$age" -ge 0 ] && [ "$age" -lt 900 ]; then Q=1; continue; fi
+    fi
     if [ "$rank" != 1 ]; then
       i=$((i+1))
       if [ "$i" -gt 100 ]; then printf "#CAP changed\n"; break; fi
     fi
-    if [ "$a" = odd ]; then k=odd; x=
+    if [ "$a" = odd ]; then
+      k=odd; x=
+      if [ -f "$H$p" ]; then k=big; fi
     else
-      x=$(low sha256sum < "$H$p" 2>/dev/null)
+      x=
+      if ! spent; then x=$(low sha256sum < "$H$p" 2>/dev/null); fi
       case $(head -c 4 "$H$p" 2>/dev/null | od -An -tx1 | tr -d " \n") in
         7f454c46) k=elf;;
         2321*) k=script;;

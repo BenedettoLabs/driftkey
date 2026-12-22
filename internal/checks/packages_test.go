@@ -34,6 +34,17 @@ func TestChangedProgram(t *testing.T) {
 	if len(odd) != 1 || odd[0].Severity != High || !strings.Contains(odd[0].Title, "not an ordinary") {
 		t.Errorf("a pipe in place of a program: %+v", odd)
 	}
+	big := collect.ChangedProgram{Path: "/usr/lib/libcuda.so.1", Kind: "big", Size: 3 << 30}
+	first := changedProgram{}.Run(collect.Facts{Changed: []collect.ChangedProgram{big}})
+	big.Size++
+	second := changedProgram{}.Run(collect.Facts{Changed: []collect.ChangedProgram{big}})
+	if first[0].Severity != Medium || first[0].Key == second[0].Key {
+		t.Errorf("a huge library: %+v then %+v", first, second)
+	}
+	moved := changedProgram{}.Run(collect.Facts{Changed: []collect.ChangedProgram{{Path: "/usr/bin/tool", Kind: "script", MovedTo: "/usr/bin/tool.real"}}})
+	if moved[0].Severity != Medium || strings.Contains(moved[0].Detail, "It is a script now") {
+		t.Errorf("a script put in place by dpkg-divert: %+v", moved)
+	}
 	if got := (changedProgram{}).Run(collect.Facts{}); len(got) != 0 {
 		t.Errorf("nothing changed: %v", got)
 	}

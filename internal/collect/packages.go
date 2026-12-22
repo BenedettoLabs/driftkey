@@ -27,8 +27,9 @@ type ChangedProgram struct {
 	UID     int       `json:"uid"` // -1 when unknown
 	Mode    string    `json:"mode,omitempty"`
 	SHA256  string    `json:"sha256,omitempty"`
-	// Kind is "elf", "script", "other", or "odd" for something that is no
-	// regular file or far too big; that was not read.
+	// Kind is "elf", "script", "other", "odd" for something that is no
+	// regular file, or "big" for one too large to compare. Those two were not
+	// read.
 	Kind string `json:"kind"`
 	// Set, on the first entry when not all could be listed, stands for the
 	// paths of all that differ.
@@ -131,7 +132,7 @@ func parseChangedProgram(f []string) (ChangedProgram, bool) {
 	if isHex(f[10], 64) {
 		p.SHA256 = f[10]
 	}
-	if f[11] == "elf" || f[11] == "script" || f[11] == "odd" {
+	if f[11] == "elf" || f[11] == "script" || f[11] == "odd" || f[11] == "big" {
 		p.Kind = f[11]
 	}
 	return p, true

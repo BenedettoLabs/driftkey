@@ -105,7 +105,9 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   helpers elsewhere in `/usr/lib` (such as `/usr/lib/apt/methods`), and scripts of Python, Perl
   and the like outside those folders. Without root, programs that only root can read are not
   compared. While root is installing packages, a file written in the last 15 minutes is left
-  out and the scan says so. Hosts with prelinked programs (some very old Red Hat systems) will
+  out and the scan says so. Files that guard the host, such as `sshd`, are left out only if the
+  package records change during the scan. Someone with root can fake both, so scan again when
+  a scan says packages were being installed. Hosts with prelinked programs (some very old Red Hat systems) will
   raise false alarms. Not available on Arch and
   other systems without dpkg, rpm or apk. It reads every such file once per scan at low
   priority (up to 6 seconds on the test machines) and stops after about 35 seconds, with the

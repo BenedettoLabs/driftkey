@@ -110,12 +110,12 @@ func TestPackagesScriptDpkg(t *testing.T) {
 	}
 
 	// While packages are installed, a difference means nothing.
-	out = r.run("busy() {", "busy() { return 0")
+	out = r.run("W=; busy;", "W=db;")
 	if strings.Contains(out, "changed\t") || !strings.Contains(out, "#CAP busy\n") {
 		t.Errorf("new files during an install:\n%s", out)
 	}
 	// But only for what was just written. An hour later it is reported.
-	out = r.run("busy() {", "busy() { return 0", "now=$(date +%s)", "now=$(($(date +%s) + 3600))")
+	out = r.run("W=; busy;", "W=db;", "now=$(date +%s)", "now=$(($(date +%s) + 3600))")
 	if got := changedPaths(out); got != want {
 		t.Errorf("older files during an install: %s\n%s", got, out)
 	}
@@ -236,7 +236,7 @@ func TestPackagesScriptOddFiles(t *testing.T) {
 	}
 	start := time.Now()
 	out := r.run()
-	if got := changedPaths(out); got != "/usr/sbin/sshd /usr/bin/big /usr/bin/tac" || strings.Count(out, "\todd\n") != 2 ||
+	if got := changedPaths(out); got != "/usr/sbin/sshd /usr/bin/big /usr/bin/tac" || strings.Count(out, "\todd\n") != 1 || strings.Count(out, "\tbig\n") != 1 ||
 		!strings.Contains(out, "#OK 1\n") || time.Since(start) > 10*time.Second {
 		t.Errorf("%s in %s\n%s", got, time.Since(start), out)
 	}
@@ -250,6 +250,47 @@ func TestPackagesScriptBrokenTool(t *testing.T) {
 	}
 	if out := r.run(); out != "#OK 1\n#END\n" {
 		t.Errorf("clean: %q", out)
+	}
+}
+
+// A root process called dpkg does not hide what guards the host, and a file
+// from the future is never left out.
+func TestPackagesScriptRunningDpkg(t *testing.T) {
+	r := dpkgHost(t, map[string]string{"usr/sbin/sshd": "sshd", "usr/bin/tool": "tool"})
+	r.write("usr/sbin/sshd", "evil")
+	r.write("usr/bin/tool", "evil")
+	if out := r.run("W=; busy;", "W=run;"); changedPaths(out) != "/usr/sbin/sshd" || !strings.Contains(out, "#CAP busy\n") {
+		t.Errorf("while dpkg runs:\n%s", out)
+	}
+	if out := r.run("W=; busy;", "W=db;", "now=$(date +%s)", "now=$(($(date +%s) - 3600))"); changedPaths(out) != "/usr/sbin/sshd /usr/bin/tool" {
+		t.Errorf("a change time in the future:\n%s", out)
+	}
+}
+
+// Out of time, files are still listed, without a hash of their content.
+func TestPackagesScriptOutOfTime(t *testing.T) {
+	r := dpkgHost(t, map[string]string{"usr/sbin/sshd": "sshd"})
+	r.write("usr/sbin/sshd", "evil")
+	if out := r.run("spent() {", "spent() { return 0; "); changedPaths(out) != "/usr/sbin/sshd" || !strings.Contains(out, "\t\tother\n") {
+		t.Errorf("got:\n%s", out)
+	}
+}
+
+// molly-guard links halt to its own script; its package accounts for that.
+func TestPackagesScriptPackagedWrapper(t *testing.T) {
+	r := dpkgHost(t, map[string]string{"usr/sbin/halt": "halt", "lib/molly-guard/molly-guard": "#!/bin/sh"})
+	r.write("usr/sbin/halt.no-molly-guard", "halt")
+	if err := errors.Join(os.Remove(filepath.Join(r.root, "usr/sbin/halt")),
+		os.Symlink("../../lib/molly-guard/molly-guard", filepath.Join(r.root, "usr/sbin/halt"))); err != nil {
+		t.Fatal(err)
+	}
+	r.write("var/lib/dpkg/diversions", "/usr/sbin/halt\n/usr/sbin/halt.no-molly-guard\nmolly-guard\n")
+	if out := r.run(); changedPaths(out) != "" {
+		t.Errorf("a packaged wrapper:\n%s", out)
+	}
+	r.write("lib/molly-guard/molly-guard", "#!/bin/evil")
+	if out := r.run(); changedPaths(out) != "/usr/sbin/halt" {
+		t.Errorf("an altered wrapper:\n%s", out)
 	}
 }
 

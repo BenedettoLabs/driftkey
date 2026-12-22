@@ -105,22 +105,30 @@ func (c changedProgram) one(p collect.ChangedProgram, guard bool) Finding {
 		Detail: "The host's package records hold a different hash for this file. Updates change both together, so something else wrote it: an administrator, another installer, a failing disk or an intruder.",
 		Key:    "S8:" + p.Path + ":" + p.SHA256[:min(len(p.SHA256), 16)],
 	}
+	if p.SHA256 == "" {
+		// Not read. A later change must still raise it again.
+		fd.Key += p.Kind + ":" + strconv.FormatInt(p.Size, 10) + ":" + strconv.FormatInt(p.Changed.Unix(), 10)
+	}
 	if p.MovedTo != "" {
 		fd.Title = p.Path + " was put in place of the packaged file by hand"
 		fd.Detail = "dpkg was told to keep the package's own file at " + p.MovedTo + ", and this file is used instead. Administrators do this now and then; it is also a way to replace a program for good."
 	}
 	if p.Kind == "odd" {
 		fd.Title = p.Path + " is not an ordinary program file"
-		fd.Detail = "A package installed a program here, but now there is something that cannot be one: a pipe, a device, a folder or a file of enormous size. Driftkey did not read it. It can be there to stall tools that check programs."
+		fd.Detail = "A package installed a program here, but now there is something that cannot be one: a pipe, a device or a folder. Driftkey did not read it. It can be there to stall tools that check programs."
+	}
+	if p.Kind == "big" {
+		fd.Title = p.Path + " is too large to compare with its package"
+		fd.Detail = "Few programs or libraries are over 2 GB; some for graphics cards are. Compare the size with what the package holds. Driftkey did not read it."
 	}
 	switch {
 	case guard:
 		fd.Severity = Critical
 		fd.Detail += " This one decides who gets in, or is what you would use to look for an intruder, so do not trust what it shows until you know."
+	case p.MovedTo != "" || p.Kind == "big":
+		fd.Severity = Medium
 	case p.Kind == "script":
 		fd.Detail += " It is a script now. People do edit those by hand, but a small script in front of the real program is also a common trick."
-	case p.MovedTo != "":
-		fd.Severity = Medium
 	}
 	return fd
 }
