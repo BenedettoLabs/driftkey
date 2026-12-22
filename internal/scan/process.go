@@ -251,10 +251,9 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	moved := map[string]bool{}
 	// raised holds the severity an accepted detection had before it got worse.
 	raised := map[string]checks.Severity{}
-	partial := len(view.failed) > 0 || view.lostRoot
 	for _, ch := range delta.Changed {
 		id := ch.New.ID()
-		if partial && onlyLost(ch.Old, ch.New) {
+		if view.cannotTell(ch.New) && onlyLost(ch.Old, ch.New) {
 			continue
 		}
 		op := store.OpUpdate

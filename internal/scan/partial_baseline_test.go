@@ -3,6 +3,7 @@ package scan
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -292,6 +293,24 @@ func TestSuspiciousItemWithoutDriftCheck(t *testing.T) {
 			if strings.HasPrefix(x.Title, "Still present") {
 				t.Errorf("relabelled: %s", x.Title)
 			}
+		}
+	}
+}
+
+// A key read without the limits it had is raised whatever else failed, or
+// whoever makes a step fail could loosen a key unseen.
+func TestKeyLosesOptionsWhileAStepFails(t *testing.T) {
+	for _, why := range []string{"suid: skipped by your settings", "authorized_keys: too big to read to the end"} {
+		st := openStore(t)
+		f := cleanFacts()
+		f.Keys[0].Options = []string{"restrict"}
+		scanWith(t, st, Meta{}, f)
+		accept(t, st)
+		r := scanWith(t, st, Meta{}, cleanFacts(), errors.New(why))
+		if !slices.ContainsFunc(r.Findings, func(x checks.Finding) bool {
+			return x.CheckID == "S3" && x.BaselineStatus != store.FindingBaselined
+		}) {
+			t.Errorf("%s: not raised: %v", why, active(r))
 		}
 	}
 }
