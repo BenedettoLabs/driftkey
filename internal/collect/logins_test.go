@@ -12,7 +12,7 @@ func TestParseLogins(t *testing.T) {
 		"login\troot\t::ffff:203.0.113.5\tpassword\t\t1\t1700000900\t1700000900\n" +
 		"login\tbad\t192.0.2.1\tpassword\t\t-1\t1\t2\n" + "login\tbad\n" + "login\tbad\t1.1.1.1\tpassword\t\t1\tx\ty\n" +
 		"login\tbad\t1.1.1.1\tpassword\t\t1\t1700000900\t1700000100\n" +
-		"guess\troot\t203.0.113.5\tpassword\t40\t9\t1700000500\t1700000800\t1700000900\tDec 1 10:00:00\n" + "guess\troot\n" +
+		"guess\troot\t203.0.113.5\tpassword\t40\t9\t1700000500\t1700000800\t1700000900\tDec 1 10:00:00\t-1\n" + "guess\troot\n" +
 		"fails\t44\t2\n#END\n"))
 	if err != nil || log.From.Unix() != 1700000000 || log.Failures != 44 || log.Addresses != 2 {
 		t.Fatalf("%v %+v", err, log)
@@ -20,7 +20,7 @@ func TestParseLogins(t *testing.T) {
 	if len(log.Logins) != 2 || log.Logins[0].User != "root" || log.Logins[0].Address != "203.0.113.5" || log.Logins[1].Key != "SHA256:x" || log.Logins[1].Count != 3 {
 		t.Errorf("logins: %+v", log.Logins)
 	}
-	if len(log.Guessed) != 1 || log.Guessed[0].Failures != 40 || log.Guessed[0].Names != 9 || log.Guessed[0].At.Unix() != 1700000900 {
+	if len(log.Guessed) != 1 || log.Guessed[0].Failures != 40 || log.Guessed[0].Names != 9 || log.Guessed[0].Own != -1 || log.Guessed[0].At.Unix() != 1700000900 {
 		t.Errorf("guessed: %+v", log.Guessed)
 	}
 	for _, out := range []string{"#SKIP perm\n#END\n", "#SKIP nolog\n#END\n", "#CAP\n#END\n"} {

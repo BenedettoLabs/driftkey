@@ -15,6 +15,9 @@ import (
 // maxLogins bounds the logins kept of one scan, the latest first.
 const maxLogins = 500
 
+// loginTime is how long reading the log may take.
+const loginTime = 30 * time.Second
+
 // LoginLog sums up what the SSH server logged in the 7 days before the scan.
 type LoginLog struct {
 	// From is the time of the first line read. The log says nothing about
@@ -48,7 +51,8 @@ type GuessedLogin struct {
 	Address  string    `json:"address"`
 	Method   string    `json:"method"`
 	Failures int       `json:"failures"`
-	Names    int       `json:"names"` // account names tried, counted up to 50
+	Names    int       `json:"names"` // account names tried, counted up to 50; -1 when not known
+	Own      int       `json:"own"`   // failures for this account; -1 when not known
 	From     time.Time `json:"from"`
 	To       time.Time `json:"to"`
 	At       time.Time `json:"at"`
@@ -60,7 +64,13 @@ type GuessedLogin struct {
 // there is none is a note, not an error: a login is over, so nothing depends
 // on a later scan seeing it again.
 func SSHLogins(ctx context.Context, t transport.Transport) (*LoginLog, error) {
-	out, err := runOK(ctx, t, transport.Logins())
+	// A log full of failures must not use up the time of the other steps.
+	short, cancel := context.WithTimeout(ctx, loginTime)
+	defer cancel()
+	out, err := runOK(short, t, transport.Logins())
+	if short.Err() != nil && ctx.Err() == nil && out == nil {
+		return &LoginLog{Note: "reading the SSH log took too long"}, nil
+	}
 	if out == nil {
 		return nil, err
 	}
@@ -95,8 +105,8 @@ func ParseLogins(out []byte) (*LoginLog, error) {
 			if l.User != "" && l.Address != "" && l.Count > 0 && !l.First.IsZero() && !l.Last.Before(l.First) {
 				log.Logins = append(log.Logins, l)
 			}
-		case f[0] == "guess" && len(f) == 10 && len(log.Guessed) < 200:
-			g := GuessedLogin{User: clean(f[1]), Address: address(f[2]), Method: clean(f[3]), Failures: count(f[4]), Names: count(f[5]),
+		case f[0] == "guess" && len(f) == 11 && len(log.Guessed) < 200:
+			g := GuessedLogin{User: clean(f[1]), Address: address(f[2]), Method: clean(f[3]), Failures: count(f[4]), Names: orUnknown(f[5]), Own: orUnknown(f[10]),
 				From: unixTime(f[6]), To: unixTime(f[7]), At: unixTime(f[8]), Stamp: clean(f[9])}
 			if g.User != "" && g.Address != "" && g.Failures > 0 && !g.At.IsZero() {
 				log.Guessed = append(log.Guessed, g)
@@ -104,6 +114,7 @@ func ParseLogins(out []byte) (*LoginLog, error) {
 		}
 		return true
 	})
+	slices.SortStableFunc(log.Guessed, func(a, b GuessedLogin) int { return a.At.Compare(b.At) })
 	slices.SortStableFunc(log.Logins, func(a, b Login) int {
 		if c := b.Last.Compare(a.Last); c != 0 {
 			return c
@@ -118,6 +129,13 @@ func ParseLogins(out []byte) (*LoginLog, error) {
 		return log, errors.New("reading the SSH log did not finish")
 	}
 	return log, nil
+}
+
+func orUnknown(s string) int {
+	if s == "-1" {
+		return -1
+	}
+	return count(s)
 }
 
 func count(s string) int {

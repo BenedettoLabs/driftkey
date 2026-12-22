@@ -11,8 +11,9 @@ import (
 // MaxLogins is the most logins shown per host of an incident.
 const MaxLogins = 20
 
-// clockSlack allows for a host clock that is a little off.
-const clockSlack = 5 * time.Minute
+// clockSlack allows for a host clock that is a little off, and for a log
+// without time zones around a change to or from summer time.
+const clockSlack = 65 * time.Minute
 
 // Reasons a login stands out, strongest first.
 const (

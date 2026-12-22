@@ -122,7 +122,7 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   `auth.log`, `secure` or `messages` and the newest rotated copy that is not compressed, for the
   last 7 days. Only OpenSSH is read, not Dropbear, nor console logins, `su` or other services.
   Someone with root can change the log. In the plain files (not the journal) other accounts on
-  the host may be able to write made-up lines. Guessing from many addresses at once, or with
+  the host may be able to write made-up lines, which can also hide guessing. Guessing from many addresses at once (such as an IPv6 network), or with
   more than 6 hours between tries, is not noticed, nor is a guessed password used later from
   another address. Without root the log can usually not be read; the incident then says so.
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.

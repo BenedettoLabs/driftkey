@@ -7,10 +7,11 @@ package transport
 //
 //	from   epoch of the first SSH line read
 //	login  user  address  method  key  count  first  last
-//	guess  user  address  method  failures  names  first-failure  last-failure  login  stamp
+//	guess  user  address  method  failures  names  first-failure  last-failure  login  stamp  own
 //	fails  failures  addresses
 //
-// stamp is the time as the log has it. "#SKIP perm" means the log can only be
+// stamp is the time as the log has it, own the failures for the account that
+// then got in. names and own are -1 when not known. "#SKIP perm" means the log can only be
 // read with more rights, "#SKIP nolog" that there is none, "#CAP" that some
 // lines were left out. "#END" ends a complete answer.
 //
@@ -43,10 +44,37 @@ function when(  p, d, z, s, y, m) {
   return days(y, m, $2 + 0) * 86400 + clock($3) - off
 }
 function zone(z,  s) { s = substr(z, 2, 2) * 3600 + substr(z, 4, 2) * 60; return substr(z, 1, 1) == "-" ? -s : s }
-function forget(a) { if (a in n) held--; delete n[a]; delete names[a]; delete ff[a]; delete lf[a]; gen[a]++ }
+# forget drops what address a tried.
+function forget(a,  l, i, c) {
+  if (!(a in n)) return
+  c = split(tried[a], l, "\n")
+  for (i = 1; i < c; i++) { delete by[a, l[i]]; kept-- }
+  held--; delete n[a]; delete names[a]; delete tried[a]; delete ff[a]; delete lf[a]; delete unsure[a]
+}
+# room makes space when very many addresses try: first those idle for 6 hours,
+# then those with few tries.
+function room(t,  x) {
+  if (t < full) return
+  for (x in n) if (t - lf[x] > 21600) forget(x)
+  if (held < 20000) return
+  cap = 1
+  for (x in n) if (n[x] < 10) forget(x)
+  if (held >= 20000) full = t + 600
+}
+# restart drops everything read so far.
+function restart() {
+  split("", n); split("", names); split("", tried); split("", by); split("", ff); split("", lf); split("", unsure)
+  split("", count); split("", first); split("", last); split("", ways); split("", any); split("", guess)
+  held = kept = groups = addrs = total = guesses = from = full = 0
+}
+function plain(s) { gsub(/[\001-\037\177]/, " ", s); return substr(s, 1, 64) }
 BEGIN { off = zone(tz); year += 0; month += 0 }
 {
-  t = when(); if (!t || t < now - 7 * 86400 || t > now + 86400) next
+  t = when(); if (!t || t > now + 7200) next
+  # Lines without a year that jump back in time: those before were from an
+  # earlier year.
+  if (skip == 3) { if (t < prev - 172800) restart(); prev = t }
+  if (t < now - 7 * 86400) next
   # Only the sender counts, not a line that quotes one of sshd.
   msg = $0; for (i = 0; i < skip; i++) sub(/^[^ ]+ +/, "", msg)
   if (!match(msg, /^[^ ]+ ([a-z0-9]+\.[a-z]+ )?sshd(-[a-z]+)?(\.[a-z]+)?(\[[0-9]+\])?: /)) next
@@ -63,15 +91,15 @@ BEGIN { off = zone(tz); year += 0; month += 0 }
     total += times
     if (!(a in any) && addrs < 20000) { any[a] = 1; addrs++ }
     if ((a in n) && t - lf[a] > 21600) forget(a)
-    # A flood of addresses must not keep the next one from being counted.
     if (!(a in n)) {
-      if (held >= 20000 && t - swept > 600) { swept = t; for (x in n) if (t - lf[x] > 21600) forget(x) }
-      if (held >= 20000) { cap = 1; next }
-      held++; n[a] = 0
+      if (held >= 20000) room(t)
+      if (held >= 20000) next
+      held++; n[a] = 0; ff[a] = t
     }
-    if (!n[a]) ff[a] = t
-    n[a] += times; lf[a] = t; k = a SUBSEP gen[a] SUBSEP u
-    if (names[a] < 50 && kept < 200000 && !(k in tried)) { tried[k] = 1; names[a]++; kept++ }
+    n[a] += times; lf[a] = t; u = plain(u)
+    if ((a, u) in by) by[a, u] += times
+    else if (names[a] < 50 && kept < 200000) { by[a, u] = times; tried[a] = tried[a] u "\n"; names[a]++; kept++ }
+    else unsure[a] = 1
     next
   }
   if (msg !~ /^Accepted [^ ]+ for /) next
@@ -79,20 +107,28 @@ BEGIN { off = zone(tz); year += 0; month += 0 }
   if (!(p = index(msg, " from "))) next
   u = substr(msg, 1, p - 1); split(substr(msg, p + 1), w, " "); a = w[2]; key = ""
   for (i = 6; i in w; i++) if (w[i] ~ /^(SHA256|MD5):/) { key = w[i]; break }
-  k = u "\t" a "\t" how "\t" key; gsub(/[\001-\010\013-\037\177]/, " ", k)
-  if (!(k in count)) { if (groups >= 2000) cap = 1; else { groups++; first[k] = t } }
+  u = plain(u); way = a; fp = key
+  # One account cannot fill the list for the others.
+  if (!((u "\t" a "\t" how "\t" key) in count) && ways[u] >= 100) { way = "other addresses"; fp = "" }
+  k = u "\t" way "\t" how "\t" fp; gsub(/[\001-\010\013-\037\177]/, " ", k)
+  if (!(k in count)) { if (groups >= 2000) cap = 1; else { groups++; ways[u]++; first[k] = t } }
   if (k in first) { count[k]++; last[k] = t }
-  if (how ~ /^(password|keyboard-interactive)/) {
-    if ((a in n) && n[a] >= 10 && t - lf[a] <= 21600 && !((u, a) in told) && guesses < 200) {
-      told[u, a] = 1; guesses++; gsub(/[\001-\037\177]/, " ", u)
-      print "guess\t" u "\t" a "\t" how "\t" n[a] "\t" names[a] "\t" ff[a] "\t" lf[a] "\t" t "\t" stamp
-    }
+  if (how !~ /^(password|keyboard-interactive)/ || !(a in n)) next
+  if (t - lf[a] > 21600) { forget(a); next }
+  own = ((a, u) in by) ? by[a, u] : unsure[a] ? -1 : 0
+  if (n[a] >= 10) {
+    # The latest 200 are kept.
+    guess[guesses++ % 200] = u "\t" a "\t" how "\t" n[a] "\t" (unsure[a] && names[a] < 50 ? -1 : names[a]) "\t" ff[a] "\t" lf[a] "\t" t "\t" stamp "\t" own
     forget(a)
+  } else if (own > 0) {
+    # Typos of whoever got in are no guesses; what else was tried stays.
+    n[a] -= own; by[a, u] = 0
   }
 }
 END {
   if (from) print "from\t" from
   for (k in count) print "login\t" k "\t" count[k] "\t" first[k] "\t" last[k]
+  for (k in guess) print "guess\t" guess[k]
   if (total) print "fails\t" total "\t" addrs
   if (cap) print "#CAP"
   exit !from
@@ -111,7 +147,7 @@ files() {
     done
     if [ -f "$L/$b" ] || [ -n "$old" ]; then
       for f in "$old" "$L/$b"; do
-        if [ -n "$f" ] && [ -f "$f" ]; then tail -c 200000000 "$f" 2>/dev/null | grep -a "sshd"; fi
+        if [ -n "$f" ] && [ -f "$f" ]; then tail -c 60000000 "$f" 2>/dev/null | grep -a "sshd"; fi
       done
       return
     fi
@@ -119,7 +155,7 @@ files() {
 }
 journal() {
   command -v journalctl >/dev/null 2>&1 || return
-  journalctl -q --no-pager -o short-unix --since -7d -n 1000000 _UID=0 SYSLOG_IDENTIFIER=sshd SYSLOG_IDENTIFIER=sshd-session SYSLOG_IDENTIFIER=sshd-auth 2>/dev/null
+  journalctl -q --no-pager -o short-unix --since -7d -n 400000 _UID=0 SYSLOG_IDENTIFIER=sshd SYSLOG_IDENTIFIER=sshd-session SYSLOG_IDENTIFIER=sshd-auth 2>/dev/null
 }
 if ! command -v awk >/dev/null 2>&1; then printf "#SKIP nolog\n#END\n"; exit 0; fi
 if [ -d "$L/journal" ]; then journal | sumup || files | sumup || none=1

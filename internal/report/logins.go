@@ -10,11 +10,23 @@ func loginSection(w func(string, ...any), hosts []incident.HostLogins, val func(
 	for _, h := range hosts {
 		rows += len(h.Logins)
 	}
+	unknown := ""
+	for _, h := range hosts {
+		if h.Note != "" && h.LogFrom.IsZero() {
+			unknown += "- SSH logins on " + val(h.Target, 160) + " are not known: " + val(h.Note, 200) + ".\n"
+		}
+	}
 	if rows == 0 {
+		if unknown != "" {
+			w("## SSH logins around this time\n\n%s\n", unknown)
+		}
 		return
 	}
 	w("## SSH logins around this time\n\nLogins between the last scan that did not see any of this and the first that did, and others that share a key or an address with it. " +
 		"Ordinary logins are listed too. These times are when a login happened, from the host's own log, which an intruder with root can change.\n\n")
+	if unknown != "" {
+		w("%s\n", unknown)
+	}
 	w("| Host | Account | From | How | Logins | First | Last | Stands out |\n|---|---|---|---|---|---|---|---|\n")
 	n := 0
 	for _, h := range hosts {

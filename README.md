@@ -116,7 +116,7 @@ For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
 | P7 | T1055.001 | high (medium or low for runtimes, venvs and deploys) | process with a library loaded from a deleted file, a temporary or hidden folder, or memory |
 | P8 | T1574.006 | high (low for jemalloc and similar) | process started with `LD_PRELOAD` or `LD_AUDIT` in its own environment |
 | P9 | T1564, T1564.013 | critical | process hidden by a mount over its `/proc` entry, or in a cgroup but missing from the `/proc` listing (needs root and the host's PID namespace; a kernel rootkit that also blocks opening it by number is not detected) |
-| L1 | T1110 | critical for 20 or more wrong passwords over 3 or more account names, or 50 or more from a public address; high; medium for fewer than 20 on one name | SSH login with a password after at least 10 wrong ones from the same address (last 7 days of the log) |
+| L1 | T1110 | critical for 20 or more wrong passwords over 3 or more account names, or 50 or more from a public address; high; medium for fewer than 20 on one name, for the same every day, and when a private address had failures only for other accounts | SSH login with a password after at least 10 wrong ones from the same address (last 7 days of the log) |
 
 L1, P1-P9, S5, S8, S9 and A3's folder rule look at one scan. N1, S1-S4, S6, S7, A1, A2, X1 and new
 set-user-id programs compare the scan with the host's baseline, so they only appear once a

@@ -215,6 +215,9 @@ func runExport(ctx context.Context, st *store.Store, out io.Writer, o incidentsO
 func printLogins(out io.Writer, hosts []incident.HostLogins) {
 	n := 0
 	for _, h := range hosts {
+		if h.Note != "" && h.LogFrom.IsZero() {
+			fmt.Fprintf(out, "\n  SSH logins on %s are not known: %s.\n", oneLine(h.Target), oneLine(h.Note))
+		}
 		for _, l := range h.Logins {
 			if len(l.Why) == 0 || n >= 10 {
 				continue
