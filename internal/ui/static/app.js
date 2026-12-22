@@ -99,6 +99,35 @@
     });
   }
 
+  // caseButtons download one case as a zip. The full one, with secrets as
+  // they are, asks for a second click and shows a warning.
+  function caseButtons(path, note) {
+    var armed = false;
+    var warn = el('span', { class: 'warn-banner small', role: 'alert', hidden: true,
+      text: 'The full zip holds passwords, tokens and private keys found on the hosts, unmasked. Share it only with people who may see them.' });
+    var full = el('button', { class: 'btn btn-small need-respond', type: 'button', text: 'Download full case (unmasked)' });
+    function get(suffix) {
+      note.textContent = 'Building the zip…';
+      download(path + suffix).then(function (name) { note.textContent = 'Saved ' + name + '.'; }, function (err) {
+        if (err.status === 401) { showAuthScreen(); return; }
+        note.textContent = 'Could not build the zip: ' + err.message;
+      });
+    }
+    full.addEventListener('click', function () {
+      if (!armed) {
+        armed = true;
+        warn.hidden = false;
+        full.textContent = 'Confirm: download unmasked';
+        return;
+      }
+      armed = false;
+      warn.hidden = true;
+      full.textContent = 'Download full case (unmasked)';
+      get('/export-full');
+    });
+    return [el('button', { class: 'btn btn-small', type: 'button', text: 'Download case', title: 'A zip with secrets masked', onclick: function () { get('/export'); } }), full, warn];
+  }
+
   function showAuthScreen() {
     $('app').hidden = true;
     var msg = $('auth-message');
@@ -1279,12 +1308,15 @@
   function pageHost(m, target, cur) {
     var busy = isRunning(target);
     m.appendChild(el('p', { class: 'crumbs' }, el('a', { href: '#/hosts', text: '← All hosts' })));
+    var exportNote = el('div', { class: 'muted small', role: 'status' });
     m.appendChild(el('div', { class: 'scan-head' },
       el('h1', { class: 'page-title', text: target }),
       el('div', { class: 'actions' },
         el('button', { class: 'btn btn-primary need-respond', type: 'button', disabled: busy, text: busy ? 'Scanning…' : 'Scan now',
           onclick: function () { startScan(target); } }),
-        el('button', { class: 'btn', type: 'button', text: 'Baseline', onclick: function () { go(triageHref(target)); } }))));
+        el('button', { class: 'btn', type: 'button', text: 'Baseline', onclick: function () { go(triageHref(target)); } }),
+        caseButtons('/api/hosts/' + encodeURIComponent(target), exportNote))));
+    m.appendChild(exportNote);
     if (state.scanError && state.scanError.target === target) m.appendChild(renderError(state.scanError));
     var top = el('div');
     var hist = el('div');
@@ -3246,37 +3278,8 @@
               return navigator.clipboard.writeText(String(d.markdown || '')).then(function () { note.textContent = 'Copied. Paste it into a ticket, wiki or email.'; });
             }).catch(function () {});
           } }) : null,
-          caseButtons('/api/incidents/' + encodeURIComponent(inc.id), 'export:' + inc.id, note),
+          caseButtons('/api/incidents/' + encodeURIComponent(inc.id), note),
           note));
-    }
-
-    // caseButtons download one case as a zip. The full one, with secrets as
-    // they are, asks for a second click and shows a warning.
-    function caseButtons(path, key, note) {
-      var warn = el('span', { class: 'warn-banner small', role: 'alert', hidden: true,
-        text: 'The full zip holds passwords, tokens and private keys found on the hosts, unmasked. Share it only with people who may see them.' });
-      var full = el('button', { class: 'btn btn-small need-respond', type: 'button', text: 'Download full case (unmasked)' });
-      function get(suffix) {
-        note.textContent = 'Building the zip…';
-        download(path + suffix).then(function (name) { note.textContent = 'Saved ' + name + '.'; }, function (err) {
-          if (err.status === 401) { showAuthScreen(); return; }
-          note.textContent = 'Could not build the zip: ' + err.message;
-        });
-      }
-      full.addEventListener('click', function () {
-        if (!confirming[key]) {
-          confirming[key] = true;
-          warn.hidden = false;
-          full.textContent = 'Confirm: download unmasked';
-          return;
-        }
-        delete confirming[key];
-        warn.hidden = true;
-        full.textContent = 'Download full case (unmasked)';
-        get('/export-full');
-      });
-      delete confirming[key];
-      return [el('button', { class: 'btn btn-small', type: 'button', text: 'Download case', title: 'A zip with secrets masked', onclick: function () { get('/export'); } }), full, warn];
     }
 
     function saveMarkdown(d) {
@@ -3443,7 +3446,7 @@
             c.note ? el('div', { class: 'small', text: String(c.note) }) : null,
             el('button', { class: 'btn btn-small', type: 'button', text: 'Download report', onclick: function () {
               api('/api/closed/' + encodeURIComponent(c.id) + '/report').then(saveMarkdown, function (err) { msg.textContent = err.message; });
-            } }), ' ', caseButtons('/api/closed/' + encodeURIComponent(c.id), 'export:closed:' + c.id, msg), ' ', msg,
+            } }), ' ', caseButtons('/api/closed/' + encodeURIComponent(c.id), msg), ' ', msg,
             el('div', { class: 'muted small', text: 'A closed case zip has the saved report and summary only.' }));
         }))));
     }

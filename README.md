@@ -237,7 +237,8 @@ Alpine and Debian (mostly arm64). See the
 
 `driftkey incidents` (and the dashboard's **Incidents** page) links alerts and unreviewed
 changes that share a clue: the same SSH key, file hash, remote address, program or account,
-or that turned up on the same host at about the same time. One attacker's key on three hosts
+and then adds other alerts that turned up on the same host at about the same time. Time on one
+host alone does not start an incident: at least two things must share a clue. One attacker's key on three hosts
 and the reverse shell started on one of them an hour later become one incident with a
 timeline. Driftkey does the linking itself, without AI. It leaves out what was already on a
 host at its first scan unless it is serious, and a change that appears on most of a fleet of
@@ -254,6 +255,12 @@ check, the stored facts of the involved hosts, `indicators.csv` (which `driftkey
 --file` reads), an ATT&CK Navigator layer and `SHA256SUMS`. Passwords, tokens and keys are
 masked, by pattern, unless you add `--full` (or choose the full download). A closed incident
 keeps only its saved report and summary, so its zip holds less and says so.
+
+An attack on a single host often shares no clue, so no incident is listed. You can still hand
+that host on: `driftkey incidents --export-host <target>` (or **Download case** on the host's
+page) writes the same kind of zip with the host's current alerts and unreviewed changes.
+Driftkey has not linked these to each other, so some may be unrelated. The same `--full`,
+`-o` and masking rules apply. Over MCP, `case_indicators` takes a host instead of an incident.
 
 ### Follow-up checks
 

@@ -1,4 +1,4 @@
-// Package export packs one incident into a zip that can be handed to another
+// Package export packs one incident, or one host's case, into a zip that can be handed to another
 // team or attached to a ticket. Everything in it that came from a host is
 // attacker-controllable: entry names are built from safe characters only,
 // tables are written so a spreadsheet will not run them, and the total size
@@ -57,6 +57,18 @@ type Options struct {
 type Case struct {
 	Open   *incident.Incident
 	Closed *store.Case
+	// Host is set when Open is one host's case, not an incident.
+	Host string
+}
+
+// FindHost returns the case of one host's current alerts and unreviewed
+// changes.
+func FindHost(ctx context.Context, st *store.Store, target string) (Case, error) {
+	inc, err := scan.HostCase(ctx, st, target)
+	if err != nil {
+		return Case{}, err
+	}
+	return Case{Open: &inc, Host: inc.Hosts[0]}, nil
 }
 
 // Find returns the open incident, or else the newest closed one, whose ID
@@ -116,6 +128,9 @@ func (c Case) Filename(full bool) string {
 		id = c.Closed.IncidentID
 	}
 	id = safeName(id, 12)
+	if c.Host != "" {
+		id = "host-" + safeName(c.Host, 60)
+	}
 	if full {
 		id += "-full"
 	}
@@ -141,6 +156,7 @@ func Write(ctx context.Context, st *store.Store, w io.Writer, c Case, o Options)
 	}
 	p := &pack{ctx: ctx, st: st, zw: zip.NewWriter(w), o: o}
 	var err error
+	p.host = c.Host
 	switch {
 	case c.Open != nil:
 		err = p.open(*c.Open)
@@ -171,6 +187,7 @@ type pack struct {
 	notes  []string // gaps in what there was to export
 	closed bool
 	id     string
+	host   string // set for one host's case
 }
 
 func (p *pack) left() int { return p.o.MaxBytes - p.used }
@@ -295,7 +312,11 @@ func (p *pack) open(inc incident.Incident) error {
 	p.id = inc.ID
 	members := slices.Clone(inc.Members())
 
-	md, err := scan.IncidentReportAt(p.ctx, p.st, inc, p.o.Version, !p.o.Full, p.o.Now)
+	report, scope, status := scan.IncidentReportAt, scan.IncidentScope(inc.ID), store.CaseOpen
+	if p.host != "" {
+		report, scope, status = scan.HostReportAt, scan.HostScope(p.host), "host"
+	}
+	md, err := report(p.ctx, p.st, inc, p.o.Version, !p.o.Full, p.o.Now)
 	if err != nil {
 		return err
 	}
@@ -312,11 +333,11 @@ func (p *pack) open(inc incident.Incident) error {
 		p.notes = append(p.notes, "The saved AI story could not be read.")
 		story = nil
 	}
-	rounds, err := p.rounds(inc.ID)
+	rounds, err := p.rounds(scope)
 	if err != nil {
 		return err
 	}
-	cf := caseFile{Status: store.CaseOpen, Note: notes[inc.ID], Exported: p.o.Now.Format(time.RFC3339),
+	cf := caseFile{Status: status, Note: notes[inc.ID], Exported: p.o.Now.Format(time.RFC3339),
 		Version: p.o.Version, Secrets: p.secrets(), Incident: inc, Story: story}
 	cf.Omitted = 0
 	if story != nil {
@@ -369,9 +390,9 @@ func (p *pack) report(md string) error {
 	return p.add("report.md", []byte(md))
 }
 
-// rounds are the follow-up rounds of every investigation of the incident.
-func (p *pack) rounds(id string) ([]scan.Round, error) {
-	saved, err := p.st.Investigations(p.ctx, scan.IncidentScope(id))
+// rounds are the follow-up rounds of every investigation of the case.
+func (p *pack) rounds(scope string) ([]scan.Round, error) {
+	saved, err := p.st.Investigations(p.ctx, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -648,8 +669,12 @@ var about = []struct{ prefix, text string }{
 
 func (p *pack) readme() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Driftkey case export\n\nIncident: %s\nExported: %s\nDriftkey version: %s\n",
-		safeName(p.id, 64), p.o.Now.Format(time.RFC3339), line(p.o.Version))
+	what := "Incident: " + safeName(p.id, 64)
+	if p.host != "" {
+		what = "Host: " + line(p.text(p.host)) + "\nThis is one host's current alerts and unreviewed changes. They were not linked into\nan incident, so some may be unrelated."
+	}
+	fmt.Fprintf(&b, "Driftkey case export\n\n%s\nExported: %s\nDriftkey version: %s\n",
+		what, p.o.Now.Format(time.RFC3339), line(p.o.Version))
 	if p.o.Full {
 		b.WriteString("Secrets: FULL, NOT MASKED. Passwords, tokens and private keys found on the hosts are in\nthese files as they are. Share only with people who may see them.\n")
 	} else {

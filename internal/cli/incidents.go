@@ -29,6 +29,7 @@ type incidentsOpts struct {
 	export string
 	output string
 	full   bool
+	host   string // --export-host
 }
 
 func newIncidentsCmd(g *globalOpts) *cobra.Command {
@@ -43,7 +44,10 @@ func newIncidentsCmd(g *globalOpts) *cobra.Command {
 			"With --report <id>, it prints a draft incident report in Markdown to complete and share.\n" +
 			"With --export <id>, it writes the case (report, data, check outputs, host facts,\n" +
 			"indicators and an ATT&CK Navigator layer) to a zip file. Passwords, tokens and keys\n" +
-			"are masked unless you add --full.",
+			"are masked unless you add --full.\n" +
+			"Alerts on a single host that share no clue are not listed as an incident. With\n" +
+			"--export-host <target>, it writes that host's current alerts and unreviewed changes\n" +
+			"to the same kind of zip file.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := g.load()
@@ -61,21 +65,25 @@ func newIncidentsCmd(g *globalOpts) *cobra.Command {
 	cmd.Flags().BoolVar(&o.json, "json", false, "print the incidents as JSON")
 	cmd.Flags().StringVar(&o.report, "report", "", "print a draft incident report in Markdown for the incident with this ID (or the start of it)")
 	cmd.Flags().StringVar(&o.export, "export", "", "write the case with this ID (or the start of it) to a zip file")
-	cmd.Flags().StringVarP(&o.output, "output", "o", "", "with --export, the zip file to write (default case-<id>.zip); an existing file is never replaced")
-	cmd.Flags().BoolVar(&o.full, "full", false, "with --export, do not mask passwords, tokens and keys")
+	cmd.Flags().StringVar(&o.host, "export-host", "", "write one host's current alerts and unreviewed changes to a zip file")
+	cmd.Flags().StringVarP(&o.output, "output", "o", "", "with --export or --export-host, the zip file to write (default case-<id>.zip or case-host-<target>.zip); an existing file is never replaced")
+	cmd.Flags().BoolVar(&o.full, "full", false, "with --export or --export-host, do not mask passwords, tokens and keys")
 	cmd.Flags().StringVar(&o.story, "story", "", "ask the AI for the story of the incident with this ID (or the start of it)")
 	return cmd
 }
 
 func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out io.Writer, o incidentsOpts) error {
-	if o.export != "" {
+	if o.export != "" || o.host != "" {
 		if o.report != "" || o.story != "" || o.json {
-			return errors.New("--export cannot be used with --report, --story or --json")
+			return errors.New("--export and --export-host cannot be used with --report, --story or --json")
+		}
+		if o.export != "" && o.host != "" {
+			return errors.New("use --export or --export-host, not both")
 		}
 		return runExport(ctx, st, out, o)
 	}
 	if o.full || o.output != "" {
-		return errors.New("--full and -o go with --export")
+		return errors.New("--full and -o go with --export or --export-host")
 	}
 	incs, common, err := scan.Incidents(ctx, st)
 	if err != nil {
@@ -121,6 +129,7 @@ func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out 
 	}
 	if len(incs) == 0 {
 		fmt.Fprintln(out, "No incidents: no alerts or new changes share a clue across your hosts.")
+		fmt.Fprintln(out, "To hand on one host's alerts and changes: driftkey incidents --export-host <target>")
 	}
 	for i, inc := range incs {
 		if i > 0 {
@@ -145,7 +154,12 @@ func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out 
 
 // runExport writes a case to a new zip file that only the person can read.
 func runExport(ctx context.Context, st *store.Store, out io.Writer, o incidentsOpts) (err error) {
-	c, err := export.Find(ctx, st, o.export)
+	var c export.Case
+	if o.host != "" {
+		c, err = export.FindHost(ctx, st, o.host)
+	} else {
+		c, err = export.Find(ctx, st, o.export)
+	}
 	if err != nil {
 		return err
 	}

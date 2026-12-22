@@ -195,15 +195,21 @@ func IncidentReportAt(ctx context.Context, st *store.Store, inc incident.Inciden
 const maxReportOutput = 1500
 
 func incidentReport(ctx context.Context, st *store.Store, inc incident.Incident, version string, redact bool, status, note string, at time.Time) (string, error) {
+	return caseReport(ctx, st, inc, IncidentScope(inc.ID), version, redact, status, note, at, false)
+}
+
+// caseReport writes the report of an incident or of one host's case; scope
+// names the investigations whose checks belong in it.
+func caseReport(ctx context.Context, st *store.Store, inc incident.Incident, scope, version string, redact bool, status, note string, at time.Time, host bool) (string, error) {
 	story, err := LoadStory(ctx, st, inc.ID)
 	if err != nil {
 		return "", err
 	}
 	in := report.IncidentInput{
 		Incident: inc, Story: story, Roles: hostRoles(ctx, st, inc.Hosts),
-		Generated: at, Version: version, Redact: redact, Status: status, Note: note,
+		Generated: at, Version: version, Redact: redact, Status: status, Note: note, HostCase: host,
 	}
-	inv, err := LoadInvestigation(ctx, st, "", IncidentScope(inc.ID))
+	inv, err := LoadInvestigation(ctx, st, "", scope)
 	if err != nil {
 		return "", err
 	}

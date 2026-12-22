@@ -43,12 +43,21 @@ func TestCaseIndicators(t *testing.T) {
 		strings.Contains(text, "hunter2secret") || !strings.Contains(text, "indicators_not_shown") || len(text) > maxCaseOutput {
 		t.Errorf("%v %d %.2000s", isErr, len(text), text)
 	}
+	text, isErr = call(t, cs, "case_indicators", map[string]any{"host": "a"})
+	if isErr || !strings.Contains(text, `"host:a"`) || !strings.Contains(text, "203.0.113.9") || strings.Contains(text, "hunter2secret") || strings.Contains(text, `"b"`) {
+		t.Errorf("host case: %v %.2000s", isErr, text)
+	}
+	for _, in := range []map[string]any{{}, {"host": "a", "id": incs[0].ID}, {"host": "nobody"}} {
+		if text, isErr := call(t, cs, "case_indicators", in); !isErr {
+			t.Errorf("%v accepted: %.300s", in, text)
+		}
+	}
 	var logged int
 	acts, err := st.ActivitySince(ctx, 0, 100)
 	if err == nil {
 		logged = len(acts)
 	}
-	if logged != 1 {
+	if logged < 2 {
 		t.Errorf("logged %d calls, %v", logged, err)
 	}
 }

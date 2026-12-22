@@ -75,3 +75,38 @@ func TestExportDownloadAndLevels(t *testing.T) {
 		t.Errorf("unknown closed case = %d", c)
 	}
 }
+
+func TestHostExportDownloadAndLevels(t *testing.T) {
+	s, h, st := storeServer(t)
+	ctx := context.Background()
+	clean := collect.Facts{Host: collect.Host{Hostname: "h", Kernel: "Linux"}}
+	bad := clean
+	bad.Processes = []collect.Process{{PID: 9, Exe: "/tmp/.x", Comm: ".x", Cmdline: "/tmp/.x --password hunter2secret"}}
+	for host, facts := range map[string]collect.Facts{"a": bad, "quiet": clean} {
+		for i, f := range []collect.Facts{clean, facts} {
+			if _, err := scan.Process(ctx, st, scan.Meta{Target: host, StartedAt: time.Now().Add(time.Duration(i-2) * time.Hour)}, f, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	level := LevelRead
+	s.opts.Authenticate = func(*http.Request) (Person, bool) { return Person{Name: "sam", Level: level}, true }
+	get := func(path string) *httptest.ResponseRecorder { return do(t, h, "GET", path, "", testAddr, "") }
+	ok := func(rec *httptest.ResponseRecorder, name string) {
+		t.Helper()
+		if rec.Code != 200 || rec.Header().Get("Content-Disposition") != `attachment; filename="`+name+`"` {
+			t.Errorf("%d %v %s", rec.Code, rec.Header(), rec.Body)
+		}
+	}
+	ok(get("/api/hosts/a/export"), "case-host-a.zip")
+	if c := get("/api/hosts/a/export-full").Code; c != http.StatusForbidden {
+		t.Errorf("a reader gets the full export: %d", c)
+	}
+	for path, want := range map[string]string{"/api/hosts/quiet/export": "no current alerts", "/api/hosts/nobody/export": "no scanned host", "/api/hosts/-x/export": "nothing to export"} {
+		if rec := get(path); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s = %d %s", path, rec.Code, rec.Body)
+		}
+	}
+	level = LevelRespond
+	ok(get("/api/hosts/a/export-full"), "case-host-a-full.zip")
+}

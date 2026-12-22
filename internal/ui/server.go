@@ -225,6 +225,8 @@ func (s *Server) Handler(addr string) http.Handler {
 	s.route(mux, "GET /api/scans/{id}", LevelRead, s.handleGetScan)
 	s.route(mux, "POST /api/scans/{id}/ai", LevelRespond, s.handleExplain)
 	s.route(mux, "GET /api/hosts/{target}/scans", LevelRead, s.handleHostScans)
+	s.route(mux, "GET /api/hosts/{target}/export", LevelRead, s.handleExport(false))
+	s.route(mux, "GET /api/hosts/{target}/export-full", LevelRespond, s.handleExport(true))
 	s.route(mux, "GET /api/hosts/{target}/profile", LevelRead, s.handleProfile)
 	s.route(mux, "POST /api/hosts/{target}/profile", LevelRespond, s.handleMakeProfile)
 	s.route(mux, "PUT /api/hosts/{target}/role", LevelRespond, s.handleSetRole)

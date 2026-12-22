@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -33,14 +34,17 @@ func (d download) send(w http.ResponseWriter) {
 	_, _ = io.Copy(w, d.file)
 }
 
-// handleExport builds the zip of an open incident (by id) or a closed one
-// (by record number).
+// handleExport builds the zip of an open incident (by id), a closed one
+// (by record number) or one host's case (by target).
 func (s *Server) handleExport(full bool) func(*http.Request) (int, any) {
 	return func(r *http.Request) (int, any) {
 		if s.opts.Store == nil {
 			return http.StatusServiceUnavailable, apiError("the store is disabled")
 		}
 		c, err := s.exportCase(r.Context(), r)
+		if errors.Is(err, scan.ErrNoHostCase) {
+			return http.StatusNotFound, apiError(err.Error())
+		}
 		if errors.Is(err, scan.ErrNoIncident) {
 			return http.StatusNotFound, apiError("that incident has changed since the page loaded; reload it")
 		}
@@ -72,6 +76,12 @@ func (s *Server) exportCase(ctx context.Context, r *http.Request) (export.Case, 
 			return export.Case{}, scan.ErrNoIncident
 		}
 		return export.FindClosed(ctx, s.opts.Store, n)
+	}
+	if t := r.PathValue("target"); t != "" {
+		if err := validTarget(t); err != nil {
+			return export.Case{}, fmt.Errorf("%w: %v", scan.ErrNoHostCase, err)
+		}
+		return export.FindHost(ctx, s.opts.Store, t)
 	}
 	id := r.PathValue("id")
 	inc, err := scan.FindIncident(ctx, s.opts.Store, id)
