@@ -45,7 +45,8 @@ func newIncidentsCmd(g *globalOpts) *cobra.Command {
 			"With --export <id>, it writes the case (report, data, check outputs, host facts,\n" +
 			"indicators and an ATT&CK Navigator layer) to a zip file. Passwords, tokens and keys\n" +
 			"are masked unless you add --full.\n" +
-			"Alerts on a single host that share no clue are not listed as an incident. With\n" +
+			"Without a shared clue, only a critical alert and another serious one on the same\n" +
+			"host, within a day or both on its first scan, are listed as an incident. With\n" +
 			"--export-host <target>, it writes that host's current alerts and unreviewed changes\n" +
 			"to the same kind of zip file.",
 		Args: cobra.NoArgs,
@@ -128,7 +129,7 @@ func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out 
 		return json.NewEncoder(out).Encode(map[string]any{"incidents": incs, "widespread": common})
 	}
 	if len(incs) == 0 {
-		fmt.Fprintln(out, "No incidents: no alerts or new changes share a clue across your hosts.")
+		fmt.Fprintln(out, "No incidents: no alerts or new changes share a clue, and no host has several serious alerts at once.")
 		fmt.Fprintln(out, "To hand on one host's alerts and changes: driftkey incidents --export-host <target>")
 	}
 	for i, inc := range incs {

@@ -186,6 +186,52 @@ func TestBuildBaseline(t *testing.T) {
 	}
 }
 
+// Two serious alerts on one host with nothing in common.
+func TestBuildSeriousTogether(t *testing.T) {
+	base := func(s Signal) Signal { s.Baseline = true; return s }
+	sshd := finding("a", "S8", "critical", 0, map[string]string{"path": "/usr/sbin/sshd"})
+	sshd.Key = "sshd"
+	pam := finding("a", "S8", "high", time.Hour, map[string]string{"path": "/usr/lib/security/pam_unix.so"})
+	pam.Key = "pam"
+	late, medium, elsewhere, again := pam, pam, pam, sshd
+	late.Seen = t0.Add(Window + time.Hour)
+	medium.Severity = "medium"
+	elsewhere.Target = "b"
+	again.Seen = t0.Add(time.Hour)
+	noCritical := sshd
+	noCritical.Severity = "high"
+	var fleet []Signal
+	for i := range 12 {
+		x, y := sshd, pam
+		x.Target, y.Target = fmt.Sprintf("h%d", i), fmt.Sprintf("h%d", i)
+		fleet = append(fleet, x, y)
+	}
+	for name, c := range map[string]struct {
+		sigs  []Signal
+		fleet int
+		want  int
+	}{
+		"together":              {[]Signal{sshd, pam}, 1, 1},
+		"first scan":            {[]Signal{base(sshd), base(pam)}, 1, 1},
+		"first scan and later":  {[]Signal{base(sshd), pam}, 1, 0},
+		"a day apart":           {[]Signal{sshd, late}, 1, 0},
+		"only medium":           {[]Signal{sshd, medium}, 1, 0},
+		"different hosts":       {[]Signal{sshd, elsewhere}, 2, 0},
+		"one thing twice":       {[]Signal{sshd, again}, 1, 0},
+		"none critical":         {[]Signal{noCritical, pam}, 1, 0},
+		"the same on the fleet": {fleet, 12, 0},
+	} {
+		incs, _ := Build(c.sigs, c.fleet)
+		if len(incs) != c.want {
+			t.Errorf("%s: %d incidents, want %d", name, len(incs), c.want)
+			continue
+		}
+		if c.want == 1 && (len(incs[0].Events) != 2 || incs[0].Severity != "critical" || incs[0].Title != "2 serious alerts on a") {
+			t.Errorf("%s: %+v", name, incs[0])
+		}
+	}
+}
+
 func TestOneEventPerThing(t *testing.T) {
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	det := Signal{Target: "a", Source: "finding", Kind: "S1", Key: "k1", ItemKind: "cron", ItemKey: "c1",

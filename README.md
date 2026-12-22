@@ -245,8 +245,9 @@ Alpine and Debian (mostly arm64). See the
 
 `driftkey incidents` (and the dashboard's **Incidents** page) links alerts and unreviewed
 changes that share a clue: the same SSH key, file hash, remote address, program or account,
-and then adds other alerts that turned up on the same host at about the same time. Time on one
-host alone does not start an incident: at least two things must share a clue. One attacker's key on three hosts
+and then adds other alerts that turned up on the same host at about the same time. Without
+a shared clue, only a critical alert and another serious one on the same host, within a day of
+each other or both on its first scan, make an incident. One attacker's key on three hosts
 and the reverse shell started on one of them an hour later become one incident with a
 timeline. Driftkey does the linking itself, without AI. It leaves out what was already on a
 host at its first scan unless it is serious, and a change that appears on most of a fleet of

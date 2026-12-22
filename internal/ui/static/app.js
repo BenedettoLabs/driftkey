@@ -3524,7 +3524,7 @@
         return;
       }
       if (!incs.length) {
-        list.appendChild(el('div', { class: 'alerts-summary all-clear', text: 'No incidents. No alerts or new changes share a clue across your hosts.' }));
+        list.appendChild(el('div', { class: 'alerts-summary all-clear', text: 'No incidents. No alerts or new changes share a clue, and no host has several serious alerts at once.' }));
         list.appendChild(el('p', { class: 'empty-note' }, 'Single alerts are on the ', el('a', { href: '#/alerts', text: 'Alerts' }), ' page.'));
         commonNote();
         closedList();
