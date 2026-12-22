@@ -428,3 +428,26 @@ func BenchmarkSweep(b *testing.B) {
 	}
 	b.ReportMetric(float64(size)/1024, "KB/scan")
 }
+
+// Every Exec line of a unit counts, not only ExecStart, and so do the signs
+// of hidden processes.
+func TestUnitCommandsAndHiddenProcesses(t *testing.T) {
+	st := newStore(t)
+	save(t, st, "web-1", time.Now(), collect.Facts{
+		Units: []collect.Unit{{Name: "ssh.service", Path: "/etc/systemd/system/ssh.service.d/x.conf",
+			Commands: []string{"ExecStartPre=/opt/pre.sh 7.7.7.7"}}},
+		HiddenProcs: []collect.HiddenProc{
+			{PID: 5, Kind: "unlisted", Name: "minerd"},
+			{PID: 6, Kind: "mount", MountPoint: "/proc/6", Source: "/dev/vda1", Root: "/tmp/.empty"}},
+	})
+	res := run(t, st, "7.7.7.7 /opt/pre.sh minerd /tmp/.empty")
+	for i, want := range []string{"unit", "unit", KindHidden, KindHidden} {
+		m := res.Indicators[i]
+		if len(m.Sightings) != 1 || m.Sightings[0].Kind != want {
+			t.Errorf("%s: %+v, want one %s", m.Value, m.Sightings, want)
+		}
+	}
+	if w := res.Indicators[0].Sightings; len(w) == 1 && !strings.Contains(w[0].Where, "/opt/pre.sh") {
+		t.Errorf("the command is not shown: %q", w[0].Where)
+	}
+}

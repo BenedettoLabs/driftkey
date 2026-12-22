@@ -16,6 +16,7 @@ const (
 	KindConnection = "connection"
 	KindProcess    = "process"
 	KindProcMem    = "process_memory"
+	KindHidden     = "hidden_process"
 )
 
 // found is one indicator in one record.
@@ -135,14 +136,12 @@ func matchFacts(m *matcher, f *collect.Facts) []found {
 		m.text(e.Command, hit)
 	}
 	for _, u := range f.Units {
-		c.record(baseline.KindUnit, func() string {
-			l := u.Name
-			if u.ExecStart != "" {
-				l += " runs " + u.ExecStart
-			}
-			return l + " (" + u.Path + ")"
-		})
+		// Worded as in the baseline, so that the two count as one place.
+		c.record(baseline.KindUnit, func() string { return baseline.UnitLabel(u) })
 		unit(m, u.Name, u.Path, u.Link, u.ExecStart, hit)
+		for _, e := range u.Commands {
+			m.text(e, hit)
+		}
 	}
 	for _, k := range f.Keys {
 		c.record(baseline.KindSSHKey, func() string {
@@ -196,12 +195,24 @@ func matchFacts(m *matcher, f *collect.Facts) []found {
 		m.text(a.Value, hit)
 		m.path(a.Value, hit)
 	}
+	for _, h := range f.HiddenProcs {
+		c.record(KindHidden, func() string {
+			if h.Kind == "mount" {
+				return fmt.Sprintf("process %d: %s mounted over %s", h.PID, h.Source, h.MountPoint)
+			}
+			return fmt.Sprintf("process %d: %s is missing from the process list", h.PID, h.Name)
+		})
+		m.name(h.Name, hit)
+		m.path(h.Source, hit)
+		m.path(h.Root, hit)
+		m.path(h.MountPoint, hit)
+	}
 	return c.out
 }
 
 func unit(m *matcher, name, path, link, exec string, hit func(int)) {
 	m.name(name, hit)
-	for _, end := range []string{".service", ".timer"} {
+	for _, end := range []string{".service", ".timer", ".socket", ".path"} {
 		if short, ok := strings.CutSuffix(name, end); ok {
 			m.name(short, hit)
 		}
@@ -243,6 +254,7 @@ func matchItem(m *matcher, c *collector, it store.Item) {
 		m.text(d["command"], hit)
 	case baseline.KindUnit:
 		unit(m, d["name"], d["path"], d["link"], d["exec_start"], hit)
+		m.text(d["commands"], hit)
 	case baseline.KindSSHKey:
 		m.key(d["fingerprint"], hit)
 		m.name(d["user"], hit)
