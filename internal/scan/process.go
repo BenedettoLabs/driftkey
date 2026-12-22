@@ -494,7 +494,9 @@ func load(ctx context.Context, st *store.Store, id int64) (*Result, store.ScanRe
 }
 
 // AcceptLatest accepts every item of the host's latest successful scan and
-// every pending item. It returns how many items changed.
+// every pending item, except items held as suspicious and high or critical
+// detections, which need a decision of their own. It returns how many items
+// changed.
 func AcceptLatest(ctx context.Context, st *store.Store, target string) (int, error) {
 	host, err := st.HostByTarget(ctx, target)
 	if err != nil {
