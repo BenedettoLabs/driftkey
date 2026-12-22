@@ -56,7 +56,7 @@ var kindTitles = map[string]string{
 	baseline.KindCron:       "Scheduled jobs",
 	baseline.KindUnit:       "Systemd units",
 	baseline.KindSSHKey:     "SSH keys",
-	baseline.KindFile:       "Startup files and sudo rules",
+	baseline.KindFile:       "Startup files, sudo rules and other files the system runs",
 	baseline.KindSUID:       "Programs that run with their owner's rights",
 	baseline.KindModule:     "Kernel modules",
 	baseline.KindProcessExe: "Programs",

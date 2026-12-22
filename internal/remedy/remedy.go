@@ -153,6 +153,18 @@ func For(f checks.Finding) *Guide {
 			Verify: "Rescan the host: the listening port should be gone.",
 		}
 	case "S1":
+		// A script in a cron folder or an at job: the finding names the file.
+		if p := e["path"]; p != "" {
+			g = &Guide{
+				Investigate: []Step{
+					{Text: "Read the whole file.", Command: "sudo cat " + q(p)},
+					{Text: "Check when it was changed.", Command: "sudo stat " + q(p)},
+				},
+				Contain: []Step{{Text: "Move the file away (keep it as evidence).", Command: "sudo mv " + q(p) + " /root/quarantine-" + base(p)}},
+				Verify:  "Rescan the host: the scheduled job should be gone.",
+			}
+			break
+		}
 		src := e["source"]
 		g = &Guide{
 			Investigate: []Step{
@@ -193,7 +205,7 @@ func For(f checks.Finding) *Guide {
 			},
 			Verify: "Rescan the host: the key should no longer be listed for " + e["user"] + ".",
 		}
-	case "S4", "A2":
+	case "S4", "A2", "S7":
 		path := e["path"]
 		g = &Guide{
 			Investigate: []Step{

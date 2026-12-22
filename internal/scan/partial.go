@@ -47,7 +47,7 @@ func (v scanView) cannotTell(it baseline.Item) bool {
 		return true
 	}
 	if it.Kind != baseline.KindFinding {
-		return v.failed[collectorOf[it.Kind]]
+		return v.failed[labelCollector(coverageLabel(it))]
 	}
 	needs, known := findingNeeds[it.Data["check_id"]]
 	if !known {
@@ -87,8 +87,7 @@ func onlyLost(old, cur baseline.Item) bool {
 func unfinishedNow(v scanView, before map[string]bool, now []string) []string {
 	var out []string
 	for _, label := range now {
-		kind, _, _ := strings.Cut(label, ":")
-		if v.failed[collectorOf[kind]] && (v.unfinished[label] || !before[label]) {
+		if v.failed[labelCollector(label)] && (v.unfinished[label] || !before[label]) {
 			out = append(out, label)
 		}
 	}

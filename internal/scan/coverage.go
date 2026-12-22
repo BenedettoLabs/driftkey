@@ -3,6 +3,7 @@ package scan
 import (
 	"encoding/json"
 	"sort"
+	"strings"
 
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/store"
@@ -41,6 +42,27 @@ var groupCollector = map[string]string{
 	baseline.KindSUID + ":" + baseline.GroupSystemDir:    "suid",
 }
 
+func init() {
+	for _, g := range baseline.AutorunGroups {
+		groupCollector[baseline.KindFile+":"+g] = "autorun"
+	}
+}
+
+// labelCollector names the collector that fills a coverage label.
+func labelCollector(label string) string {
+	if c, ok := groupCollector[label]; ok {
+		return c
+	}
+	kind, _, _ := strings.Cut(label, ":")
+	return collectorOf[kind]
+}
+
+// ownCollector reports an item whose collector is not the one of its kind, so
+// that it says nothing about the rest of the kind.
+func ownCollector(it baseline.Item) bool {
+	return labelCollector(coverageLabel(it)) != collectorOf[it.Kind]
+}
+
 // coverageLabel is what a scan must have covered before the item can be
 // called new: its kind, or "kind:group" for sources added later.
 func coverageLabel(it baseline.Item) string {
@@ -64,9 +86,11 @@ func coveredBefore(last json.RawMessage, base []store.Item) map[string]bool {
 		covered[k] = true
 	}
 	for _, it := range base {
-		covered[it.Kind] = true
 		item := baseline.Item{Kind: it.Kind}
 		_ = json.Unmarshal(it.Data, &item.Data)
+		if !ownCollector(item) {
+			covered[it.Kind] = true
+		}
 		covered[coverageLabel(item)] = true
 	}
 	return covered
@@ -91,7 +115,9 @@ func coveredNow(before map[string]bool, current []baseline.Item, errs []error) [
 		}
 	}
 	for _, it := range current {
-		all[it.Kind] = true
+		if !ownCollector(it) {
+			all[it.Kind] = true
+		}
 		all[coverageLabel(it)] = true
 	}
 	out := make([]string, 0, len(all))

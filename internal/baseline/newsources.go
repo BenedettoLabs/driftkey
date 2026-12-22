@@ -27,6 +27,8 @@ var newSUIDDirs = []string{"/etc/", "/run/", "/boot/", "/mnt/", "/media/"}
 func SourceGroup(it Item) string {
 	d := it.Data
 	switch it.Kind {
+	case KindFile:
+		return AutorunGroup(d["path"])
 	case KindUnit:
 		return UnitGroup(d["path"])
 	case KindCron:
@@ -59,6 +61,8 @@ func SourceGroup(it Item) string {
 func RiskyFirstLook(it Item) bool {
 	d := it.Data
 	switch it.Kind {
+	case KindFile:
+		return SourceGroup(it) != "" && d["risky"] != ""
 	case KindUnit:
 		return RiskyUnit(it, nil)
 	case KindCron:

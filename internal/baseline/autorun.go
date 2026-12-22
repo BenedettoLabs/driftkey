@@ -1,0 +1,362 @@
+package baseline
+
+// Files other than shell startup files that the system runs code from by
+// itself. They are watched files (KindFile) with their own wording, coverage
+// and idea of what looks like an attacker's line.
+
+import (
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+
+	"github.com/BenedettoLabs/driftkey/internal/checks"
+	"github.com/BenedettoLabs/driftkey/internal/collect"
+)
+
+// CheckAutorun reports a new or changed file of this sort, except cron script
+// folders and at jobs, which are scheduled jobs (CheckCron).
+const CheckAutorun = "S7"
+
+// Groups of these files. Each is covered apart from the other watched files.
+const (
+	GroupPAM        = "pam"
+	GroupSSHD       = "sshd"
+	GroupUdev       = "udev"
+	GroupMOTD       = "motd"
+	GroupPkgHook    = "pkghook"
+	GroupCronScript = "cronscript"
+	GroupAtJob      = "atjob"
+)
+
+// AutorunGroups lists the groups.
+var AutorunGroups = []string{GroupPAM, GroupSSHD, GroupUdev, GroupMOTD, GroupPkgHook, GroupCronScript, GroupAtJob}
+
+var autorunPlaces = []struct{ prefix, group string }{
+	{"/etc/pam.d/", GroupPAM},
+	{"/etc/ssh/sshd_config", GroupSSHD},
+	{"/etc/udev/rules.d/", GroupUdev},
+	{"/run/udev/rules.d/", GroupUdev},
+	{"/etc/update-motd.d/", GroupMOTD},
+	{"/etc/apt/apt.conf", GroupPkgHook},
+	{"/etc/dnf/", GroupPkgHook},
+	{"/etc/yum/", GroupPkgHook},
+	{"/etc/cron.hourly/", GroupCronScript},
+	{"/etc/cron.daily/", GroupCronScript},
+	{"/etc/cron.weekly/", GroupCronScript},
+	{"/etc/cron.monthly/", GroupCronScript},
+	{"/etc/periodic/", GroupCronScript},
+	{"/var/spool/cron/atjobs/", GroupAtJob},
+	{"/var/spool/at/", GroupAtJob},
+	{"/var/spool/atd/", GroupAtJob},
+}
+
+// AutorunGroup names the group of a watched file, "" for the shell startup
+// files, the preload list and the sudo rules.
+func AutorunGroup(p string) string {
+	for _, a := range autorunPlaces {
+		if strings.HasPrefix(p, a.prefix) {
+			return a.group
+		}
+	}
+	return ""
+}
+
+const maxRuns = 2000 // characters of the notable lines kept
+
+// autorunData adds what stands out in a file to its item: "runs", the lines
+// that decide what is run or who gets in, and "risky", the first line that
+// looks like an attacker's. All collected lines are read, not only those kept
+// for display.
+func autorunData(f collect.WatchedFile, d map[string]string) {
+	group := AutorunGroup(f.Path)
+	if group == "" {
+		return
+	}
+	var runs []string
+	seen := map[string]bool{}
+	size := 0
+	for _, l := range joinContinued(f.Lines) {
+		run, risky := autorunLine(group, l)
+		if risky && d["risky"] == "" {
+			d["risky"] = label(l)
+		}
+		// Risky lines are kept apart from the size limit, so that ordinary
+		// lines before them cannot push them out.
+		if (run || risky) && !seen[l] && (risky || size < maxRuns) {
+			seen[l] = true
+			size += len(l)
+			runs = append(runs, label(l))
+		}
+	}
+	if len(runs) > 0 {
+		d["runs"] = strings.Join(runs, "\n")
+	}
+}
+
+// joinContinued joins lines that end in a backslash with the next one.
+func joinContinued(lines []string) []string {
+	var out []string
+	cur := ""
+	for _, l := range lines {
+		if rest, ok := strings.CutSuffix(l, `\`); ok && len(cur) < 4096 {
+			cur += rest
+			continue
+		}
+		out = append(out, cur+l)
+		cur = ""
+	}
+	if cur != "" {
+		out = append(out, cur)
+	}
+	return out
+}
+
+// autorunLine judges one line of a file in the group.
+func autorunLine(group, line string) (run, risky bool) {
+	switch group {
+	case GroupPAM:
+		return pamLine(line)
+	case GroupSSHD:
+		return sshdLine(line)
+	case GroupUdev:
+		// Ordinary rules run programs too, so only risky ones stand out.
+		for _, m := range udevRun.FindAllStringSubmatch(line, 32) {
+			if riskyRun(strings.ReplaceAll(m[1], `\"`, `"`)) {
+				return true, true
+			}
+		}
+		return false, false
+	case GroupPkgHook:
+		risky = riskyRun(actionPrefix.ReplaceAllString(line, ""))
+		for _, m := range quoted.FindAllStringSubmatch(line, 32) {
+			risky = risky || riskyRun(m[1])
+		}
+		return risky, risky
+	}
+	risky = riskyRun(line)
+	return risky, risky
+}
+
+var (
+	udevRun = regexp.MustCompile(`(?:RUN(?:\{program\})?|PROGRAM|IMPORT\{program\})\s*[-+!:=]{1,2}\s*"((?:\\.|[^"\\])*)"`)
+	quoted  = regexp.MustCompile(`"([^"]*)"`)
+	// actionPrefix is what comes before the command in a dnf or yum action.
+	actionPrefix = regexp.MustCompile(`^(?:[^:\s]*:){2,4}`)
+	segments     = regexp.MustCompile("[;|&(){}`]+|\\$\\(")
+	homeOrHidden = regexp.MustCompile(`^(/home/|/root/)|/\.[^./]`)
+)
+
+// badPlace reports a program or file in a temporary, home or hidden folder.
+func badPlace(p string) bool {
+	p = strings.Trim(p, `"'`)
+	return strings.HasPrefix(p, "/") && (riskyExe(p) || homeOrHidden.MatchString(p))
+}
+
+// shellWords come before the program in a line of shell.
+var shellWords = map[string]bool{"if": true, "then": true, "else": true, "elif": true, "do": true, "while": true, "until": true,
+	"!": true, "exec": true, "eval": true, "command": true, "timeout": true, "env": true, "nohup": true, "setsid": true, "nice": true,
+	"sudo": true, "flock": true}
+
+// riskyRun reports a command line that runs something from a temporary, home
+// or hidden folder, or does what attackers' lines do. Only mentioning such a
+// folder, as cleaning scripts do, does not count.
+func riskyRun(line string) bool {
+	if shebang, ok := strings.CutPrefix(line, "#!"); ok {
+		line = shebang
+	}
+	if RiskyFileContent(tmpDir.ReplaceAllString(line, "/x/")) {
+		return true
+	}
+	for _, seg := range segments.Split(line, 64) {
+		words := strings.Fields(seg)
+		i := 0
+		for ; i < len(words); i++ {
+			w := strings.TrimLeft(words[i], `-@+"'`)
+			// Skip wrappers, their options and numbers, and variables.
+			if !shellWords[path.Base(w)] && w != "" && !strings.HasPrefix(words[i], "-") && !strings.Contains(w, "=") && (w[0] < '0' || w[0] > '9') {
+				break
+			}
+		}
+		if i == len(words) {
+			continue
+		}
+		prog := strings.Trim(strings.TrimLeft(words[i], `-@+`), `"'`)
+		if badPlace(prog) {
+			return true
+		}
+		if prog == "." || prog == "source" || interpreter.MatchString(path.Base(prog)) {
+			for _, a := range words[i+1:] {
+				if strings.HasPrefix(a, "-") {
+					continue
+				}
+				// The script is the first argument that is not an option.
+				if badPlace(a) || tmpDir.MatchString(a) {
+					return true
+				}
+				break
+			}
+		}
+	}
+	return false
+}
+
+var systemLibDirs = []string{"/lib/", "/lib64/", "/lib32/", "/usr/lib/", "/usr/lib64/", "/usr/lib32/"}
+
+// pamLine reports a PAM line that runs a program, or loads a module from
+// outside the system library folders.
+func pamLine(line string) (run, risky bool) {
+	f := strings.Fields(line)
+	for i, w := range f {
+		if !strings.HasSuffix(w, ".so") {
+			continue
+		}
+		if strings.Contains(w, "/") {
+			system := false
+			for _, d := range systemLibDirs {
+				system = system || strings.HasPrefix(path.Clean(w), d)
+			}
+			run, risky = !system, badPlace(path.Clean(w))
+		}
+		if path.Base(w) == "pam_exec.so" {
+			run = true
+			args := f[i+1:]
+			// Options come before the program.
+			for len(args) > 0 && !strings.HasPrefix(args[0], "/") {
+				args = args[1:]
+			}
+			risky = risky || riskyRun(strings.Join(args, " "))
+		}
+		return run, risky
+	}
+	return false, false
+}
+
+// sshdLine reports a server setting that runs a program or widens who may
+// log in.
+func sshdLine(line string) (run, risky bool) {
+	name, value := line, ""
+	if i := strings.IndexAny(line, " \t="); i >= 0 {
+		name, value = line[:i], strings.TrimLeft(line[i:], " \t=")
+	}
+	value = strings.TrimSpace(value)
+	plain := strings.Trim(value, `"`)
+	set := plain != "" && !strings.EqualFold(plain, "none")
+	switch strings.ToLower(name) {
+	case "authorizedkeyscommand", "authorizedprincipalscommand":
+		return set, set && riskyRun(plain)
+	case "forcecommand":
+		return set && plain != "internal-sftp", set && riskyRun(plain)
+	case "permitrootlogin":
+		return strings.EqualFold(plain, "yes"), false
+	case "trustedusercakeys":
+		return set, set && badPlace(plain)
+	case "subsystem":
+		f := strings.Fields(value)
+		if len(f) < 2 || f[1] == "internal-sftp" {
+			return false, false
+		}
+		usual := path.Base(f[1]) == "sftp-server" && systemProgram(f[1]) && !strings.HasPrefix(f[1], "/usr/local/")
+		return !usual, riskyRun(strings.Join(f[1:], " "))
+	case "authorizedkeysfile":
+		for _, p := range strings.Fields(value) {
+			p = strings.Trim(p, `"`)
+			rest := strings.TrimPrefix(p, "%h/")
+			if strings.EqualFold(p, "none") || rest == ".ssh/authorized_keys" || rest == ".ssh/authorized_keys2" || strings.HasPrefix(path.Clean(p), "/etc/ssh/") {
+				continue
+			}
+			run = true
+			// Relative paths are inside the account's home folder.
+			inside := strings.TrimPrefix(rest, ".ssh/")
+			risky = risky || badPlace(p) || !strings.HasPrefix(p, "/") && homeOrHidden.MatchString("/x/"+inside)
+		}
+		return run, risky
+	}
+	return false, false
+}
+
+// newRuns reports a notable line that the old item did not have.
+func newRuns(d, old map[string]string) bool {
+	had := map[string]bool{}
+	for _, l := range strings.Split(old["runs"], "\n") {
+		had[l] = true
+	}
+	for _, l := range strings.Split(d["runs"], "\n") {
+		if l != "" && !had[l] {
+			return true
+		}
+	}
+	return false
+}
+
+var autorunWords = map[string]struct{ technique, noun, why string }{
+	GroupPAM:        {"T1556.003", "login (PAM) rules", "PAM decides who may log in, and can run a program at every login. Attackers add lines here to let themselves in or to record passwords."},
+	GroupSSHD:       {"T1098.004", "SSH server settings", "These settings decide who may log in over SSH and which programs the server runs. Attackers change them to get back in without leaving a key in the usual place."},
+	GroupUdev:       {"T1546.017", "device rule that runs a program", "udev runs the programs in these rules as root when a device appears, including at every boot."},
+	GroupMOTD:       {"T1546", "login message script", "These scripts run as root when someone logs in."},
+	GroupPkgHook:    {"T1546.016", "package manager hook", "The package manager runs these commands as root when packages are updated or installed."},
+	GroupCronScript: {"T1053.003", "scheduled script", "cron runs every script in this folder on a schedule, usually as root."},
+	GroupAtJob:      {"T1053.002", "one-time scheduled job (at)", "The at service runs this job once, later, as the account that queued it."},
+}
+
+// autorunCheck is the check that reports a file of the group.
+func autorunCheck(group string) string {
+	if group == GroupCronScript || group == GroupAtJob {
+		return CheckCron
+	}
+	return CheckAutorun
+}
+
+// autorunFinding words the finding for a new, or with old changed, file of
+// this sort. f already has its check, key and evidence.
+func autorunFinding(it Item, old *Item, f *checks.Finding) bool {
+	d := it.Data
+	group := ""
+	if it.Kind == KindFile {
+		group = AutorunGroup(d["path"])
+	}
+	if group == "" {
+		return false
+	}
+	w := autorunWords[group]
+	delete(f.Evidence, "content")
+	if d["content"] != "" {
+		f.Evidence["lines"] = d["content"]
+	}
+	f.Technique, f.Severity = w.technique, checks.Medium
+	verb := "New"
+	var before map[string]string
+	if old != nil {
+		verb, before = "Changed", old.Data
+		f.Evidence["previous_sha256"] = before["sha256"]
+	}
+	f.Title = fmt.Sprintf("%s %s: %s", verb, w.noun, d["path"])
+	f.Detail = w.why + " This file is different from the baseline. If you, a package update or your tools changed it, mark it as expected."
+	// A new script or job in a schedule is as serious as a new cron line.
+	high := old == nil && (group == GroupCronScript || group == GroupAtJob)
+	// For PAM and SSH, a new line of note is enough; elsewhere it is risky.
+	if (group == GroupPAM || group == GroupSSHD) && newRuns(d, before) {
+		high = true
+		f.Detail += " It now has a line that runs a program or widens who may log in; check the lines marked in the evidence."
+	}
+	if d["risky"] != "" && (old == nil || newRuns(d, before)) {
+		high = true
+		f.Detail += " A line in it looks like an attacker's (a download piped to a shell, a network redirection, or a program in a temporary, home or hidden folder): " + d["risky"]
+	}
+	if high {
+		f.Severity = checks.High
+	}
+	return true
+}
+
+func autorunQuestion(d map[string]string) string {
+	group := AutorunGroup(d["path"])
+	if group == "" {
+		return ""
+	}
+	q := fmt.Sprintf("%s in %s (owner %s). Is it expected?", strings.ToUpper(autorunWords[group].noun[:1])+autorunWords[group].noun[1:], d["path"], d["owner"])
+	if d["risky"] != "" {
+		q += " Look at this line: " + d["risky"]
+	}
+	return q
+}

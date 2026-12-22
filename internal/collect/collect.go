@@ -101,6 +101,7 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 	step("systemd", func() (err error) { f.Units, err = Units(ctx, t); return })
 	step("authorized_keys", func() (err error) { f.Keys, err = AuthorizedKeys(ctx, t); return })
 	step("files", func() (err error) { f.Files, err = WatchedFiles(ctx, t); return })
+	step("autorun", func() error { files, err := AutorunFiles(ctx, t); f.Files = append(f.Files, files...); return err })
 	step("modules", func() (err error) { f.Modules, err = Modules(ctx, t); return })
 	step("process_memory", func() (err error) {
 		if o.SkipProcessMemory {

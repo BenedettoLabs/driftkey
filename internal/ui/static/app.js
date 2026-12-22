@@ -228,7 +228,7 @@
 
   var KIND_LABELS = {
     listener: 'Listening ports', user: 'Accounts', cron: 'Scheduled jobs', unit: 'Services',
-    sshkey: 'SSH keys', file: 'Startup files and sudo rules', suid: 'Programs with owner rights', module: 'Kernel modules',
+    sshkey: 'SSH keys', file: 'Startup files, sudo rules and other files the system runs', suid: 'Programs with owner rights', module: 'Kernel modules',
     process_exe: 'Programs running', finding: 'Findings'
   };
   var KIND_ORDER = ['listener', 'user', 'cron', 'unit', 'sshkey', 'file', 'suid', 'module', 'process_exe', 'finding'];
@@ -4091,8 +4091,8 @@
     var set = {};
     findings.forEach(function (f) {
       var e = f.evidence || {}, c = String(f.check_id || '');
-      var v = { N1: String(e.addr) + ':' + String(e.port), A1: e.name, S1: String(e.source) + '|' + String(e.command), S2: e.name,
-        S3: e.fingerprint, S4: e.path, A2: e.path, S6: e.name, A3: e.path }[c];
+      var v = { N1: String(e.addr) + ':' + String(e.port), A1: e.name, S1: e.path || String(e.source) + '|' + String(e.command), S2: e.name,
+        S3: e.fingerprint, S4: e.path, A2: e.path, S7: e.path, S6: e.name, A3: e.path }[c];
       if (v !== undefined && v !== 'undefined') set[c + '|' + v] = true;
     });
     return set;
@@ -4241,12 +4241,12 @@
       };
     case 'files':
       return {
-        title: 'startup files', empty: 'No startup files or sudo rules were read (this needs root on the host).',
-        note: 'Files that run at every login (shell profiles), the sudo rules, and /etc/ld.so.preload. Comments and blank lines are left out.',
+        title: 'startup files', empty: 'No startup files, sudo rules or other files the system runs were read (this needs root on the host).',
+        note: 'Files that run at every login (shell profiles), the sudo rules, /etc/ld.so.preload, and other files the system runs by itself: PAM, SSH server settings, device rules, login messages, package hooks, cron script folders and at jobs. Comments and blank lines are left out.',
         cols: [['path', 'File', 'mono'], ['owner', 'Owner'], ['mode', 'Mode', 'mono'], ['lines', 'Contents', 'pre']],
         rows: list('files').map(function (f) {
           var p = String(f.path);
-          return rowOf({ path: p, owner: String(f.owner || ''), mode: String(f.mode || ''), lines: (f.lines || []).join('\n') }, isNew['S4|' + p] || isNew['A2|' + p]);
+          return rowOf({ path: p, owner: String(f.owner || ''), mode: String(f.mode || ''), lines: (f.lines || []).join('\n') }, isNew['S4|' + p] || isNew['A2|' + p] || isNew['S7|' + p] || isNew['S1|' + p]);
         })
       };
     case 'suid':

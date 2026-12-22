@@ -60,6 +60,9 @@ func driftID(it Item) string {
 		if p == checks.PreloadPath {
 			return ""
 		}
+		if g := AutorunGroup(p); g != "" {
+			return autorunCheck(g)
+		}
 		if isSudoers(p) {
 			return CheckSudoers
 		}
@@ -134,6 +137,10 @@ func LowRisk(it Item) bool {
 	case KindFile:
 		if d["path"] == checks.PreloadPath {
 			return d["size"] == "0" || d["content"] == ""
+		}
+		if g := AutorunGroup(d["path"]); g != "" {
+			// An at job is someone's own, like a crontab line.
+			return g != GroupAtJob && d["risky"] == ""
 		}
 		if RiskyFileContent(d["content"]) {
 			return false
@@ -252,7 +259,7 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 			f.Evidence[k] = v
 		}
 	}
-	if oddFinding(it, &f) {
+	if oddFinding(it, &f) || autorunFinding(it, old, &f) {
 		return f, true
 	}
 	switch it.Kind {
@@ -378,6 +385,9 @@ func Question(it Item) string {
 	case KindProcessExe:
 		return fmt.Sprintf("Program %s was running. Is it expected on this host?", d["exe"])
 	case KindFile:
+		if q := autorunQuestion(d); q != "" {
+			return q
+		}
 		if isSudoers(d["path"]) {
 			return fmt.Sprintf("Sudo rules in %s (owner %s). Are these rules expected?", d["path"], d["owner"])
 		}
