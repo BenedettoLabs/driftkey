@@ -122,6 +122,14 @@ type Incident struct {
 	Events     []Event   `json:"events"`
 	// Omitted counts events left out past MaxEvents.
 	Omitted int `json:"omitted,omitempty"`
+	// rest holds those events: not shown, but still part of the incident.
+	rest []Event
+}
+
+// Members returns every event of the incident, those past MaxEvents too.
+// What changes or checks an incident uses this; Events is for display.
+func (inc Incident) Members() []Event {
+	return append(inc.Events[:len(inc.Events):len(inc.Events)], inc.rest...)
 }
 
 var sevRank = map[string]int{"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -618,6 +626,7 @@ func assemble(signals []Signal, idx []int, clues [][]Clue, shared map[Clue]bool)
 			inc.Events = append(inc.Events, ev)
 		} else {
 			inc.Omitted++
+			inc.rest = append(inc.rest, ev)
 		}
 	}
 	sum := h.Sum(nil)

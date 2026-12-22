@@ -439,28 +439,34 @@ func (s *Store) Decide(ctx context.Context, hostID int64, ds []Decision) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		latest, _ := latestScanID(ctx, tx, hostID)
 		for _, d := range ds {
-			var decided any
-			who := ""
-			if d.Status != StatusPending {
-				decided, who = ms(time.Now()), Actor(ctx)
-			}
-			res, err := tx.ExecContext(ctx,
-				`UPDATE baseline_items SET status=?, decided_at=?, decided_by=?, note=? WHERE host_id=? AND kind=? AND key=?`,
-				d.Status, decided, who, d.Note, hostID, d.Kind, d.Key)
-			if err != nil {
+			if err := decide(ctx, tx, hostID, latest, d); err != nil {
 				return err
-			}
-			if n, _ := res.RowsAffected(); n == 0 {
-				return ErrUnknownItem{d.Kind, d.Key}
-			}
-			if latest != 0 {
-				if err := syncFindings(ctx, tx, latest, d.Kind, d.Key, d.Status); err != nil {
-					return err
-				}
 			}
 		}
 		return nil
 	})
+}
+
+// decide applies one decision; latest is the host's latest scan, or 0.
+func decide(ctx context.Context, tx *sql.Tx, hostID, latest int64, d Decision) error {
+	var decided any
+	who := ""
+	if d.Status != StatusPending {
+		decided, who = ms(time.Now()), Actor(ctx)
+	}
+	res, err := tx.ExecContext(ctx,
+		`UPDATE baseline_items SET status=?, decided_at=?, decided_by=?, note=? WHERE host_id=? AND kind=? AND key=?`,
+		d.Status, decided, who, d.Note, hostID, d.Kind, d.Key)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrUnknownItem{d.Kind, d.Key}
+	}
+	if latest != 0 {
+		return syncFindings(ctx, tx, latest, d.Kind, d.Key, d.Status)
+	}
+	return nil
 }
 
 func syncFindings(ctx context.Context, tx *sql.Tx, scanID int64, kind, key, status string) error {

@@ -48,8 +48,11 @@ const compressAbove = 64 << 10
 
 // Store is an open database. It is safe for concurrent use.
 type Store struct {
-	db   *sql.DB
-	path string
+	db *sql.DB
+	// reads serves a reader that runs while this process holds the write
+	// lock, see ReplaceRemembered.
+	reads *sql.DB
+	path  string
 }
 
 // DefaultRetention is used when the configured retention is empty.
@@ -92,26 +95,31 @@ func Open(ctx context.Context, path, retention string) (*Store, error) {
 		return nil, fmt.Errorf("store: open: %w", err)
 	}
 	db.SetMaxOpenConns(8)
-	s := &Store{db: db, path: path}
-	if err := s.migrate(ctx); err != nil {
+	reads, err := sql.Open("sqlite", dsn) // connects on first use
+	if err != nil {
 		db.Close()
+		return nil, fmt.Errorf("store: open: %w", err)
+	}
+	s := &Store{db: db, reads: reads, path: path}
+	if err := s.migrate(ctx); err != nil {
+		s.Close()
 		return nil, err
 	}
 	if afterMigrate != nil {
 		if err := afterMigrate(ctx, db); err != nil {
-			db.Close()
+			s.Close()
 			return nil, err
 		}
 	}
 	if retention != "" {
 		d, err := ParseRetention(retention)
 		if err != nil {
-			db.Close()
+			s.Close()
 			return nil, err
 		}
 		if d > 0 {
 			if _, err := s.PruneFacts(ctx, time.Now().Add(-d)); err != nil {
-				db.Close()
+				s.Close()
 				return nil, err
 			}
 		}
@@ -125,7 +133,7 @@ func pathEscape(p string) string {
 }
 
 // Close closes the database.
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error { return errors.Join(s.reads.Close(), s.db.Close()) }
 
 // Path is the database file.
 func (s *Store) Path() string { return s.path }
