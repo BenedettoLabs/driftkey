@@ -195,6 +195,13 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		return store.StatusPending
 	}
 
+	// What was accepted before this scan.
+	acceptedBefore := map[string]bool{}
+	for id, s := range status {
+		acceptedBefore[id] = s == store.StatusAccepted
+	}
+	stockBefore := func(id string) (baseline.Item, bool) { return baseMap[id], acceptedBefore[id] }
+
 	delta := baseline.Diff(baseMap, current)
 	var drift []checks.Finding
 	var driftItems []baseline.Item
@@ -231,7 +238,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		// A risky item is raised even the first time Driftkey looks where
 		// it is, unless the whole host is new.
 		report := !first || !deep && baseline.RiskyFirstLook(it)
-		if baseline.StockCopy(it) && autoAccept && st == store.StatusPending {
+		if autoAccept && st == store.StatusPending && baseline.StockCopy(it, stockBefore) {
 			st, report = store.StatusAccepted, false
 			p.autoAccepted++
 		}

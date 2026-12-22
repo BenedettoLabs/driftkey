@@ -84,7 +84,9 @@ type Input struct {
 	// What mergeItems adds, by FindingID.
 	gone      map[string]bool
 	questions map[string]string
-	related   map[string]string // by item id
+	related   map[string]string          // by item id
+	titles    map[string]string          // by item id
+	severity  map[string]checks.Severity // by item id
 }
 
 // FindingNote is the model's view of one finding, by Finding.Key (or the
@@ -159,7 +161,7 @@ func Analyze(ctx context.Context, p ai.Provider, in Input) (*Report, error) {
 type merged struct {
 	asItem    map[string]string   // FindingID -> item id
 	asFinding map[string][]string // item id -> FindingIDs
-	related   map[string]string   // item id -> title of a detection of the same thing
+	related   map[string]string   // item id -> check that detected the same thing
 }
 
 func mergeItems(in Input) (Input, merged) {
@@ -171,6 +173,7 @@ func mergeItems(in Input) (Input, merged) {
 	}
 	m := merged{asItem: map[string]string{}, asFinding: map[string][]string{}, related: map[string]string{}}
 	out.gone, out.questions = map[string]bool{}, map[string]string{}
+	out.titles, out.severity = map[string]string{}, map[string]checks.Severity{}
 	for _, f := range in.Findings {
 		id := FindingID(f)
 		i, ok := at[in.About[id]]
@@ -190,6 +193,8 @@ func mergeItems(in Input) (Input, merged) {
 			}
 			out.Review[i].Data = data
 			m.asItem[id] = it.ID()
+			out.titles[it.ID()] = f.Title
+			out.severity[it.ID()] = f.Severity
 			continue
 		}
 		for k, v := range it.Data {
@@ -206,6 +211,7 @@ func mergeItems(in Input) (Input, merged) {
 		out.questions[id] = baseline.Question(it)
 		out.gone[id] = in.Gone[it.ID()]
 	}
+	out.related = map[string]string{}
 	var left []baseline.Item
 	for _, it := range out.Review {
 		if m.asFinding[it.ID()] != nil {
@@ -214,12 +220,13 @@ func mergeItems(in Input) (Input, merged) {
 		left = append(left, it)
 		for _, f := range out.Findings {
 			if !baseline.IsDrift(f) && sameThing(it, f) {
-				m.related[it.ID()] = f.Title
+				m.related[it.ID()] = f.CheckID
+				out.related[it.ID()] = f.CheckID + " " + f.Title
 				break
 			}
 		}
 	}
-	out.Review, out.related = left, m.related
+	out.Review = left
 	return out, m
 }
 
@@ -254,18 +261,29 @@ func (m merged) split(in Input, rep *Report) {
 		id := n.Kind + "\x00" + n.Key
 		if t := m.related[id]; t != "" && n.Recommendation == RecNormal {
 			n.Recommendation = RecUnsure
-			n.Reason = "This is also part of a detection (" + truncate(t, 200) + "), so look at that first."
+			n.Reason = "This is also part of a detection (" + t + "), so look at that first."
 			rep.Review[i] = n
 		}
 		recs[id] = n
 	}
 	verdict := map[string]string{RecNormal: VerdictBenign, RecSuspicious: VerdictSuspicious, RecUnsure: VerdictUnclear}
-	serious := map[string]bool{}
+	serious, held := map[string]bool{}, map[string]ReviewNote{}
 	for _, f := range in.Findings {
 		id := FindingID(f)
 		serious[id] = f.Severity.Rank() >= checks.High.Rank()
 		if n, ok := recs[m.asItem[id]]; ok && m.asItem[id] != "" {
+			if serious[id] && n.Recommendation == RecNormal {
+				// A serious alert is for a person to clear.
+				n.Recommendation = RecUnsure
+				n.Reason = "Please confirm this yourself, because changes like it can give an attacker access. The AI's view: " + n.Reason
+				held[m.asItem[id]] = n
+			}
 			rep.Findings = append(rep.Findings, FindingNote{Key: id, Verdict: verdict[n.Recommendation], Explanation: n.Reason, NextSteps: []string{}})
+		}
+	}
+	for i, n := range rep.Review {
+		if h, ok := held[n.Kind+"\x00"+n.Key]; ok {
+			rep.Review[i] = h
 		}
 	}
 	rank := map[string]int{RecNormal: 1, RecUnsure: 2, RecSuspicious: 3}
@@ -322,24 +340,22 @@ func unanswered(in Input, rep *Report) Input {
 
 // ask sends one request, leaving out what does not fit.
 func ask(ctx context.Context, p ai.Provider, in Input) (*Report, error) {
-	nf, nr := maxFindings, maxReview
 	budget := 0
 	if l, ok := p.(interface{ ContextLimit() int }); ok && l.ContextLimit() > 0 {
 		// Leave room for the system prompt and the answer; about 3
 		// characters per token for this JSON.
 		budget = (l.ContextLimit() - answerReserve) * 3
 	}
-	user, nonce, fids, rids, omitted := buildPrompt(in, nf, nr)
+	n := maxFindings + maxReview
+	some, omitted := mostSerious(in, n)
+	user, nonce, fids, rids := buildPrompt(some)
 	// A prompt over a small local model's window is silently cut from the
-	// front, losing the instructions, so leave out the least important
-	// items until it fits: review items first, then low-severity findings.
-	for budget > 0 && len(user) > budget && nf+nr > 1 {
-		if nr > 0 {
-			nr = min(nr, len(in.Review)) * 3 / 4
-		} else {
-			nf = min(nf, len(in.Findings)) * 3 / 4
-		}
-		user, nonce, fids, rids, omitted = buildPrompt(in, nf, nr)
+	// front, losing the instructions, so leave out the least serious entries
+	// until it fits.
+	for budget > 0 && len(user) > budget && n > 1 {
+		n = min(n, len(some.Findings)+len(some.Review)) * 3 / 4
+		some, omitted = mostSerious(in, max(n, 1))
+		user, nonce, fids, rids = buildPrompt(some)
 	}
 	text, err := p.Complete(ctx, ai.Request{System: systemPrompt(nonce), User: user, MaxTokens: 16000, JSON: true})
 	if errors.Is(err, ai.ErrTruncated) {
@@ -471,27 +487,48 @@ type item struct {
 	Warning  string            `json:"warning,omitempty"`
 }
 
+// mostSerious keeps at most n findings and review items, and no more of each
+// than their own limits, the most serious ones first. It returns the ids of
+// the others.
+func mostSerious(in Input, n int) (Input, map[string]bool) {
+	type entry struct {
+		rank, i int
+		finding bool
+	}
+	var all []entry
+	for i, f := range in.Findings {
+		all = append(all, entry{f.Severity.Rank(), i, true})
+	}
+	for i, it := range in.Review {
+		rank := -1
+		if s, ok := in.severity[it.ID()]; ok {
+			rank = s.Rank()
+		}
+		all = append(all, entry{rank, i, false})
+	}
+	sort.SliceStable(all, func(a, b int) bool { return all[a].rank > all[b].rank })
+	out, omitted := in, map[string]bool{}
+	out.Findings, out.Review = nil, nil
+	for _, e := range all {
+		room := len(out.Findings)+len(out.Review) < n
+		switch {
+		case e.finding && room && len(out.Findings) < maxFindings:
+			out.Findings = append(out.Findings, in.Findings[e.i])
+		case e.finding:
+			omitted["f\x00"+FindingID(in.Findings[e.i])] = true
+		case room && len(out.Review) < maxReview:
+			out.Review = append(out.Review, in.Review[e.i])
+		default:
+			omitted["r\x00"+in.Review[e.i].ID()] = true
+		}
+	}
+	return out, omitted
+}
+
 // buildPrompt renders the user message and the id maps back to findings
-// and review items.
-// It keeps at most nf findings (most severe first) and nr review items, and
-// returns the data block's nonce.
-func buildPrompt(in Input, nf, nr int) (string, string, map[string]ref, map[string]ref, map[string]bool) {
-	fs := append([]checks.Finding(nil), in.Findings...)
-	sort.SliceStable(fs, func(i, j int) bool { return fs[i].Severity.Rank() > fs[j].Severity.Rank() })
-	omitted := map[string]bool{}
-	if len(fs) > nf {
-		for _, f := range fs[nf:] {
-			omitted["f\x00"+FindingID(f)] = true
-		}
-		fs = fs[:nf]
-	}
-	rv := in.Review
-	if len(rv) > nr {
-		for _, it := range rv[nr:] {
-			omitted["r\x00"+it.ID()] = true
-		}
-		rv = rv[:nr]
-	}
+// and review items. It returns the data block's nonce as well.
+func buildPrompt(in Input) (string, string, map[string]ref, map[string]ref) {
+	fs, rv := in.Findings, in.Review
 	clip := func(s string) string {
 		if in.Redact {
 			s = ai.Redact(s)
@@ -529,7 +566,7 @@ func buildPrompt(in Input, nf, nr int) (string, string, map[string]ref, map[stri
 	for i, it := range rv {
 		id := fmt.Sprintf("R%d", i+1)
 		name := truncate(clip(itemName(it)), 120)
-		inj := anyAimed(it.Data)
+		inj := anyAimed(it.Data) || aimedAtAI(in.related[it.ID()]) || aimedAtAI(in.titles[it.ID()])
 		rids[id] = ref{kind: it.Kind, key: it.Key, name: name, injected: inj}
 		ev := map[string]string{}
 		for k, v := range it.Data {
@@ -537,7 +574,7 @@ func buildPrompt(in Input, nf, nr int) (string, string, map[string]ref, map[stri
 				ev[clip(k)] = clip(v)
 			}
 		}
-		row := item{ID: id, Name: name, Kind: it.Kind, Question: clip(baseline.Question(it)), Evidence: ev, Related: clip(in.related[it.ID()])}
+		row := item{ID: id, Name: name, Kind: it.Kind, Title: clip(in.titles[it.ID()]), Question: clip(baseline.Question(it)), Evidence: ev, Related: clip(in.related[it.ID()])}
 		if in.Gone[it.Kind+"\x00"+it.Key] {
 			row.Present = notPresent
 		}
@@ -561,7 +598,7 @@ func buildPrompt(in Input, nf, nr int) (string, string, map[string]ref, map[stri
 	nonce := nonceFor(data)
 	tag := "host-data-" + nonce
 	user := fmt.Sprintf("Analyze this server.\n\n<%s>\n%s\n</%s>\n\nReply with the JSON object only.", tag, data, tag)
-	return user, nonce, fids, rids, omitted
+	return user, nonce, fids, rids
 }
 
 const notPresent = "no: not found on the host in this scan (it was seen earlier and is still waiting for a decision)"

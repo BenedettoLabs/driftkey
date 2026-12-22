@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/BenedettoLabs/driftkey/internal/checks"
@@ -91,10 +92,21 @@ func autorunData(f collect.WatchedFile, d map[string]string) {
 			runs = append(runs, label(l))
 		}
 	}
+	// Copies of these files are judged as startup files, by all their lines
+	// together, so they are too.
+	if group == GroupSkel && d["risky"] == "" {
+		if m := riskyContent.FindString(strings.Join(f.Lines, "\n")); m != "" {
+			d["risky"] = label(m)
+			runs = append(runs, d["risky"])
+		}
+	}
 	if len(runs) > 0 {
 		d["runs"] = strings.Join(runs, "\n")
 	}
 }
+
+// maxStock is the size of a startup file up to which it is surely read whole.
+const maxStock = 16 << 10
 
 // joinContinued joins lines that end in a backslash with the next one.
 func joinContinued(lines []string) []string {
@@ -382,6 +394,9 @@ func fromSkel(items []Item) {
 	stock := map[string]string{} // file name -> sha256
 	for _, it := range items {
 		if d := it.Data; it.Kind == KindFile && AutorunGroup(d["path"]) == GroupSkel && d["risky"] == "" && len(d["sha256"]) == 64 {
+			if n, err := strconv.Atoi(d["size"]); err != nil || n > maxStock {
+				continue
+			}
 			stock[path.Base(d["path"])] = d["sha256"]
 		}
 	}
@@ -396,6 +411,15 @@ func fromSkel(items []Item) {
 	}
 }
 
-// StockCopy reports a startup file that came with a new account, unchanged.
-// The account is reported; its copies of the system's file are not.
-func StockCopy(it Item) bool { return it.Kind == KindFile && it.Data["same_as"] != "" }
+// StockCopy reports an unchanged copy of a startup file for new accounts that
+// a person has already accepted, as in the host's stored baseline. A copy of
+// one that is new, changed or waiting for a decision is reported like any
+// other file, and so is one that looks like an attacker's.
+func StockCopy(it Item, accepted func(id string) (Item, bool)) bool {
+	src := it.Data["same_as"]
+	if it.Kind != KindFile || src == "" || RiskyFileContent(it.Data["content"]) {
+		return false
+	}
+	was, ok := accepted(Item{Kind: KindFile, Key: part(src)}.ID())
+	return ok && was.Data["sha256"] == it.Data["sha256"]
+}
