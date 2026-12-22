@@ -154,7 +154,7 @@ type planned struct {
 	ops      []store.ItemOp
 	removed  []baseline.Item
 	added    int
-	// autoAccepted counts the added items a deep scan accepted on its own.
+	// autoAccepted counts the added items a scan accepted on its own.
 	autoAccepted int
 }
 
@@ -231,6 +231,10 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		// A risky item is raised even the first time Driftkey looks where
 		// it is, unless the whole host is new.
 		report := !first || !deep && baseline.RiskyFirstLook(it)
+		if baseline.StockCopy(it) && autoAccept && st == store.StatusPending {
+			st, report = store.StatusAccepted, false
+			p.autoAccepted++
+		}
 		if f, ok := baseline.DriftFinding(it, nil); ok && report && f.Severity.Rank() >= checks.High.Rank() {
 			st = store.StatusSuspicious
 		}

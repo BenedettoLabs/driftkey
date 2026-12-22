@@ -2,7 +2,8 @@ package transport
 
 // autorunScript prints other files the system runs code from by itself: PAM,
 // the SSH server, udev rules that run programs, login message scripts, package
-// manager hooks, the cron script folders and at jobs. Each file is framed as
+// manager hooks, the cron script folders, at jobs, and the startup files that
+// every new account gets. Each file is framed as
 // in watchedFilesScript: a "<nonce> FILE <path>" header, a "#DK <sha256>
 // <bytes> <owner>:<mode>" line, then the lines that are not blank or comments,
 // at most 400, each cut to 512 bytes. A "FILE #MORE" header says that there
@@ -31,7 +32,7 @@ h() {
 l() {
   head -c 262144 "$f" 2>/dev/null | grep -a -v -e "^[[:space:]]*#\$" -e "^[[:space:]]*#[^!]" -e "^[[:space:]]*\$" | head -n 400 | cut -c1-512
 }
-for f in /etc/pam.d/* /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf /etc/update-motd.d/* /etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/* /etc/cron.monthly/* /etc/periodic/*/* /etc/dnf/plugins/post-transaction-actions.d/*.action /etc/yum/post-actions/*.action /etc/dnf/libdnf5-plugins/actions.d/*.actions; do
+for f in /etc/skel/.bashrc /etc/skel/.profile /etc/skel/.bash_profile /etc/skel/.bash_login /etc/skel/.zshrc /etc/pam.d/* /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf /etc/update-motd.d/* /etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/* /etc/cron.monthly/* /etc/periodic/*/* /etc/dnf/plugins/post-transaction-actions.d/*.action /etc/yum/post-actions/*.action /etc/dnf/libdnf5-plugins/actions.d/*.actions; do
   case $f in */.placeholder) continue;; esac
   h && l
 done

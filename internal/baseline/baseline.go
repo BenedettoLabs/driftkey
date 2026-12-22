@@ -223,6 +223,7 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 	for _, it := range byID {
 		out = append(out, it)
 	}
+	fromSkel(out)
 	sort.Slice(out, func(i, j int) bool {
 		if a, b := kindOrder(out[i].Kind), kindOrder(out[j].Kind); a != b {
 			return a < b

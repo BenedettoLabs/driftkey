@@ -27,10 +27,11 @@ const (
 	GroupPkgHook    = "pkghook"
 	GroupCronScript = "cronscript"
 	GroupAtJob      = "atjob"
+	GroupSkel       = "skel" // startup files copied to every new account
 )
 
 // AutorunGroups lists the groups.
-var AutorunGroups = []string{GroupPAM, GroupSSHD, GroupUdev, GroupMOTD, GroupPkgHook, GroupCronScript, GroupAtJob}
+var AutorunGroups = []string{GroupPAM, GroupSSHD, GroupUdev, GroupMOTD, GroupPkgHook, GroupCronScript, GroupAtJob, GroupSkel}
 
 var autorunPlaces = []struct{ prefix, group string }{
 	{"/etc/pam.d/", GroupPAM},
@@ -49,6 +50,7 @@ var autorunPlaces = []struct{ prefix, group string }{
 	{"/var/spool/cron/atjobs/", GroupAtJob},
 	{"/var/spool/at/", GroupAtJob},
 	{"/var/spool/atd/", GroupAtJob},
+	{"/etc/skel/", GroupSkel},
 }
 
 // AutorunGroup names the group of a watched file, "" for the shell startup
@@ -134,7 +136,7 @@ func autorunLine(group, line string) (run, risky bool) {
 		}
 		return risky, risky
 	}
-	risky = riskyRun(line)
+	risky = riskyRun(line) || group == GroupSkel && RiskyFileContent(line)
 	return risky, risky
 }
 
@@ -308,6 +310,7 @@ var autorunWords = map[string]struct{ technique, noun, why string }{
 	GroupMOTD:       {"T1546", "login message script", "These scripts run as root when someone logs in."},
 	GroupPkgHook:    {"T1546.016", "package manager hook", "The package manager runs these commands as root when packages are updated or installed."},
 	GroupCronScript: {"T1053.003", "scheduled script", "cron runs every script in this folder on a schedule, usually as root."},
+	GroupSkel:       {"T1546.004", "startup file for new accounts", "Every new account gets a copy of this file, and its shell runs the copy at login."},
 	GroupAtJob:      {"T1053.002", "one-time scheduled job (at)", "The at service runs this job once, later, as the account that queued it."},
 }
 
@@ -372,3 +375,27 @@ func autorunQuestion(d map[string]string) string {
 	}
 	return q
 }
+
+// fromSkel notes on each account's startup file that it is a plain copy of the
+// system's own file for new accounts, which is itself watched.
+func fromSkel(items []Item) {
+	stock := map[string]string{} // file name -> sha256
+	for _, it := range items {
+		if d := it.Data; it.Kind == KindFile && AutorunGroup(d["path"]) == GroupSkel && d["risky"] == "" && len(d["sha256"]) == 64 {
+			stock[path.Base(d["path"])] = d["sha256"]
+		}
+	}
+	for _, it := range items {
+		d := it.Data
+		if it.Kind != KindFile || AutorunGroup(d["path"]) == GroupSkel || !strings.HasPrefix(path.Base(d["path"]), ".") {
+			continue
+		}
+		if h := stock[path.Base(d["path"])]; h != "" && h == d["sha256"] {
+			d["same_as"] = "/etc/skel/" + path.Base(d["path"])
+		}
+	}
+}
+
+// StockCopy reports a startup file that came with a new account, unchanged.
+// The account is reported; its copies of the system's file are not.
+func StockCopy(it Item) bool { return it.Kind == KindFile && it.Data["same_as"] != "" }

@@ -104,9 +104,9 @@ For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
 | S3 | T1098.004 | high | new SSH authorized key |
 | A1 | T1136.001 | high (critical for uid 0) | new local account |
 | X1 | T1036 | low | program running that was never seen on this host |
-| S4 | T1546.004 | medium (high for risky lines) | new or changed shell startup file |
+| S4 | T1546.004 | medium (high for risky lines) | new or changed shell startup file; the unchanged copies a new account gets from `/etc/skel` are left out |
 | A2 | T1548.003 | high | new or changed sudo rules |
-| S7 | T1556.003, T1098.004, T1546 | medium; high for a risky line, and for a new line in PAM or SSH settings that runs a program or widens who may log in | new or changed file the system runs or obeys by itself: PAM rules, SSH server settings, udev rules that run a program, login message scripts, apt hooks, dnf and yum transaction actions |
+| S7 | T1556.003, T1098.004, T1546 | medium; high for a risky line, and for a new line in PAM or SSH settings that runs a program or widens who may log in | new or changed file the system runs or obeys by itself: PAM rules, SSH server settings, udev rules that run a program, login message scripts, apt hooks, dnf and yum transaction actions, the startup files that new accounts get (`/etc/skel`) |
 | S5 | T1574.006 | critical | any library in `/etc/ld.so.preload` |
 | S6 | T1547.006 | medium (high if unsigned or out of tree) | new kernel module |
 | S8 | T1554 | critical for programs and libraries that guard logins or show what runs (`sshd`, `sudo`, PAM modules, `ps`, libc); high for others; medium when dpkg was told to use another file, and for more than ten at once | installed program, shared library or PAM module whose content differs from the hash in the host's dpkg, rpm or apk records |

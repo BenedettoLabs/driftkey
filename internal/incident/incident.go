@@ -262,7 +262,7 @@ func Clues(s Signal) []Clue {
 	// Every host of a distribution has the same copy of its programs, so
 	// a hash of one links only when the finding is serious.
 	stock := systemPath(ev["exe"]) || systemPath(ev["path"]) || systemPath(ev["file"])
-	if h := strings.ToLower(ev["sha256"]); len(h) == 64 && h != emptySHA && (!stock || Rank(s.Severity) >= Rank("high")) {
+	if h := strings.ToLower(ev["sha256"]); len(h) == 64 && h != emptySHA && ev["same_as"] == "" && (!stock || Rank(s.Severity) >= Rank("high")) {
 		add(ClueSHA256, h)
 	}
 	switch s.Source {
