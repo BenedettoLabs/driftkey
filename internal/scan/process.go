@@ -230,7 +230,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		// starts suspicious so no bulk accept can wave it into the baseline.
 		// A risky item is raised even the first time Driftkey looks where
 		// it is, unless the whole host is new.
-		report := !first || !deep && baseline.RiskyUnit(it, nil)
+		report := !first || !deep && baseline.RiskyFirstLook(it)
 		if f, ok := baseline.DriftFinding(it, nil); ok && report && f.Severity.Rank() >= checks.High.Rank() {
 			st = store.StatusSuspicious
 		}

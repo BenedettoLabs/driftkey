@@ -23,9 +23,27 @@ func scanWith(t *testing.T, st *store.Store, m Meta, f collect.Facts, errs ...er
 	return res
 }
 
+// accept marks everything on the host as normal, held items one by one as
+// a person has to.
 func accept(t *testing.T, st *store.Store) {
 	t.Helper()
-	if _, err := AcceptLatest(context.Background(), st, "web"); err != nil {
+	ctx := context.Background()
+	if _, err := AcceptLatest(ctx, st, "web"); err != nil {
+		t.Fatal(err)
+	}
+	h, err := st.HostByTarget(ctx, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := st.ReviewItems(ctx, h.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ds []store.Decision
+	for _, it := range items {
+		ds = append(ds, store.Decision{Kind: it.Kind, Key: it.Key, Status: store.StatusAccepted})
+	}
+	if err := st.Decide(ctx, h.ID, ds); err != nil {
 		t.Fatal(err)
 	}
 }
