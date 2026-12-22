@@ -118,7 +118,7 @@ For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
 | P9 | T1564, T1564.013 | critical | process hidden by a mount over its `/proc` entry, or in a cgroup but missing from the `/proc` listing (needs root and the host's PID namespace; a kernel rootkit that also blocks opening it by number is not detected) |
 | L1 | T1110 | critical when at least 10 were for the account that got in, and either 20 or more over 3 or more names, or 50 or more from a public address; high; medium for fewer than 20 on one name, for the same few again and again, and from a private address that was mostly trying other accounts | SSH login with a password after at least 10 wrong ones from the same address (last 7 days of the log) |
 | L2 | T1070.002, T1070.003, T1562.001 | high for a log or the systemd journal; medium for shell history, `auditd`, `rsyslog` and `syslog-ng` | shell history or a system log that is a link to `/dev/null`, or a logging service that is masked, or stopped though it should run |
-| L3 | T1070.002 | high for an open SSH session; medium for records overwritten with zeros | login records that were erased: someone is logged in over SSH and `/var/log/wtmp` has no trace of it, or records in it hold only zeros |
+| L3 | T1070.002 | high for an open SSH session missing from the records; medium when the records from its time are gone altogether, or are overwritten with zeros | login records that were erased: someone is logged in over SSH and `/var/log/wtmp` has no trace of it, or records in it hold only zeros |
 
 L1, L2, L3, P1-P9, S5, S8, S9 and A3's folder rule look at one scan. N1, S1-S4, S6, S7, A1, A2, X1 and new
 set-user-id programs compare the scan with the host's baseline, so they only appear once a

@@ -27,6 +27,12 @@ func (c erasedLogins) Run(f collect.Facts) []Finding {
 			fd.Title = "The login of " + t.User + " from " + t.From + " was erased"
 			fd.Detail = "This SSH session was open during the scan, but the host's login records (/var/log/wtmp) have no trace of it. " +
 				"Intruders empty or edit these records to hide that they logged in. So does an administrator who cleans up by hand."
+			if t.Gone {
+				fd.Severity = Medium
+				fd.Title = "The login records from when " + t.User + " logged in from " + t.From + " are gone"
+				fd.Detail = "This SSH session was open during the scan, but the host's login records (/var/log/wtmp) start later than it did, and no older file is next to them. " +
+					"Intruders empty these records to hide that they logged in. A log rotation that moves old records to another folder or deletes them looks the same."
+			}
 			fd.Evidence = map[string]string{"user": t.User, "address": t.From, "since": t.Since.Format(time.RFC3339), "pid": strconv.Itoa(t.PID), "path": "/var/log/wtmp"}
 			// A later session of the same person is a new erasure.
 			fd.Key = "L3:" + t.User + "@" + t.From + ":" + strconv.FormatInt(t.Since.Unix(), 10)
@@ -36,7 +42,8 @@ func (c erasedLogins) Run(f collect.Facts) []Finding {
 			fd.Title = "Login records were overwritten in " + t.Path
 			fd.Detail = fmt.Sprintf("Records that hold nothing but zeros: %d. Tools that hide a login leave this trace. A disk that lost power while writing can leave it too.", t.Records)
 			fd.Evidence = map[string]string{"path": t.Path, "records": n}
-			fd.Key = "L3:" + t.Path + ":" + n
+			// The count drops as old records leave the part that is read.
+			fd.Key = "L3:" + t.Path + ":" + strconv.FormatInt(t.After, 10)
 		default:
 			continue
 		}

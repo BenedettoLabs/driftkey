@@ -30,8 +30,12 @@ type Track struct {
 	From  string    `json:"from,omitempty"`
 	Since time.Time `json:"since,omitzero"`
 	PID   int       `json:"pid,omitempty"`
-	// Records counts the login records in Path overwritten with zeros.
-	Records int `json:"records,omitempty"`
+	// Gone says that no records from that time are left at all.
+	Gone bool `json:"gone,omitempty"`
+	// Records counts the login records in Path overwritten with zeros,
+	// and After is the time of the record before the last of them.
+	Records int   `json:"records,omitempty"`
+	After   int64 `json:"after,omitempty"`
 }
 
 // Tracks lists places where logging was turned off.
@@ -63,15 +67,17 @@ func ParseTracks(out []byte) ([]Track, error) {
 			list = append(list, Track{Kind: f[0], User: strings.TrimPrefix(clean(f[1]), "-"), Path: clean(f[2]), Target: clean(f[3])})
 		case len(f) == 6 && f[0] == "unit" && f[1] != "":
 			list = append(list, Track{Kind: "unit", Unit: clean(f[1]), Load: clean(f[2]), Active: clean(f[3]), Enabled: clean(f[4]), Ran: f[5] == "ran"})
-		case len(f) == 5 && f[0] == "session" && f[1] != "" && f[2] != "":
+		case len(f) == 6 && f[0] == "session" && f[1] != "" && f[2] != "":
 			at, err := strconv.ParseInt(f[3], 10, 64)
 			pid, perr := strconv.Atoi(f[4])
 			if err == nil && perr == nil && at > 0 && at < 1<<32 && pid > 1 {
-				list = append(list, Track{Kind: "session", User: clean(f[1]), From: clean(f[2]), Since: time.Unix(at, 0).UTC(), PID: pid})
+				list = append(list, Track{Kind: "session", User: clean(f[1]), From: clean(f[2]), Since: time.Unix(at, 0).UTC(), PID: pid, Gone: f[5] == "gone"})
 			}
-		case len(f) == 3 && f[0] == "blank" && strings.HasPrefix(f[1], "/"):
-			if n, err := strconv.Atoi(f[2]); err == nil && n > 0 {
-				list = append(list, Track{Kind: "blank", Path: clean(f[1]), Records: n})
+		case len(f) == 4 && f[0] == "blank" && strings.HasPrefix(f[1], "/"):
+			n, err := strconv.Atoi(f[2])
+			after, aerr := strconv.ParseInt(f[3], 10, 64)
+			if err == nil && aerr == nil && n > 0 && after >= 0 {
+				list = append(list, Track{Kind: "blank", Path: clean(f[1]), Records: n, After: after})
 			}
 		}
 		return true

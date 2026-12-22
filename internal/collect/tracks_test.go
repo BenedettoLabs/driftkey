@@ -13,8 +13,8 @@ func TestParseTracks(t *testing.T) {
 }
 
 func TestParseErased(t *testing.T) {
-	got, err := ParseTracks([]byte("session\troot\t203.0.113.9\t1700000000\t42\nsession\tx\ty\t-1\t42\nsession\tx\ty\t5\t0\nsession\tx\ty\tz\nblank\t/var/log/wtmp\t2\nblank\t/var/log/wtmp\t0\nblank\tw\t2\n#END\n"))
-	if err != nil || len(got) != 2 || got[0].Since.Unix() != 1700000000 || got[0].PID != 42 || got[1].Records != 2 {
+	got, err := ParseTracks([]byte("session\troot\t203.0.113.9\t1700000000\t42\tgone\nsession\tx\ty\t-1\t42\tgone\nsession\tx\ty\t5\t0\tgone\nsession\tx\ty\tz\nblank\t/var/log/wtmp\t2\t9\nblank\t/var/log/wtmp\t0\t9\nblank\tw\t2\t9\n#END\n"))
+	if err != nil || len(got) != 2 || got[0].Since.Unix() != 1700000000 || got[0].PID != 42 || !got[0].Gone || got[1].Records != 2 || got[1].After != 9 {
 		t.Errorf("%v %+v", err, got)
 	}
 }

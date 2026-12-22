@@ -87,21 +87,27 @@ func TestErasedLoginRecords(t *testing.T) {
 		}
 		boot, ann, eve := record(size, 2, 0, "reboot", "6.1", 1000), rec(7, 50, "ann", 2000), rec(7, 60, "eve", 3000)
 		blank := string(make([]byte, size))
-		found := "session\teve\t203.0.113.9\t3000\t60\n"
+		found := "session\teve\t203.0.113.9\t3000\t60\tmissing\n"
+		gone := strings.Replace(found, "missing", "gone", 1)
+		many := strings.Repeat(rec(8, 0, "", 5000), 4000)
 		for name, c := range map[string]struct{ utmp, wtmp, old, want string }{
 			"all there":         {ann + eve, boot + ann + eve, "-", ""},
 			"one removed":       {ann + eve, boot + ann, "-", found},
-			"emptied":           {eve, "", "-", found},
-			"zeros":             {ann + eve, boot + ann + blank, "-", "blank\t/var/log/wtmp\t1\n" + found},
+			"emptied":           {eve, "", "-", gone},
+			"zeros":             {ann + eve, boot + ann + blank, "-", "blank\t/var/log/wtmp\t1\t2000\n" + found},
 			"moved to old":      {ann + eve, "", boot + ann + eve, ""},
 			"older than kept":   {eve, rec(7, 70, "bob", 4000), "gone", ""},
 			"removed, with old": {eve, "", boot + ann, found},
+			"starts later":      {eve, rec(7, 70, "bob", 4000), "-", gone},
+			"long ago, cut":     {eve, boot + eve + many, "-", ""},
+			"cut, with old":     {eve, eve + many, boot, ""},
+			"main sshd":         {rec(7, 61, "eve", 3000), boot, "-", ""},
 			"not sshd":          {rec(7, 80, "eve", 3000), boot, "-", ""},
 			"session over":      {rec(7, 90, "eve", 3000), boot, "-", ""},
 			"just now":          {rec(7, 60, "eve", 4294967295), boot, "-", ""},
 			"odd size":          {eve, boot + "x", "-", ""},
 			"no records kept":   {eve, "none", "-", ""},
-			"control bytes":     {rec(7, 60, "e\tv\n", 3000), boot, "-", "session\te?v?\t203.0.113.9\t3000\t60\n"},
+			"control bytes":     {rec(7, 60, "e\tv\n", 3000), boot, "-", "session\te?v?\t203.0.113.9\t3000\t60\tmissing\n"},
 		} {
 			root := t.TempDir()
 			write := func(p, s string) {
@@ -128,6 +134,7 @@ func TestErasedLoginRecords(t *testing.T) {
 			write("/proc/60/comm", "bash\n")
 			write("/proc/60/status", "Name:\tbash\nPPid:\t61\n")
 			write("/proc/61/comm", "sshd-session\n")
+			write("/proc/61/status", "PPid:\t1\n")
 			write("/proc/80/comm", "tmux\n")
 			write("/proc/80/status", "PPid:\t1\n")
 			write("/proc/1/comm", "systemd\n")

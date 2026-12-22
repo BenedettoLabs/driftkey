@@ -6,10 +6,14 @@ package transport
 //	history  account  path  target   shell history that is a link
 //	log      -        path  target   a login or system log that is a link
 //	unit     name  load  active  enabled  ran   a logging service
-//	session  account  from  epoch  pid             a live SSH session the login
+//	session  account  from  epoch  pid  how     a live SSH session the login
 //	                                            records know nothing of
-//	blank    path  records                      login records overwritten
-//	                                            with zeros
+//	blank    path  records  epoch               login records overwritten with
+//	                                            zeros, and the time of the
+//	                                            record before the last of them
+//
+// how is "missing" when the records from before and after are there, and "gone"
+// when nothing that old is left and no older file either.
 //
 // ran says it stopped since the last boot. Only links that end at /dev/null or /dev/zero are listed. Units that are not
 // installed, or that systemd leaves off on this machine by a condition of
@@ -66,6 +70,7 @@ recs() {
   if [ $((s % R)) != 0 ]; then echo "$1 odd"; return; fi
   # Where od cannot do this, nothing is said about the file.
   if [ "$s" -gt 0 ] && [ -z "$(head -c "$R" "$2" | od -An -v -tx1 -w"$R" 2>/dev/null)" ]; then echo "$1 odd"; return; fi
+  if [ "$s" -gt $((R * 4000)) ]; then echo "$1 cut"; fi
   tail -c $((R * 4000)) "$2" | od -An -v -tx1 -w"$R" 2>/dev/null | sed "s/^/$1 /"
 }
 P=$(cat <<"AWK"
@@ -73,19 +78,30 @@ function num(i,  v, k) { v = 0; for (k = 3; k >= 0; k--) v = v * 256 + hex($(i +
 function hex(h) { return (index("0123456789abcdef", substr(h, 1, 1)) - 1) * 16 + index("0123456789abcdef", substr(h, 2, 1)) - 1 }
 function str(i, n,  s, k, c) { s = ""; for (k = 0; k < n; k++) { c = hex($(i + k)); if (c == 0) break; s = s (c > 32 && c < 127 ? sprintf("%c", c) : "?") } return s }
 $2 == "odd" { odd[$1] = 1; next }
+$2 == "cut" { cut[$1] = 1; next }
 NF != R + 1 { odd[$1] = 1; next }
-/^[a-z] ( *00)+ *$/ { zero[$1]++; next }
-$2 != "07" { if ($1 == "w" || $1 == "o") { t = num(at); if (t && (!first || t < first)) first = t } next }
-{ t = num(at); p = num(6) }
+/^[a-z] ( *00)+ *$/ { zero[$1]++; near[$1] = last[$1] + 0; next }
+{ last[$1] = num(at) }
+{ t = last[$1]; p = num(6) }
+$1 != "u" && t && (!($1 in first) || t < first[$1]) { first[$1] = t }
+$2 != "07" { next }
 $1 == "u" { n++; pid[n] = p; when[n] = t; user[n] = str(46, 32); from[n] = str(78, 256); next }
-$1 == "w" || $1 == "o" { seen[p] = 1; if (t && (!first || t < first)) first = t }
+$1 == "w" || $1 == "o" { seen[p] = 1 }
 END {
-  if (zero["w"] && !odd["w"]) print "blank\t/var/log/wtmp\t" zero["w"]
-  if (zero["b"] && !odd["b"]) print "blank\t/var/log/btmp\t" zero["b"]
+  if (zero["w"] && !odd["w"]) print "blank\t/var/log/wtmp\t" zero["w"] "\t" near["w"]
+  if (zero["b"] && !odd["b"]) print "blank\t/var/log/btmp\t" zero["b"] "\t" near["b"]
   if (odd["u"] || odd["w"] || odd["o"] || !have) exit
-  for (i = 1; i <= n && i <= 500; i++)
-    if (from[i] != "" && user[i] != "" && !(pid[i] in seen) && when[i] < now - 60 && (!old || first && when[i] > first))
-      print "session\t" user[i] "\t" from[i] "\t" when[i] "\t" pid[i]
+  # Nothing is known of what came before the oldest record that was read. The
+  # older file only leads up to this one when this one was read whole.
+  since = first["w"] + 0
+  if (!cut["w"] && ("o" in first) && (!since || first["o"] < since)) since = first["o"]
+  for (i = 1; i <= n && i <= 500; i++) {
+    if (from[i] == "" || user[i] == "" || (pid[i] in seen) || when[i] >= now - 60) continue
+    how = ""
+    if (since && when[i] > since) how = "missing"
+    else if (!old && !cut["w"]) how = "gone"
+    if (how != "") print "session\t" user[i] "\t" from[i] "\t" when[i] "\t" pid[i] "\t" how
+  }
 }
 AWK
 )
@@ -101,12 +117,13 @@ if [ -f "$H/var/log/wtmp" ] && [ -r "$H/var/log/wtmp" ]; then have=1; fi
   recs w "$H/var/log/wtmp"
   recs b "$H/var/log/btmp"
   for f in "$H/var/log/wtmp.1" "$H/var/log/wtmp-"*[0-9]; do recs o "$f"; done
-} | LC_ALL=C awk -v R="$R" -v at="$((R == 400 ? 346 : 342))" -v now="$(date +%s)" -v old="$old" -v have="$have" "$P" 2>/dev/null | while IFS="$(printf "\t")" read -r k a b c p; do
-  if [ "$k" = blank ]; then printf "blank\t%s\t%s\n" "$a" "$b"; continue; fi
+} | LC_ALL=C awk -v R="$R" -v at="$((R == 400 ? 346 : 342))" -v now="$(date +%s)" -v old="$old" -v have="$have" "$P" 2>/dev/null | while IFS="$(printf "\t")" read -r k a b c p how; do
+  if [ "$k" = blank ]; then printf "blank\t%s\t%s\t%s\n" "$a" "$b" "$c"; continue; fi
   # Only what sshd wrote down: others may keep no records on purpose.
-  # The records name either its process or the shell it started.
+  # The process is the shell sshd started or its own child, never the sshd that
+  # waits for connections.
   up=$(sed -n "s/^PPid:[^0-9]*//p" "$H/proc/$p/status" 2>/dev/null)
-  case $(cat "$H/proc/$p/comm" "$H/proc/${up:-0}/comm" 2>/dev/null) in *sshd*) printf "session\t%s\t%s\t%s\t%s\n" "$a" "$b" "$c" "$p";; esac
+  case $(cat "$H/proc/${up:-0}/comm" 2>/dev/null) in sshd*) printf "session\t%s\t%s\t%s\t%s\t%s\n" "$a" "$b" "$c" "$p" "$how";; esac
 done
 echo "#END"
 `

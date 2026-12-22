@@ -135,7 +135,8 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
 - Erased login records (L3): an erased login is only noticed while its session is open, and only
   on hosts that keep `/run/utmp` (newer Ubuntu and Alpine do not). Sessions without a terminal,
   such as `ssh host command`, are never in these records, and an intruder who erases both files
-  is not noticed. Records overwritten with zeros are noticed until the file is rotated.
+  is not noticed. When all records from before the login are gone too, the alert is only medium,
+  because some log rotations do that; with an older file present, nothing is reported. Records overwritten with zeros are noticed until the file is rotated.
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
   A program that overwrites its own environment, as Redis and some other servers do,
   hides its `LD_PRELOAD` setting from P8.
