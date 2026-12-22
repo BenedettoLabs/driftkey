@@ -227,9 +227,21 @@ func pamLine(line string) (run, risky bool) {
 			}
 			risky = risky || riskyRun(strings.Join(args, " "))
 		}
+		if path.Base(w) == "pam_permit.so" && letsAnyoneIn(f[0], strings.Join(f[1:i], " ")) {
+			return true, true
+		}
 		return run, risky
 	}
 	return false, false
+}
+
+// letsAnyoneIn reports a control word that ends the login check with success
+// at a module that always succeeds. Stock files use pam_permit.so only as
+// "required", after the modules that decide.
+func letsAnyoneIn(kind, control string) bool {
+	control = strings.ToLower(control)
+	return strings.EqualFold(strings.TrimPrefix(kind, "-"), "auth") &&
+		(control == "sufficient" || strings.Contains(control, "success=done") || strings.Contains(control, "default=done"))
 }
 
 // sshdLine reports a server setting that runs a program or widens who may
@@ -247,7 +259,7 @@ func sshdLine(line string) (run, risky bool) {
 		return set, set && riskyRun(plain)
 	case "forcecommand":
 		return set && plain != "internal-sftp", set && riskyRun(plain)
-	case "permitrootlogin":
+	case "permitrootlogin", "permitemptypasswords":
 		return strings.EqualFold(plain, "yes"), false
 	case "trustedusercakeys":
 		return set, set && badPlace(plain)
@@ -341,7 +353,7 @@ func autorunFinding(it Item, old *Item, f *checks.Finding) bool {
 	}
 	if d["risky"] != "" && (old == nil || newRuns(d, before)) {
 		high = true
-		f.Detail += " A line in it looks like an attacker's (a download piped to a shell, a network redirection, or a program in a temporary, home or hidden folder): " + d["risky"]
+		f.Detail += " A line in it looks like an attacker's (a download piped to a shell, a network redirection, a program in a temporary, home or hidden folder, or a login rule that lets anyone in): " + d["risky"]
 	}
 	if high {
 		f.Severity = checks.High

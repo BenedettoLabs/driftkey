@@ -124,3 +124,43 @@ func TestAutorunFindings(t *testing.T) {
 		t.Errorf("profile: %s", f.CheckID)
 	}
 }
+
+func TestPAMRuleThatLetsAnyoneIn(t *testing.T) {
+	for line, want := range map[string]bool{
+		"auth sufficient pam_permit.so":                      true,
+		"-auth sufficient /lib/security/pam_permit.so":       true,
+		"auth [success=done default=ignore] pam_permit.so":   true,
+		"auth required pam_permit.so":                        false,
+		"account sufficient pam_permit.so":                   false,
+		"session [default=1] pam_permit.so":                  false,
+		"auth sufficient pam_rootok.so":                      false,
+		"auth [success=1 default=ignore] pam_unix.so nullok": false,
+	} {
+		if _, risky := pamLine(line); risky != want {
+			t.Errorf("%q: risky = %v, want %v", line, risky, want)
+		}
+	}
+}
+
+// A program in an ordinary folder is not proof of anything, but a person has
+// to see it: it must not be accepted by itself.
+func TestNotableLoginLinesWaitForReview(t *testing.T) {
+	for _, tc := range []struct {
+		path, line string
+		low        bool
+	}{
+		{"/etc/pam.d/sshd", "session optional pam_exec.so /usr/local/sbin/x", false},
+		{"/etc/pam.d/sshd", "session required pam_unix.so", true},
+		{"/etc/ssh/sshd_config", "AuthorizedKeysCommand /usr/local/bin/keys", false},
+		{"/etc/ssh/sshd_config", "PermitRootLogin yes", false},
+		{"/etc/ssh/sshd_config", "PermitEmptyPasswords yes", false},
+		{"/etc/ssh/sshd_config", "PermitRootLogin prohibit-password", true},
+	} {
+		f := collect.WatchedFile{Path: tc.path, SHA256: strings.Repeat("a", 64), Owner: "root", Mode: "644", Lines: []string{tc.line}}
+		for _, it := range Derive(collect.Facts{Files: []collect.WatchedFile{f}}, nil) {
+			if it.Kind == KindFile && LowRisk(it) != tc.low {
+				t.Errorf("%s: low risk = %v, want %v", tc.line, !tc.low, tc.low)
+			}
+		}
+	}
+}
