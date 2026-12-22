@@ -88,8 +88,9 @@ $2 != "07" { next }
 $1 == "u" { n++; pid[n] = p; when[n] = t; user[n] = str(46, 32); from[n] = str(78, 256); next }
 $1 == "w" || $1 == "o" { seen[p] = 1 }
 END {
-  if (zero["w"] && !odd["w"]) print "blank\t/var/log/wtmp\t" zero["w"] "\t" near["w"]
-  if (zero["b"] && !odd["b"]) print "blank\t/var/log/btmp\t" zero["b"] "\t" near["b"]
+  # Without the record before it, a blank one cannot be told from others.
+  if (zero["w"] && !odd["w"] && (near["w"] || !cut["w"])) print "blank\t/var/log/wtmp\t" zero["w"] "\t" near["w"]
+  if (zero["b"] && !odd["b"] && (near["b"] || !cut["b"])) print "blank\t/var/log/btmp\t" zero["b"] "\t" near["b"]
   if (odd["u"] || odd["w"] || odd["o"] || !have) exit
   # Nothing is known of what came before the oldest record that was read. The
   # older file only leads up to this one when this one was read whole.
@@ -107,8 +108,11 @@ AWK
 )
 # Older records may have been moved to another file. A log that is a link was
 # reported above.
-old=0; have=0
-for f in "$H/var/log/wtmp"?*; do if [ -e "$f" ]; then old=1; fi; done
+old=0; have=0; new=
+for f in "$H/var/log/wtmp"?*; do if ! [ -e "$f" ]; then continue; fi; old=1; if [ -z "$new" ] || [ "$f" -nt "$new" ]; then new=$f; fi; done
+# Only the newest of them leads up to the current file, and only when it can be
+# read as it is.
+case $new in *.1|*-*[0-9]) ;; *) new=;; esac
 if [ -f "$H/var/log/wtmp" ] && [ -r "$H/var/log/wtmp" ]; then have=1; fi
 # The list of sessions is read first: a login is added to it before it is added
 # to the records.
@@ -116,7 +120,7 @@ if [ -f "$H/var/log/wtmp" ] && [ -r "$H/var/log/wtmp" ]; then have=1; fi
   recs u "$H/run/utmp"
   recs w "$H/var/log/wtmp"
   recs b "$H/var/log/btmp"
-  for f in "$H/var/log/wtmp.1" "$H/var/log/wtmp-"*[0-9]; do recs o "$f"; done
+  if [ -n "$new" ]; then recs o "$new"; fi
 } | LC_ALL=C awk -v R="$R" -v at="$((R == 400 ? 346 : 342))" -v now="$(date +%s)" -v old="$old" -v have="$have" "$P" 2>/dev/null | while IFS="$(printf "\t")" read -r k a b c p how; do
   if [ "$k" = blank ]; then printf "blank\t%s\t%s\t%s\n" "$a" "$b" "$c"; continue; fi
   # Only what sshd wrote down: others may keep no records on purpose.

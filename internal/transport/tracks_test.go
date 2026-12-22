@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTracksScript(t *testing.T) {
@@ -101,6 +102,9 @@ func TestErasedLoginRecords(t *testing.T) {
 			"starts later":      {eve, rec(7, 70, "bob", 4000), "-", gone},
 			"long ago, cut":     {eve, boot + eve + many, "-", ""},
 			"cut, with old":     {eve, eve + many, boot, ""},
+			"gap, newer packed": {eve, "", boot + "|gz", ""},
+			"gap, newer cut":    {eve, "", boot + "|" + eve + many, ""},
+			"blank, cut":        {"", blank + many, "-", ""},
 			"main sshd":         {rec(7, 61, "eve", 3000), boot, "-", ""},
 			"not sshd":          {rec(7, 80, "eve", 3000), boot, "-", ""},
 			"session over":      {rec(7, 90, "eve", 3000), boot, "-", ""},
@@ -128,7 +132,16 @@ func TestErasedLoginRecords(t *testing.T) {
 			case "gone":
 				write("/var/log/wtmp.2.gz", "x")
 			default:
-				write("/var/log/wtmp.1", c.old)
+				older, newer, two := strings.Cut(c.old, "|")
+				write("/var/log/wtmp.1", older)
+				if err := os.Chtimes(root+"/var/log/wtmp.1", time.Unix(1000, 0), time.Unix(1000, 0)); err != nil {
+					t.Fatal(err)
+				}
+				if two && newer == "gz" {
+					write("/var/log/wtmp-20260201.gz", newer)
+				} else if two {
+					write("/var/log/wtmp-20260201", newer)
+				}
 			}
 			write("/proc/50/comm", "sshd\n")
 			write("/proc/60/comm", "bash\n")
