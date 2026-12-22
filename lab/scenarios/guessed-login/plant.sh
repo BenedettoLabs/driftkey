@@ -3,7 +3,7 @@
 # 127.0.0.1:2299 takes the guesses, so the VM's own settings stay as they are.
 # Runs as root inside the VM. Expect: L1.
 set -euo pipefail
-D=/run/driftkey-guess
+D=/var/lib/driftkey-guess
 mkdir -p "$D" /run/sshd
 id dk-guess >/dev/null 2>&1 || useradd --create-home --shell /bin/sh dk-guess
 echo 'dk-guess:Winter2026!' | chpasswd
