@@ -1,6 +1,8 @@
 package checks
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strconv"
 	"strings"
 
@@ -10,13 +12,13 @@ import (
 const deletedSuffix = " (deleted)"
 
 var (
-	shells = set("sh", "bash", "dash", "zsh", "ksh", "busybox")
+	shells = set("sh", "bash", "dash", "zsh", "ksh", "busybox", "ash", "mksh", "csh", "tcsh", "fish")
 	// tools are recon and download programs an attacker runs from a shell.
 	tools = set("curl", "wget", "nc", "ncat", "socat", "python", "python3", "perl")
 	// netTools can carry a reverse shell as well as a shell can.
-	netTools = set("nc", "ncat", "socat", "python", "python3", "perl")
+	netTools = set("nc", "ncat", "socat", "python", "python3", "perl", "php", "ruby", "lua", "luajit", "tclsh")
 	// scriptRunners are the net tools that can also be an ordinary service.
-	scriptRunners = set("python", "python3", "perl")
+	scriptRunners = set("python", "python3", "perl", "php", "ruby", "lua", "luajit", "tclsh")
 	// parents are long-running services that should not start shells.
 	parents = set("nginx", "apache2", "httpd", "postgres", "postmaster", "mysqld", "mariadbd", "java", "node", "tomcat")
 )
@@ -266,17 +268,20 @@ func (c suspiciousParent) Run(f collect.Facts) []Finding {
 	procs := byPID(f.Processes)
 	var out []Finding
 	for _, p := range f.Processes {
-		if !shells[p.Comm] && !tools[p.Comm] {
+		id := identify(p)
+		name := id.name()
+		if name == "" {
 			continue
 		}
 		par, ok := procs[p.PPID]
-		if !ok || par.PID == p.PID || !isParentService(par.Comm) {
+		if !ok || par.PID == p.PID {
 			continue
 		}
-		sev := High
-		if shells[p.Comm] && !tools[p.Comm] {
-			sev = shellSeverity(p.Cmdline, par.Comm)
+		service := serviceOf(par)
+		if service == "" {
+			continue
 		}
+		sev := childSeverity(p, id, startsShellsOften(par))
 		ev := evidence(p)
 		ev["parent_pid"] = strconv.Itoa(par.PID)
 		ev["parent_comm"] = par.Comm
@@ -284,14 +289,14 @@ func (c suspiciousParent) Run(f collect.Facts) []Finding {
 		ev["parent_cmdline"] = par.Cmdline
 		out = append(out, Finding{
 			CheckID: c.ID(), Technique: c.Technique(), Severity: sev,
-			Title: par.Comm + " started " + p.Comm + ": " + short(p.Cmdline),
+			Title: service + " started " + id.display(p) + ": " + short(p.Cmdline),
 			Detail: "A web, application or database server does not normally launch a command shell or download tool. " +
 				"When it does, it can mean an attacker is using a planted web shell or an exploited bug to run commands. " +
 				"Many applications do this on purpose (mail, document converters, builds, a database archive command), so a plain " +
 				"command is rated lower than a download, a network tool, a look around the machine or an interactive shell. " +
 				"Check whether it is expected.",
 			Evidence: ev,
-			Key:      "P3:" + par.Comm + ">" + p.Comm + ":" + short(p.Cmdline),
+			Key:      "P3:" + service + ">" + name + ":" + commandKey(p.Cmdline),
 		})
 	}
 	return out
@@ -304,8 +309,9 @@ var runtimes = set("java", "node", "tomcat")
 // shellSeverity rates a shell that a service started. An interactive shell,
 // or a command with a pattern attackers use (a download, a network tool, a
 // decoder, a look around the machine), is high. An ordinary command is
-// medium, and low when an application runtime started it.
-func shellSeverity(cmdline, parent string) Severity {
+// medium, and low when an application runtime started it and all of the
+// command could be read.
+func shellSeverity(cmdline string, runtime bool) Severity {
 	fields := strings.Fields(cmdline)
 	command := false
 	for _, f := range fields[min(1, len(fields)):] {
@@ -317,7 +323,7 @@ func shellSeverity(cmdline, parent string) Severity {
 	if !command || attackerCommand(cmdline) {
 		return High
 	}
-	if runtimes[parent] {
+	if runtime && !wasCut(cmdline) {
 		return Low
 	}
 	return Medium
@@ -350,7 +356,18 @@ func attackerCommand(cmdline string) bool {
 	return false
 }
 
-// short trims a command line for titles and keys.
+// commandKey is a command line in a finding key. A long one is cut, so a hash
+// of all of it is added: the same start with another end is another command.
+func commandKey(s string) string {
+	k := short(s)
+	if k == s {
+		return k
+	}
+	sum := sha256.Sum256([]byte(s))
+	return k + "#" + hex.EncodeToString(sum[:8])
+}
+
+// short trims a command line for titles.
 func short(s string) string {
 	if r := []rune(s); len(r) > 100 {
 		return string(r[:100]) + "..."
@@ -409,7 +426,9 @@ func (reverseShell) Technique() string { return "T1059.004" }
 func (c reverseShell) Run(f collect.Facts) []Finding {
 	var out []Finding
 	for _, p := range f.Processes {
-		if !shells[p.Comm] && !netTools[p.Comm] {
+		id := identify(p)
+		name := id.name()
+		if name == "" && !id.applet {
 			continue
 		}
 		fd := ""
@@ -423,24 +442,31 @@ func (c reverseShell) Run(f collect.Facts) []Finding {
 		}
 		ev := evidence(p)
 		ev["fd0"], ev["fd1"] = p.FD0, p.FD1
-		key := "P5:" + p.Comm
 		severity := Critical
+		shown := id.display(p)
+		if id.applet {
+			name, shown = "busybox", "busybox (shown as "+short(p.Comm)+")"
+			if busyboxServers[p.Comm] && busyboxApplet(p.Cmdline) == p.Comm {
+				severity = Medium
+			}
+		}
+		key := "P5:" + name
 		if s, ok := tcpSocketOf(f.Sockets, p.PID); ok {
 			ev["connection"] = connString(s)
 			key += ":" + s.PeerAddr + ":" + strconv.Itoa(s.PeerPort)
-			if socketService(p, s, f.Sockets) {
+			if socketService(p, id, s, f.Sockets) {
 				// The other end chose the port, so keying on it would raise
 				// a new alert for every connection to the same service.
-				severity, key = Low, "P5:service:"+p.Comm+":"+strconv.Itoa(s.LocalPort)
+				severity, key = Low, "P5:service:"+name+":"+strconv.Itoa(s.LocalPort)
 				ev["port"] = strconv.Itoa(s.LocalPort)
 			}
 		}
-		title := "Possible reverse shell: " + p.Comm + " has its input or output on a network socket (fd " + fd + ")"
+		title := "Possible reverse shell: " + shown + " has its input or output on a network socket (fd " + fd + ")"
 		detail := "A command shell whose input and output are wired to a network connection lets whoever is on the other end " +
 			"type commands on this machine. This is the classic reverse shell. Look at the connection and decide quickly " +
 			"whether you started it yourself."
 		if severity == Low {
-			title = "Script answering connections for systemd: " + p.Comm + " on port " + ev["port"]
+			title = "Script answering connections for systemd: " + shown + " on port " + ev["port"]
 			detail = "systemd accepts connections on this port and starts this script to answer each one, so its input and " +
 				"output are the connection. That is how socket-activated services work. Check that you know the service and the script."
 		}
@@ -457,11 +483,15 @@ func (c reverseShell) Run(f collect.Facts) []Finding {
 
 // socketService reports whether p is a script that systemd started to answer a
 // connection to a port systemd itself listens on (a socket unit with
-// Accept=yes). Only Python and Perl count: a shell or a tool like nc never
-// does, and neither does code given on the command line: that is what a bind shell looks like. A port that
-// the process or anything else but systemd listens on does not count either.
-func socketService(p collect.Process, conn collect.Socket, socks []collect.Socket) bool {
-	if p.PPID != 1 || !scriptRunners[p.Comm] || conn.State != "ESTAB" || !heldBySystemd(conn) {
+// Accept=yes). Only script languages count: a shell or a tool like nc never
+// does, and neither does code given on the command line, which is what a bind
+// shell looks like. Nor does a name that is neither the language's nor the
+// script's, or a port that the process or anything else but systemd listens on.
+func socketService(p collect.Process, id program, conn collect.Socket, socks []collect.Socket) bool {
+	if p.PPID != 1 || !scriptRunners[id.name()] || p.Exe != "" && !scriptRunners[id.byFile] || conn.State != "ESTAB" || !heldBySystemd(conn) {
+		return false
+	}
+	if _, _, ok := ownScript(p, id.name()); id.byName == "" && !ok {
 		return false
 	}
 	args := strings.Fields(p.Cmdline)
