@@ -26,7 +26,7 @@ func TestAutorunScript(t *testing.T) {
 		}
 	}
 	write("etc/pam.d/a", "# comment\n\nauth required pam_unix.so\n", 0o644)
-	write("etc/cron.daily/job", "#!/bin/sh\n#\n# comment\ntrue\n", 0o644)
+	write("etc/cron.daily/job", "#!/bin/sh\n#\n# comment \\\n  # comment\ntrue\n \n: a\\\n# /bin/true hidden\n", 0o644)
 	write("etc/cron.daily/.placeholder", "x\n", 0o644)
 	write("etc/udev/rules.d/run.rules", `ACTION=="add", RUN+="/bin/true"`+"\n", 0o644)
 	write("etc/udev/rules.d/names.rules", "# RUN+=\"/bin/true\"\nSUBSYSTEM==\"net\", NAME=\"eth0\"\n", 0o644)
@@ -59,7 +59,7 @@ func TestAutorunScript(t *testing.T) {
 		}
 		out := strings.ReplaceAll(string(raw), root, "")
 		for _, want := range []string{
-			" FILE /etc/pam.d/a\n", "auth required pam_unix.so\n", " FILE /etc/cron.daily/job\n", "\n#!/bin/sh\ntrue\n",
+			" FILE /etc/pam.d/a\n", "auth required pam_unix.so\n", " FILE /etc/cron.daily/job\n", "\n#!/bin/sh\ntrue\n: a\\\n# /bin/true hidden\n",
 			" FILE /etc/udev/rules.d/run.rules\n", " FILE /etc/apt/apt.conf.d/hook\n", " \"/bin/true\";\n",
 			" FILE /var/spool/cron/atjobs/a00001\n", "/bin/true queued\n",
 		} {

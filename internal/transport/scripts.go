@@ -344,7 +344,8 @@ exit 0
 // preload list and the sudo rules, each under a "<nonce> FILE <path>"
 // header. The first line after a header is "#DK <sha256> <bytes>
 // <owner>:<mode>", written by the script; then come the file's lines that
-// are not blank or comments, at most 60, each cut to 512 bytes.
+// are not blank or comments, at most 60, each cut to 512 bytes. After a line
+// that ends in a backslash, one that starts with "#" is no comment.
 const watchedFilesScript = prelude + `
 for f in /etc/ld.so.preload /etc/sudoers /etc/sudoers.d/* /etc/profile /etc/profile.d/* /etc/bash.bashrc /etc/bashrc /etc/environment /etc/zsh/zshrc /etc/zsh/zshenv /etc/zshrc /etc/zshenv /etc/zprofile /etc/rc.local /etc/rc.d/rc.local /etc/local.d/*.start /root/.bashrc /root/.profile /root/.bash_profile /root/.bash_login /root/.zshrc /home/*/.bashrc /home/*/.profile /home/*/.bash_profile /home/*/.bash_login /home/*/.zshrc; do
   [ -f "$f" ] || continue
@@ -354,7 +355,7 @@ for f in /etc/ld.so.preload /etc/sudoers /etc/sudoers.d/* /etc/profile /etc/prof
   s=$(wc -c < "$f" 2>/dev/null)
   v=$(stat -c %U:%a "$f" 2>/dev/null); c
   printf "#DK %s %s %s\n" "$h" "$s" "$v"
-  grep -v "^[[:space:]]*#" "$f" 2>/dev/null | grep -v "^[[:space:]]*$" | head -n 60 | cut -c1-512
+  LC_ALL=C awk "/^[ \t]*#/ && !j { next } { j = /\\\\\$/ } /[^ \t\r\f\v]/" "$f" 2>/dev/null | head -n 60 | cut -c1-512
 done
 exit 0
 `

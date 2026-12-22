@@ -28,9 +28,10 @@ h() {
   v=$(stat -L -c %U:%a "$f" 2>/dev/null); c
   printf "#DK %s %s %s\n" "$x" "$s" "$v"
 }
-# Lines of $f without blank lines and "#" comments; a "#!" line stays.
+# Lines of $f without blank lines and "#" comments; a "#!" line stays, and so
+# does one after a backslash, which is no comment.
 l() {
-  head -c 262144 "$f" 2>/dev/null | grep -a -v -e "^[[:space:]]*#\$" -e "^[[:space:]]*#[^!]" -e "^[[:space:]]*\$" | head -n 400 | cut -c1-512
+  head -c 262144 "$f" 2>/dev/null | LC_ALL=C awk "/^[ \t]*#(\$|[^!])/ && !j { next } { j = /\\\\\$/ } /[^ \t\r\f\v]/" | head -n 400 | cut -c1-512
 }
 # Files for new accounts are shown with their comments: after a backslash or
 # inside quotes, a line that starts with "#" is not one. "#DK-CUT" says that a
