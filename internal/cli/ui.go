@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -72,9 +75,12 @@ func runUI(ctx context.Context, g *globalOpts, o *uiOpts) error {
 	url := fmt.Sprintf("http://%s/#token=%s", addr, srv.Token())
 	fmt.Printf("Driftkey UI is running at:\n\n  %s\n\nKeep this link private: it grants access to scans. Press Ctrl+C to stop.\n", url)
 	if !o.noOpen {
-		if err := openBrowser(url); err != nil {
+		remove, err := openBrowser(url)
+		if err != nil {
 			fmt.Printf("(Could not open a browser automatically: %v. Open the link above yourself.)\n", err)
 		}
+		defer remove()
+		defer time.AfterFunc(pageLife, remove).Stop()
 	}
 
 	// Scheduled scans run while the UI does; stop them before the store closes.
@@ -105,14 +111,56 @@ func runUI(ctx context.Context, g *globalOpts, o *uiOpts) error {
 	}
 }
 
-func openBrowser(url string) error {
-	switch runtime.GOOS {
-	case "darwin":
-		return exec.Command("open", url).Start()
-	case "linux":
-		return exec.Command("xdg-open", url).Start()
-	case "windows":
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+// pageLife is how long the page that sends the browser to the dashboard is
+// kept: long enough for a browser to start.
+const pageLife = 30 * time.Second
+
+// openBrowser opens link in the default browser. The link holds the
+// dashboard's token, and other users of this computer can read a process's
+// arguments, so the browser is given a private file that redirects to the
+// link instead. The returned func removes the file; call it when done.
+func openBrowser(link string) (func(), error) {
+	return openRedirect(link, openFile)
+}
+
+func openRedirect(link string, open func(path string) error) (func(), error) {
+	dir, err := os.MkdirTemp("", "driftkey-open-") // 0700
+	if err != nil {
+		return func() {}, err
 	}
-	return fmt.Errorf("unsupported OS %s", runtime.GOOS)
+	remove := func() { _ = os.RemoveAll(dir) }
+	path := filepath.Join(dir, "open.html")
+	to := html.EscapeString(link)
+	page := `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=` + to +
+		`"><title>Driftkey</title><p><a href="` + to + `">Open Driftkey</a></p>`
+	if err := os.WriteFile(path, []byte(page), 0o600); err != nil {
+		remove()
+		return func() {}, err
+	}
+	if err := open(path); err != nil {
+		remove()
+		return func() {}, err
+	}
+	return remove, nil
+}
+
+// browserCommand is the command that opens a file in the default browser.
+func browserCommand(goos, path string) (*exec.Cmd, error) {
+	switch goos {
+	case "darwin":
+		return exec.Command("open", path), nil
+	case "linux":
+		return exec.Command("xdg-open", path), nil
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", path), nil
+	}
+	return nil, fmt.Errorf("unsupported OS %s", goos)
+}
+
+func openFile(path string) error {
+	cmd, err := browserCommand(runtime.GOOS, path)
+	if err != nil {
+		return err
+	}
+	return cmd.Start()
 }

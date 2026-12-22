@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite" // registers the "sqlite" driver
+	"modernc.org/sqlite" // also registers the "sqlite" driver
 )
 
 // Item and finding statuses.
@@ -48,8 +48,11 @@ const compressAbove = 64 << 10
 
 // Store is an open database. It is safe for concurrent use.
 type Store struct {
-	db   *sql.DB
-	path string
+	db *sql.DB
+	// reads serves a reader that runs while this process holds the write
+	// lock, see ReplaceRemembered.
+	reads *sql.DB
+	path  string
 }
 
 // DefaultRetention is used when the configured retention is empty.
@@ -92,31 +95,58 @@ func Open(ctx context.Context, path, retention string) (*Store, error) {
 		return nil, fmt.Errorf("store: open: %w", err)
 	}
 	db.SetMaxOpenConns(8)
-	s := &Store{db: db, path: path}
-	if err := s.migrate(ctx); err != nil {
+	reads, err := sql.Open("sqlite", dsn) // connects on first use
+	if err != nil {
 		db.Close()
+		return nil, fmt.Errorf("store: open: %w", err)
+	}
+	s := &Store{db: db, reads: reads, path: path}
+	if err := retryBusy(ctx, openWait, func() error { return s.migrate(ctx) }); err != nil {
+		s.Close()
 		return nil, err
 	}
 	if afterMigrate != nil {
 		if err := afterMigrate(ctx, db); err != nil {
-			db.Close()
+			s.Close()
 			return nil, err
 		}
 	}
 	if retention != "" {
 		d, err := ParseRetention(retention)
 		if err != nil {
-			db.Close()
+			s.Close()
 			return nil, err
 		}
 		if d > 0 {
 			if _, err := s.PruneFacts(ctx, time.Now().Add(-d)); err != nil {
-				db.Close()
+				s.Close()
 				return nil, err
 			}
 		}
 	}
 	return s, nil
+}
+
+// openWait is how long opening waits for others creating the same database.
+const openWait = 10 * time.Second
+
+// retryBusy runs fn again while the database is busy, for at most wait.
+// Setting up a new file can report busy without waiting busy_timeout.
+func retryBusy(ctx context.Context, wait time.Duration, fn func() error) error {
+	deadline := time.Now().Add(wait)
+	for pause := 5 * time.Millisecond; ; pause = min(2*pause, 200*time.Millisecond) {
+		err := fn()
+		var se *sqlite.Error
+		// 5 is SQLITE_BUSY; the low byte drops the extended code.
+		if !errors.As(err, &se) || se.Code()&0xff != 5 || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(pause):
+		}
+	}
 }
 
 // pathEscape escapes a file path for use as the opaque part of a file: URI.
@@ -125,7 +155,7 @@ func pathEscape(p string) string {
 }
 
 // Close closes the database.
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error { return errors.Join(s.reads.Close(), s.db.Close()) }
 
 // Path is the database file.
 func (s *Store) Path() string { return s.path }

@@ -49,6 +49,9 @@ func newAskCmd(g *globalOpts) *cobra.Command {
 				if err := dec.Decode(q); err != nil {
 					return fmt.Errorf("--query is not a valid search: %w", err)
 				}
+				if _, err := dec.Token(); err != io.EOF {
+					return errors.New("--query is not a valid search: there is text after the search")
+				}
 			}
 			if question == "" && q == nil {
 				return errors.New(`ask a question, like: driftkey ask "which hosts listen on port 4444?"`)

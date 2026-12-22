@@ -13,7 +13,7 @@ func TestAccessLevels(t *testing.T) {
 	s.opts.Authenticate = func(*http.Request) (Person, bool) { return Person{Name: "sam", Level: level}, true }
 
 	// Every route states a level, and only reads are open to a reader.
-	// Asking is a POST that changes nothing on any host.
+	// Asking and sweeping are POSTs that change nothing.
 	if len(s.access) < 50 {
 		t.Fatalf("only %d routes", len(s.access))
 	}
@@ -21,7 +21,7 @@ func TestAccessLevels(t *testing.T) {
 		if need < LevelRead || need > LevelAdmin {
 			t.Errorf("%s has no level", pattern)
 		}
-		if !strings.HasPrefix(pattern, "GET ") && pattern != "POST /api/ask" && need == LevelRead {
+		if !strings.HasPrefix(pattern, "GET ") && pattern != "POST /api/ask" && pattern != "POST /api/sweep" && need == LevelRead {
 			t.Errorf("%s changes something but only needs to read", pattern)
 		}
 	}
