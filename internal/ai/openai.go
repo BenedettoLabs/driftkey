@@ -44,11 +44,13 @@ func (p *openAI) ContextLimit() int {
 }
 
 func (p *openAI) Complete(ctx context.Context, req Request) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	if p.isOllama() {
+		ctx, cancel := context.WithTimeout(ctx, localTimeout)
+		defer cancel()
 		return p.ollama(ctx, req)
 	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	body := map[string]any{
 		"model": p.model,
 		"messages": []chatMessage{

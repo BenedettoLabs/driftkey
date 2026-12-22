@@ -26,13 +26,13 @@ func TestExplainAndTriageHints(t *testing.T) {
 	var b bytes.Buffer
 	writeAI(&b, rep, "web")
 	out := b.String()
-	for _, want := range []string{"AI triage (fake/m)", "One program runs from /tmp.", "suspicious: runs from /tmp", "- ls -l /tmp/.x", "1 look normal"} {
+	for _, want := range []string{"AI triage (fake/m)", "One program runs from /tmp.", "suspicious: runs from /tmp", "- ls -l /tmp/.x", "0 look normal, 1 suspicious"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
 	list := triage(t, st, "", triageOpts{list: true})
-	if !strings.Contains(list, "AI suggests normal: standard account") {
+	if !strings.Contains(list, "AI suggests suspicious: runs from /tmp") {
 		t.Errorf("no hint in list:\n%s", list)
 	}
 	again, err := scan.LoadExplanation(ctx, st, res.ScanID)

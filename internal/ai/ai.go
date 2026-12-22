@@ -52,6 +52,10 @@ const (
 // timeout bounds one model call.
 const timeout = 3 * time.Minute
 
+// localTimeout bounds one call to a model on the person's own computer, which
+// can need several minutes for a host with many changes.
+const localTimeout = 9 * time.Minute
+
 // New builds the provider the config names.
 func New(c config.AI) (Provider, error) {
 	key := ""
