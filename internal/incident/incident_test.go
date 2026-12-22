@@ -104,7 +104,7 @@ func TestBuild(t *testing.T) {
 		t.Errorf("span %v - %v", a.Start, a.End)
 	}
 	b := incs[1]
-	if b.Title != "The file /dev/shm/.m on cache-1" || len(b.Events) != 2 {
+	if b.Title != "P1 on cache-1, and 1 more on cache-1" || len(b.Events) != 2 {
 		t.Errorf("second %q %d", b.Title, len(b.Events))
 	}
 	// The ID follows the content, not the order.
@@ -226,7 +226,7 @@ func TestBuildSeriousTogether(t *testing.T) {
 			t.Errorf("%s: %d incidents, want %d", name, len(incs), c.want)
 			continue
 		}
-		if c.want == 1 && (len(incs[0].Events) != 2 || incs[0].Severity != "critical" || incs[0].Title != "2 serious alerts on a") {
+		if c.want == 1 && (len(incs[0].Events) != 2 || incs[0].Severity != "critical" || incs[0].Title != "S8 on a, and 1 more on a") {
 			t.Errorf("%s: %+v", name, incs[0])
 		}
 	}
@@ -256,5 +256,27 @@ func TestOneEventPerThing(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("events: %+v", incs[0].Events)
+	}
+}
+
+// The title is what a reader sees first, so it tells what happened.
+func TestTitle(t *testing.T) {
+	same := map[string]string{"sha256": strings.Repeat("ab", 32)}
+	f := func(host, check, sev, title string, ev map[string]string) Signal {
+		s := finding(host, check, sev, 0, ev)
+		s.Title = title
+		return s
+	}
+	long := strings.Repeat("\u00e9", 200)
+	for want, sigs := range map[string][]Signal{
+		"Guessed login, and 2 more on a":                       {f("a", "A1", "high", "New account", same), f("a", "L1", "high", "Guessed login", same), f("a", "S4", "medium", "New startup file", same)},
+		"New account, and 1 more on a":                         {f("a", "A1", "high", "New account", same), f("a", "L1", "medium", "Odd login", same)},
+		"Web shell, and 1 more on 2 hosts":                     {f("a", "S4", "high", "New startup file", same), f("b", "W1", "high", "Web shell", same)},
+		strings.Repeat("\u00e9", 117) + "..., and 1 more on a": {f("a", "L1", "high", long, same), f("a", "A1", "high", "x", same)},
+	} {
+		incs, _ := Build(sigs, 0)
+		if len(incs) != 1 || incs[0].Title != want {
+			t.Errorf("want %q, got %+v", want, incs)
+		}
 	}
 }

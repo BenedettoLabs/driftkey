@@ -17,6 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/BenedettoLabs/driftkey/internal/baseline"
+	"github.com/BenedettoLabs/driftkey/internal/checks"
 )
 
 // Limits.
@@ -734,17 +737,23 @@ func assemble(signals []Signal, idx []int, clues [][]Clue, shared map[Clue]bool)
 	return inc
 }
 
-// title names an incident by its strongest link.
+// title names an incident on several hosts by the link between them, and any
+// other by its most telling event.
 func title(inc Incident) string {
 	hosts := len(inc.Hosts)
-	if len(inc.Links) == 0 {
-		return strconv.Itoa(len(inc.Events)) + " serious alerts on " + inc.Hosts[0]
+	// A file's hash says nothing to a reader.
+	if hosts == 1 || len(inc.Links) == 0 || inc.Links[0].Type == ClueSHA256 {
+		where := " on " + inc.Hosts[0]
+		if hosts > 1 {
+			where = " on " + strconv.Itoa(hosts) + " hosts"
+		}
+		if n := len(inc.Members()) - 1; n > 0 {
+			where = ", and " + strconv.Itoa(n) + " more" + where
+		}
+		return leadTitle(inc.Members()) + where
 	}
 	l := inc.Links[0]
-	where := "on " + inc.Hosts[0]
-	if hosts > 1 {
-		where = "on " + strconv.Itoa(hosts) + " hosts"
-	}
+	where := "on " + strconv.Itoa(hosts) + " hosts"
 	v := l.Value
 	if len(v) > 60 {
 		v = v[:57] + "..."
@@ -752,8 +761,6 @@ func title(inc Incident) string {
 	switch l.Type {
 	case ClueSSHKey:
 		return "The same SSH key was added " + where
-	case ClueSHA256:
-		return "The same file content " + where + " (" + v[:12] + ")"
 	case ClueAddress:
 		return "Activity involving " + v + " " + where
 	case ClueProgram:
@@ -764,6 +771,25 @@ func title(inc Incident) string {
 		return "The account " + v + " appeared " + where
 	}
 	return "Linked alerts " + where
+}
+
+// leadTitle is the title of the event that says most about an incident: the
+// most severe, a detection before something that is only new, then the first.
+func leadTitle(events []Event) string {
+	best, score := "Linked alerts", -1
+	for _, e := range events {
+		n := 2 * Rank(e.Severity)
+		if e.Source == "finding" && !baseline.IsDrift(checks.Finding{CheckID: e.Kind, Evidence: e.Evidence}) {
+			n++
+		}
+		if n > score && e.Title != "" {
+			best, score = e.Title, n
+		}
+	}
+	if r := []rune(best); len(r) > 120 {
+		best = string(r[:117]) + "..."
+	}
+	return best
 }
 
 type span struct{ start, end time.Time }
