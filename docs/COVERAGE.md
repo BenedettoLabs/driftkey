@@ -50,6 +50,7 @@ FreeBSD, macOS and Windows targets are not supported.
 | SSH `authorized_keys` | Yes | Yes | Yes | Yes | Code |
 | Startup files and sudo rules | Yes | Yes | Yes | Yes | Code |
 | Kernel modules | Yes | Yes | Yes | Yes | Code |
+| PAM rules, SSH server settings, udev rules, login message scripts, package hooks, cron script folders, `at` jobs | Code | Code | Code | Code | Code |
 | Set-user-ID programs | Yes | Yes | Yes | Yes | Code |
 
 The process memory checks (P6 to P8) were also run on Ubuntu 22.04 and 26.04, Debian 12 and Alpine, which cover
@@ -106,8 +107,19 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
 - `authorized_keys` files are read up to 512 KB and crontabs up to 256 KB. The scan
   reports a file that is bigger.
 - Accounts from LDAP, SSSD or other directory services are not listed.
-- Not collected: `at` jobs, the scripts in `/etc/cron.hourly` and its
-  siblings, `/etc/anacrontab`, and OpenRC runlevel settings.
+- Not collected: `/etc/anacrontab` and OpenRC runlevel settings.
+- Files the system runs by itself are read from fixed places only. Not read: PAM module
+  files themselves (only the rules that name them), PAM settings in `/usr/lib/pam.d`,
+  files that `sshd_config` includes from outside `sshd_config.d`, udev rules in `/usr/lib`
+  and `/usr/local/lib`, and dnf or yum plugins written in Python. Of udev and apt files,
+  only those that run something are recorded.
+- A risky line in these files is looked for in the first 400 lines that are not comments
+  (in the first 256 KB), and in the first 512 bytes of each line. Any change to a file
+  still shows. A script that hides what it runs, for example behind a variable, is not
+  marked risky; it is still reported when it is new or changes.
+- Package updates and new snap packages change some of these files, which is then reported.
+- Values that look like passwords or tokens are masked in the stored lines. The masking
+  goes by common patterns and will not catch every secret.
 - systemd: only the `Exec` lines of unit and drop-in files are read. Timer schedules,
   `Environment=` and other settings are not, and units are not merged the way systemd
   merges them. Generators are read from the `/etc`, `/run` and `/usr/local` folders, not

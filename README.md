@@ -98,13 +98,14 @@ For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
 | P4 | T1036.004 | high | process disguised as a kernel thread (`[kworker/...]` with a real program behind it) |
 | P5 | T1059.004 | critical (low for a Python or Perl script that a systemd socket unit starts to answer each connection) | shell, nc, socat, python or perl with stdin/stdout on a network socket (not a local one) |
 | N1 | T1571 | medium (high if the program runs from /tmp, /dev/shm, /var/tmp or was deleted) | new listening port compared with the baseline |
-| S1 | T1053.003 | high | new cron entry |
+| S1 | T1053.003, T1053.002 for at | high (medium for a changed script that has no risky line) | new cron entry, a new or changed script in a cron folder (`/etc/cron.hourly` to `cron.monthly`, `/etc/periodic`), or an `at` job |
 | S2 | T1543.002 | high under /etc/systemd/system or a user directory, for generators and for risky commands, else medium; a changed packaged unit is low (medium if it now runs something from an unusual folder); a new drop-in that runs nothing is low | new or changed systemd unit, socket, path unit, drop-in or generator, by the commands in its `Exec` lines |
 | S3 | T1098.004 | high | new SSH authorized key |
 | A1 | T1136.001 | high (critical for uid 0) | new local account |
 | X1 | T1036 | low | program running that was never seen on this host |
 | S4 | T1546.004 | medium (high for risky lines) | new or changed shell startup file |
 | A2 | T1548.003 | high | new or changed sudo rules |
+| S7 | T1556.003, T1098.004, T1546 | medium; high for a risky line, and for a new line in PAM or SSH settings that runs a program or widens who may log in | new or changed file the system runs or obeys by itself: PAM rules, SSH server settings, udev rules that run a program, login message scripts, apt hooks, dnf and yum transaction actions |
 | S5 | T1574.006 | critical | any library in `/etc/ld.so.preload` |
 | S6 | T1547.006 | medium (high if unsigned or out of tree) | new kernel module |
 | A3 | T1548.001 | high | set-user-id program in a temporary, home or hidden folder, or a new one anywhere |
@@ -113,7 +114,7 @@ For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
 | P8 | T1574.006 | high (low for jemalloc and similar) | process started with `LD_PRELOAD` or `LD_AUDIT` in its own environment |
 | P9 | T1564, T1564.013 | critical | process hidden by a mount over its `/proc` entry, or in a cgroup but missing from the `/proc` listing (needs root and the host's PID namespace; a kernel rootkit that also blocks opening it by number is not detected) |
 
-P1-P9, S5 and A3's folder rule look at one scan. N1, S1-S4, S6, A1, A2, X1 and new
+P1-P9, S5 and A3's folder rule look at one scan. N1, S1-S4, S6, S7, A1, A2, X1 and new
 set-user-id programs compare the scan with the host's baseline, so they only appear once a
 baseline exists.
 
