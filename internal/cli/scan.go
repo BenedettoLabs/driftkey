@@ -30,6 +30,7 @@ type scanOpts struct {
 	acceptNew  bool
 	noMemory   bool
 	noSUID     bool
+	noPackages bool
 	group      string
 	failOn     string
 	// run and asker replace the real scan and terminal in tests.
@@ -73,6 +74,7 @@ func scanCommand(g *globalOpts, o *scanOpts) *cobra.Command {
 	cmd.Flags().BoolVar(&o.acceptNew, "accept-new-host-keys", false, "trust a host seen for the first time without asking (for scripts); a changed key is still refused")
 	cmd.Flags().BoolVar(&o.noMemory, "no-memory", false, "skip the process memory checks (debugger, odd libraries, preload)")
 	cmd.Flags().BoolVar(&o.noSUID, "no-suid", false, "skip the search for set-user-id programs (the slowest step on a big disk)")
+	cmd.Flags().BoolVar(&o.noPackages, "no-packages", false, "skip comparing installed programs with their packages")
 	return cmd
 }
 
@@ -100,6 +102,9 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, hos
 	}
 	if o.noSUID {
 		cfg.Scan.SUIDSearch = false
+	}
+	if o.noPackages {
+		cfg.Scan.PackageCheck = false
 	}
 	targets, err := scanTargets(ctx, st, hosts, o.group)
 	if err != nil {

@@ -114,7 +114,7 @@ func TestLimitedBuffer(t *testing.T) {
 // Scripts are fixed constants; they must stay free of single quotes (so the
 // quoted form is readable) and of anything that looks like a write.
 func TestScriptsAreFixedAndReadOnly(t *testing.T) {
-	for _, c := range []Command{Processes(), CronTabs(), SystemdUnits(), AuthorizedKeys(), WatchedFiles(), SUIDFiles(), ProcessMemory(), HiddenProcesses()} {
+	for _, c := range []Command{Processes(), CronTabs(), SystemdUnits(), AuthorizedKeys(), WatchedFiles(), SUIDFiles(), ProcessMemory(), HiddenProcesses(), ChangedPrograms()} {
 		body := c.argv[2]
 		if c.argv[0] != "sh" || c.argv[1] != "-c" || !c.needsRoot {
 			t.Errorf("%s: argv = %q needsRoot = %v", c.id, c.argv[:2], c.needsRoot)

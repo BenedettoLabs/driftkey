@@ -1,0 +1,63 @@
+package checks
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/BenedettoLabs/driftkey/internal/collect"
+)
+
+func TestChangedProgram(t *testing.T) {
+	sha := strings.Repeat("ab", 32)
+	for _, c := range []struct {
+		p    collect.ChangedProgram
+		want Severity
+	}{
+		{collect.ChangedProgram{Path: "/usr/sbin/sshd", Kind: "elf"}, Critical},
+		{collect.ChangedProgram{Path: "/usr/bin/ls", Real: "/usr/lib/cargo/bin/coreutils/ls", Kind: "elf"}, Critical},
+		{collect.ChangedProgram{Path: "/usr/lib/x86_64-linux-gnu/security/pam_unix.so", Kind: "elf"}, Critical},
+		{collect.ChangedProgram{Path: "/usr/lib/x86_64-linux-gnu/libkeyutils.so.1.10", Kind: "elf"}, Critical},
+		{collect.ChangedProgram{Path: "/usr/bin/gzip", Kind: "elf"}, High},
+		{collect.ChangedProgram{Path: "/usr/bin/pam_helper", Kind: "elf"}, High},
+		{collect.ChangedProgram{Path: "/usr/bin/pdf2ps", Kind: "script"}, Medium},
+		{collect.ChangedProgram{Path: "/usr/sbin/initctl", MovedTo: "/usr/sbin/initctl.real", Kind: "elf"}, Medium},
+		{collect.ChangedProgram{Path: "/usr/sbin/sshd", MovedTo: "/usr/sbin/sshd.real", Kind: "script"}, Critical},
+	} {
+		c.p.SHA256 = sha
+		got := changedProgram{}.Run(collect.Facts{Changed: []collect.ChangedProgram{c.p}})
+		if len(got) != 1 || got[0].Severity != c.want || got[0].Evidence["path"] != c.p.Path {
+			t.Errorf("%s: %+v, want %s", c.p.Path, got, c.want)
+		}
+	}
+	if got := (changedProgram{}).Run(collect.Facts{}); len(got) != 0 {
+		t.Errorf("nothing changed: %v", got)
+	}
+}
+
+// Accepting one version must not accept the next one.
+func TestChangedProgramKeyFollowsContent(t *testing.T) {
+	key := func(sha string) string {
+		return changedProgram{}.Run(collect.Facts{Changed: []collect.ChangedProgram{{Path: "/usr/bin/gzip", SHA256: sha}}})[0].Key
+	}
+	if a, b := key(strings.Repeat("a", 64)), key(strings.Repeat("b", 64)); a == b || a != key(strings.Repeat("a", 64)) {
+		t.Errorf("keys %q %q", a, b)
+	}
+	_ = key("") // unknown hash
+}
+
+// Many at once are one finding, but noise does not hide a replaced sshd.
+func TestChangedProgramMany(t *testing.T) {
+	f := collect.Facts{Changed: []collect.ChangedProgram{{Path: "/usr/sbin/sshd", Kind: "elf"}}}
+	for i := range 60 {
+		f.Changed = append(f.Changed, collect.ChangedProgram{Path: "/usr/bin/tool" + strconv.Itoa(i), Kind: "elf"})
+	}
+	got := changedProgram{}.Run(f)
+	if len(got) != 2 || got[0].Severity != Critical || got[1].Evidence["count"] != "60" {
+		t.Fatalf("got %+v", got)
+	}
+	f.Changed[5].SHA256 = "other"
+	if again := (changedProgram{}).Run(f); again[1].Key == got[1].Key {
+		t.Error("another change under the same key")
+	}
+}

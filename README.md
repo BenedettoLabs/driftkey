@@ -80,8 +80,9 @@ make build
 `scan` keeps its results in a local database (see [Baselines](#baselines-and-triage)).
 It prints what it collected (processes, sockets, users, cron, systemd units,
 SSH keys) and any findings, grouped by severity.
-`--no-memory` skips the process memory checks and `--no-suid` the search for set-user-id
-programs, which is the slowest step on a big disk (`scan.memory_checks` and `scan.suid_search`
+`--no-memory` skips the process memory checks, `--no-packages` the comparison of installed
+programs with their packages, and `--no-suid` the search for set-user-id programs, which is the
+slowest step on a big disk (`scan.memory_checks`, `scan.package_check` and `scan.suid_search`
 in the config file do the same, for scheduled scans too). A scan that skipped something says so.
 It exits 0 when there
 are no findings, 2 when it reports findings, and 1 when the scan itself failed.
@@ -108,13 +109,14 @@ For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
 | S7 | T1556.003, T1098.004, T1546 | medium; high for a risky line, and for a new line in PAM or SSH settings that runs a program or widens who may log in | new or changed file the system runs or obeys by itself: PAM rules, SSH server settings, udev rules that run a program, login message scripts, apt hooks, dnf and yum transaction actions |
 | S5 | T1574.006 | critical | any library in `/etc/ld.so.preload` |
 | S6 | T1547.006 | medium (high if unsigned or out of tree) | new kernel module |
+| S8 | T1554 | critical for programs and libraries that guard logins or show what runs (`sshd`, `sudo`, PAM modules, `ps`, libc); high for others; medium for scripts, and for more than ten at once | installed program, shared library or PAM module whose content differs from the hash in the host's dpkg, rpm or apk records |
 | A3 | T1548.001 | high | set-user-id program in a temporary, home or hidden folder, or a new one anywhere |
 | P6 | T1055.008 | high on sshd, sudo and similar; medium; low for gdb and strace | process with a debugger attached |
 | P7 | T1055.001 | high (medium or low for runtimes, venvs and deploys) | process with a library loaded from a deleted file, a temporary or hidden folder, or memory |
 | P8 | T1574.006 | high (low for jemalloc and similar) | process started with `LD_PRELOAD` or `LD_AUDIT` in its own environment |
 | P9 | T1564, T1564.013 | critical | process hidden by a mount over its `/proc` entry, or in a cgroup but missing from the `/proc` listing (needs root and the host's PID namespace; a kernel rootkit that also blocks opening it by number is not detected) |
 
-P1-P9, S5 and A3's folder rule look at one scan. N1, S1-S4, S6, S7, A1, A2, X1 and new
+P1-P9, S5, S8 and A3's folder rule look at one scan. N1, S1-S4, S6, S7, A1, A2, X1 and new
 set-user-id programs compare the scan with the host's baseline, so they only appear once a
 baseline exists.
 

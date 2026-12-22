@@ -49,6 +49,8 @@ type Facts struct {
 	ProcMem []ProcAnomaly `json:"proc_memory,omitempty"`
 	// HiddenProcs lists signs of processes kept out of the process list.
 	HiddenProcs []HiddenProc `json:"hidden_processes,omitempty"`
+	// Changed lists programs and libraries that differ from their package.
+	Changed []ChangedProgram `json:"changed_programs,omitempty"`
 }
 
 // Options turns off the collectors that take the most time and work on a big
@@ -57,6 +59,7 @@ type Facts struct {
 type Options struct {
 	SkipProcessMemory bool
 	SkipSUID          bool
+	SkipPackages      bool
 }
 
 var errSkipped = errors.New("skipped by your settings")
@@ -108,6 +111,13 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 			return errSkipped
 		}
 		f.ProcMem, err = ProcessMemory(ctx, t)
+		return
+	})
+	step("packages", func() (err error) {
+		if o.SkipPackages {
+			return errSkipped
+		}
+		f.Changed, err = ChangedPrograms(ctx, t)
 		return
 	})
 	// Last: searching the file systems is the slowest step on a big disk, and

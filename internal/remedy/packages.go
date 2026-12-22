@@ -1,0 +1,37 @@
+package remedy
+
+// changedProgramGuide is the response guide for S8, a program that differs
+// from its package.
+func changedProgramGuide(e map[string]string) *Guide {
+	q := Quote
+	path, pkg := e["path"], e["package"]
+	if path == "" { // many at once
+		return &Guide{
+			Investigate: []Step{
+				{Text: "List every file that differs. A 5 in the third place means the content did.", Command: "sudo dpkg -V || sudo rpm -Va || sudo apk audit --system"},
+				{Text: "Ask how the host was built: an image that strips its programs, or a tool that installs over packaged files."},
+				{Text: "Look for disk errors.", Command: "sudo dmesg | grep -iE 'i/o error|ext4|xfs|nvme'"},
+			},
+			Contain: []Step{{Text: "If nobody can explain it, treat the host as compromised and rebuild it from a clean image."}},
+			Verify:  "Rescan the host: the finding should be gone, or list fewer files.",
+		}
+	}
+	g := &Guide{
+		Investigate: []Step{
+			{Text: "See when it was written. The change time (Change) cannot be set back with touch.", Command: "sudo stat " + q(path)},
+			{Text: "See what the package manager did around that time.", Command: "sudo tail -n 50 /var/log/dpkg.log || sudo dnf history || sudo tail -n 50 /var/log/apk.log"},
+			{Text: "Ask whether someone built, patched or edited it by hand. If not, look its hash up in your threat intelligence before you share the file itself."},
+		},
+		Contain: []Step{
+			{Text: "Keep a copy as evidence.", Command: "sudo cp -p " + q(path) + " /root/evidence-" + base(path)},
+			{Text: "If an intruder replaced it, they had root: cut the host off from the network, change passwords and keys used on it, and rebuild it from a clean image."},
+		},
+		Verify: "Rescan the host: the finding should be gone.",
+		Note:   "The host's own tools may lie if they were replaced too. Compare the file on another machine when you can.",
+	}
+	if pkg != "" {
+		g.Contain = append(g.Contain, Step{Text: "If the cause was harmless, put the packaged file back.",
+			Command: "sudo apt-get install --reinstall " + q(pkg) + " || sudo dnf reinstall " + q(pkg) + " || sudo apk fix " + q(pkg)})
+	}
+	return g
+}

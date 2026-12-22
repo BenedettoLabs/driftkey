@@ -96,6 +96,16 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   namespace; a scan without root, inside a container or on a host without cgroups (such as
   Alpine) skips it and only looks at mounts.
   Only mounts visible to the scanning session are seen.
+- Changed programs (S8): the files in the `bin` and `sbin` folders and below `/usr/lib/.../bin`,
+  PAM modules, shared libraries, `/usr/libexec` and the programs of systemd, OpenSSH and sudo
+  are compared with the hashes in the host's own dpkg, rpm or apk records. Someone with root
+  can change those records too, or replace the tools that do the comparing, so a clean result
+  is not proof. Not noticed: a command that is a link pointed somewhere else (dpkg and rpm), a
+  program no package owns, packages without recorded hashes, settings files, kernel modules,
+  and scripts of Python, Perl and the like outside those folders. Not available on Arch and
+  other systems without dpkg, rpm or apk. It reads every such file once per scan at low
+  priority (1 to 4 seconds on the test machines) and stops after 30 seconds, programs first;
+  the scan says when it did not finish.
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
   A program that overwrites its own environment, as Redis and some other servers do,
   hides its `LD_PRELOAD` setting from P8.
