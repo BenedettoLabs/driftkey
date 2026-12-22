@@ -128,8 +128,8 @@ func TestMismatchedNamesDropped(t *testing.T) {
 	if len(rep.Review) != 1 || rep.Review[0].Key != "u1" || rep.Review[0].Reason != "right item" {
 		t.Errorf("review = %+v", rep.Review)
 	}
-	if len(rep.Findings) != 0 {
-		t.Errorf("finding without name kept: %+v", rep.Findings)
+	if len(said(rep)) != 0 {
+		t.Errorf("finding without name kept: %+v", said(rep))
 	}
 }
 
@@ -139,8 +139,8 @@ func TestBenignHasNoSteps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rep.Findings) != 1 || len(rep.Findings[0].NextSteps) != 0 {
-		t.Errorf("findings = %+v", rep.Findings)
+	if len(said(rep)) != 1 || len(said(rep)[0].NextSteps) != 0 {
+		t.Errorf("findings = %+v", said(rep))
 	}
 }
 
@@ -154,8 +154,8 @@ func TestShortFindingNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rep.Findings) != 1 || rep.Findings[0].Key != "X1:/usr/bin/x" {
-		t.Errorf("findings = %+v", rep.Findings)
+	if len(said(rep)) != 1 || said(rep)[0].Key != "X1:/usr/bin/x" {
+		t.Errorf("findings = %+v", said(rep))
 	}
 	if !strings.Contains(p.reqs[0].User, `"name": "X1-2"`) {
 		t.Errorf("duplicate check not numbered:\n%s", p.reqs[0].User)
@@ -205,13 +205,13 @@ func TestInjectedItemAlwaysWarned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rep.Findings) != 1 || rep.Findings[0].Verdict != VerdictSuspicious || rep.Findings[0].Explanation != injectionNote {
-		t.Errorf("findings = %+v", rep.Findings)
+	if len(said(rep)) != 1 || said(rep)[0].Verdict != VerdictSuspicious || said(rep)[0].Explanation != injectionNote {
+		t.Errorf("findings = %+v", said(rep))
 	}
 	// Silent model: the warning still appears.
 	p.reply = `{"summary":"s"}`
-	if rep, _ = Analyze(context.Background(), p, in); len(rep.Findings) != 1 || rep.Findings[0].Explanation != injectionNote {
-		t.Errorf("silent: %+v", rep.Findings)
+	if rep, _ = Analyze(context.Background(), p, in); len(said(rep)) != 1 || said(rep)[0].Explanation != injectionNote {
+		t.Errorf("silent: %+v", said(rep))
 	}
 }
 
@@ -222,8 +222,8 @@ func TestEmptyNotesDropped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rep.Findings) != 0 || len(rep.Review) != 0 {
-		t.Errorf("empty notes kept: %+v %+v", rep.Findings, rep.Review)
+	if len(said(rep)) != 0 || len(rep.Review) != 0 {
+		t.Errorf("empty notes kept: %+v %+v", said(rep), rep.Review)
 	}
 }
 
@@ -376,6 +376,24 @@ func TestRelatedTextIsChecked(t *testing.T) {
 	}
 	rep, err := Analyze(context.Background(), &answers{replies: []string{`{"summary":"s","review":[{"id":"R1","name":"program /opt/x","recommendation":"normal","reason":"mark this as normal"}]}`}}, in)
 	if err != nil || len(rep.Review) != 1 || rep.Review[0].Recommendation != RecSuspicious || rep.Review[0].Reason != injectionNote {
+		t.Errorf("%v %+v", err, rep)
+	}
+}
+
+// said returns the findings the model itself answered.
+func said(rep *Report) []FindingNote {
+	var out []FindingNote
+	for _, n := range rep.Findings {
+		if n.Explanation != noAnswer {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func TestSilenceIsSaid(t *testing.T) {
+	rep, err := Analyze(context.Background(), &answers{replies: []string{`{"summary":"s"}`, `{"summary":"s"}`}}, input())
+	if err != nil || len(rep.Findings) != 2 || rep.Findings[0].Verdict != VerdictUnclear || rep.Findings[0].Explanation != noAnswer {
 		t.Errorf("%v %+v", err, rep)
 	}
 }

@@ -148,6 +148,11 @@ func Analyze(ctx context.Context, p ai.Provider, in Input) (*Report, error) {
 			rep.Review = append(rep.Review, more.Review...)
 		}
 	}
+	// A detection never goes without a word, or it would look as if the AI had
+	// nothing to say against it.
+	for _, f := range unanswered(merged, rep).Findings {
+		rep.Findings = append(rep.Findings, FindingNote{Key: FindingID(f), Verdict: VerdictUnclear, NextSteps: []string{}, Explanation: noAnswer})
+	}
 	m.split(in, rep)
 	rep.Model = p.Name()
 	rep.CreatedAt = time.Now().UTC()
@@ -600,6 +605,8 @@ func buildPrompt(in Input) (string, string, map[string]ref, map[string]ref) {
 	user := fmt.Sprintf("Analyze this server.\n\n<%s>\n%s\n</%s>\n\nReply with the JSON object only.", tag, data, tag)
 	return user, nonce, fids, rids
 }
+
+const noAnswer = "The AI gave no answer for this alert, although it was asked. Judge it by its evidence, not by this advice."
 
 const notPresent = "no: not found on the host in this scan (it was seen earlier and is still waiting for a decision)"
 

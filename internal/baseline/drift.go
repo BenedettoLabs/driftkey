@@ -25,8 +25,14 @@ const (
 )
 
 // IsDrift reports a finding that only says something is new or changed, not that
-// it does what attackers do.
+// it does what attackers do. One with a line Driftkey itself takes for an
+// attacker's is a detection.
 func IsDrift(f checks.Finding) bool {
+	ev := f.Evidence
+	if ev["risky"] != "" || RiskyFileContent(ev["content"]) || f.CheckID == CheckCron && riskyCommand(ev["command"]) ||
+		f.CheckID == CheckUnit && RiskyUnit(Item{Kind: KindUnit, Data: ev}, nil) {
+		return false
+	}
 	switch f.CheckID {
 	case CheckListener, CheckCron, CheckUnit, CheckSSHKey, CheckAccount, CheckProgram, CheckProfile, CheckModule, CheckSudoers, CheckAutorun:
 		return true
