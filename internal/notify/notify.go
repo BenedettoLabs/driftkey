@@ -1,6 +1,7 @@
 // Package notify sends word of new findings by email, chat or webhook. It
 // sends titles and AI summaries with secrets masked. A webhook also gets the
-// masked evidence of each finding; nothing else that was collected is sent.
+// masked evidence of each finding if its evidence setting is on; nothing else
+// that was collected is sent.
 package notify
 
 import (
@@ -80,7 +81,11 @@ func Select(a config.Alerts, hosts []Host) []Host {
 				f.FindingKey = event.Key(h.Name, f.CheckID, f.Key, f.Title)
 				f.Title = clip(ai.Redact(f.Title), maxTitle)
 				f.TechniqueName = event.TechniqueName(f.Technique)
-				f.Evidence = event.Evidence(f.Evidence)
+				if a.Webhook != nil && a.Webhook.Evidence {
+					f.Evidence = event.Evidence(f.Evidence)
+				} else {
+					f.Evidence = nil
+				}
 				keep = append(keep, f)
 			}
 		}

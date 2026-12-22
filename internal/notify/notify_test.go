@@ -172,7 +172,7 @@ func TestWebhookFields(t *testing.T) {
 		body, _ = io.ReadAll(r.Body)
 	}))
 	defer srv.Close()
-	a := config.Alerts{Webhook: &config.WebhookAlert{URL: srv.URL}}
+	a := config.Alerts{Webhook: &config.WebhookAlert{URL: srv.URL, Evidence: true}}
 	hosts := Select(a, []Host{{Name: "db", Summary: "s", Findings: []Finding{{
 		Severity: "high", CheckID: "P5", Title: "t", Technique: "T1059.004", ScanID: 4, Key: "P5:x -pHunter2",
 		Evidence: map[string]string{"cmdline": "mysql -pHunter2\nx\x1b"},
@@ -212,5 +212,18 @@ func TestWebhookFields(t *testing.T) {
 	}
 	if msg := text(hosts); strings.Contains(msg, "cmdline") {
 		t.Errorf("evidence in the chat or mail message: %s", msg)
+	}
+}
+
+// Upgrading must not start sending collected data to an existing receiver.
+func TestEvidenceIsOffByDefault(t *testing.T) {
+	in := func() []Host {
+		return []Host{{Name: "db", Findings: []Finding{{Severity: "high", CheckID: "P5", Title: "t", Evidence: map[string]string{"cmdline": "x"}}}}}
+	}
+	if got := Select(config.Alerts{Webhook: &config.WebhookAlert{URL: "https://example.com"}}, in()); got[0].Findings[0].Evidence != nil {
+		t.Errorf("evidence kept: %v", got[0].Findings[0].Evidence)
+	}
+	if got := Select(config.Alerts{}, in()); got[0].Findings[0].Evidence != nil {
+		t.Errorf("evidence kept without a webhook: %v", got[0].Findings[0].Evidence)
 	}
 }

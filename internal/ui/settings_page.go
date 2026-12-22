@@ -243,7 +243,9 @@ func (s *Server) handleSetAlerts(r *http.Request) (int, any) {
 		if err != nil {
 			return bad("Webhook", err)
 		}
-		a.Webhook = &config.WebhookAlert{URL: addr, URLEnv: env, SecretEnv: secret}
+		a.Webhook = &config.WebhookAlert{URL: addr, URLEnv: env, SecretEnv: secret,
+			// Set in the config file, for that address only.
+			Evidence: c.Evidence && addr == c.URL && env == c.URLEnv}
 	}
 	if err := a.Check(); err != nil {
 		return http.StatusBadRequest, apiError(err.Error())
