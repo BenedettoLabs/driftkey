@@ -44,6 +44,10 @@ type WebhookAlert struct {
 	URLEnv string `yaml:"url_env"`
 	// SecretEnv names a key used to sign each request.
 	SecretEnv string `yaml:"secret_env"`
+	// Evidence also sends each finding's masked evidence, such as command
+	// lines and paths. Off unless the person turns it on, since it sends
+	// more of what was collected off this computer.
+	Evidence bool `yaml:"evidence"`
 }
 
 // Destinations names the configured destinations.

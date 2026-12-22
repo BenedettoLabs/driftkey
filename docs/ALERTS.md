@@ -35,6 +35,7 @@ alerts:
   webhook:
     url: https://example.com/hook # or url_env
     secret_env: DRIFTKEY_HOOK_KEY # optional: signs each request
+    evidence: true                # optional: also send masked evidence (off by default)
 ```
 
 Keep only the destinations you want. Then check them:
@@ -46,12 +47,19 @@ driftkey alerts test
 ## What is sent
 
 Host name, severity, check ID, finding title, and the AI's summary if the
-schedule asks the AI. Common kinds of secrets are masked, but a title can
-contain a command line or file path from the host, so send alerts only to
-places allowed to hold that. Collected data is never sent.
+schedule asks the AI. A webhook also gets each finding's ATT&CK technique, scan ID
+and a stable key. With `evidence: true` it gets the finding's **evidence** too,
+such as command lines, file paths and addresses. Common kinds of secrets are
+masked, but not all of them, so turn it on only for a place allowed to hold
+that. The setting is in the config file only, and changing the webhook's address
+in the dashboard turns it off. No other collected data is sent.
 
-A webhook receives `{"subject": "...", "hosts": [{"host", "findings": [{"severity",
-"check_id", "title"}], "ai_summary"}]}`. With `secret_env` set, the header
+A webhook receives `{"schema_version": 1, "subject": "...", "hosts": [{"host",
+"findings": [{"severity", "check_id", "title", "technique", "technique_name",
+"evidence", "scan_id", "finding_key"}], "ai_summary"}]}`. Fields with nothing to
+say are left out. The new fields mean the same as in the
+[event schema](AUTOMATION.md#events-schema-version-1), and `finding_key` is the
+same as there, so you can deduplicate across both. With `secret_env` set, the header
 `X-Driftkey-Signature: sha256=<hex>` is the HMAC-SHA256 of the body.
 
 ## Keep watching in the background
