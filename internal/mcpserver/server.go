@@ -53,7 +53,7 @@ type Options struct {
 
 const instructionsBase = `Driftkey records what each scanned Linux host has (listening ports, accounts, scheduled jobs, services, SSH keys, startup files, kernel modules, programs) and the security alerts and incidents found on them. These tools only read those records; nothing runs on a host.
 
-Start with fleet_overview. Use search_fleet for questions across hosts, get_host for one host, list_incidents and get_incident for linked attacks.
+Start with fleet_overview. Use search_fleet for questions across hosts, sweep_indicators to look for indicators from an alert or report, get_host for one host, list_incidents and get_incident for linked attacks.
 
 With every call, pass "question" (the person's request in their words) and "thread" (a short title for the topic, the same for follow-up questions on it). Driftkey's dashboard groups your calls by these, so the person sees each question and its answer instead of every lookup.
 
@@ -113,6 +113,8 @@ func New(o Options) *mcp.Server {
 		Description: "One host: its details, open alerts with evidence, and the items waiting for review or held as suspicious."}, h.getHost)
 	add(h, s, &mcp.Tool{Name: "search_fleet", Title: "Search the fleet", Annotations: read,
 		Description: searchDescription()}, h.search)
+	add(h, s, &mcp.Tool{Name: "sweep_indicators", Title: "Sweep for indicators", Annotations: read,
+		Description: sweepDescription}, h.sweep)
 	add(h, s, &mcp.Tool{Name: "list_incidents", Title: "List incidents", Annotations: read,
 		Description: "Incidents: alerts and new changes Driftkey linked across hosts by a shared clue (same SSH key, file hash, address, program or account) or by time on one host. Most serious first."}, h.listIncidents)
 	add(h, s, &mcp.Tool{Name: "get_incident", Title: "Incident details", Annotations: read,
