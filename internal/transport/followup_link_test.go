@@ -71,3 +71,28 @@ func hasSha256sum() bool {
 	_, err := exec.LookPath("sha256sum")
 	return err == nil
 }
+
+// Links between the system's program folders are followed; a link that leaves
+// them, or starts outside them, is not.
+func TestSystemLinksCountAsThemselves(t *testing.T) {
+	for _, tc := range []struct {
+		path, leads string
+		same        bool
+	}{
+		{"/bin/cat", "/usr/bin/cat", true},
+		{"/usr/bin/env", "/usr/lib/cargo/bin/coreutils/env", true},
+		{"/bin/sh", "/bin/busybox", true},
+		{"/var/run/x.pid", "/run/x.pid", true},
+		{"/var/run/x.pid", "/etc/shadow", false},
+		{"/usr/bin/x", "/etc/shadow", false},
+		{"/home/m/bin/x", "/usr/bin/x", false},
+	} {
+		out, err := exec.Command("sh", "-c", "p=$1; r=$2\n"+systemLinks+"[ \"$r\" = \"$p\" ] && echo same || echo other", "t", tc.path, tc.leads).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if got := strings.TrimSpace(string(out)) == "same"; got != tc.same {
+			t.Errorf("%s leading to %s: same = %v", tc.path, tc.leads, got)
+		}
+	}
+}

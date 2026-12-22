@@ -168,9 +168,21 @@ func secretPath(p string) bool {
 // $1 is the validated argument. Output is capped with head so a huge file or
 // directory cannot flood the result.
 
+// systemLinks is a step of the scripts below, after r is set to where $p
+// really leads. Links inside the system's own program folders (/bin is
+// /usr/bin on most distributions, /usr/bin/env may be a link) and /var/run
+// belong to root and cannot be redirected by a user, so a path that stays in
+// them counts as itself.
+const systemLinks = `case $p in
+  /bin/*|/sbin/*|/lib/*|/lib64/*|/usr/bin/*|/usr/sbin/*|/usr/lib/*|/usr/lib64/*)
+    case $r in /bin/*|/sbin/*|/lib/*|/lib64/*|/usr/bin/*|/usr/sbin/*|/usr/lib/*|/usr/lib64/*) r=$p;; esac;;
+  /var/run/*) if [ "$r" = "/run/${p#/var/run/}" ]; then r=$p; fi;;
+esac
+`
+
 const fileInfoScript = fileMetaScript + `if [ -f "$p" ]; then
   r=$(readlink -f -- "$p" 2>/dev/null)
-  if [ "$r" != "$p" ]; then echo "contents not read: links are not followed, and this leads to ${r:-an unknown place}; ask for that path instead"; exit 0; fi
+` + systemLinks + `  if [ "$r" != "$p" ]; then echo "contents not read: links are not followed, and this leads to ${r:-an unknown place}; ask for that path instead"; exit 0; fi
   sha256sum -- "$p" 2>/dev/null | cut -c1-64 | sed "s/^/sha256=/"
   printf "first bytes: "; head -c 16 -- "$p" | od -An -tx1 | tr -s " " | head -n 2
 fi
@@ -194,7 +206,7 @@ const fileHeadScript = `p=$1
 if [ -L "$p" ]; then echo "a link to $(readlink -- "$p"); links are not followed"; exit 0; fi
 if [ ! -f "$p" ]; then echo "not a regular file, or gone"; exit 0; fi
 r=$(readlink -f -- "$p" 2>/dev/null)
-if [ "$r" != "$p" ]; then echo "not read: a linked folder leads to ${r:-an unknown place}; ask for that path instead"; exit 0; fi
+` + systemLinks + `if [ "$r" != "$p" ]; then echo "not read: a linked folder leads to ${r:-an unknown place}; ask for that path instead"; exit 0; fi
 ls -l -- "$p"
 echo "-----"
 head -c 4096 -- "$p"
