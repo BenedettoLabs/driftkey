@@ -21,11 +21,15 @@ type Track struct {
 	Load    string `json:"load,omitempty"`
 	Active  string `json:"active,omitempty"`
 	Enabled string `json:"enabled,omitempty"`
+	// Ran says the service has stopped since the last boot.
+	Ran bool `json:"ran,omitempty"`
 }
 
 // Tracks lists places where logging was turned off.
 func Tracks(ctx context.Context, t transport.Transport) ([]Track, error) {
-	out, err := runOK(ctx, t, transport.Tracks())
+	short, cancel := context.WithTimeout(ctx, loginTime)
+	defer cancel()
+	out, err := runOK(short, t, transport.Tracks())
 	if out == nil {
 		return nil, err
 	}
@@ -48,8 +52,8 @@ func ParseTracks(out []byte) ([]Track, error) {
 		case len(list) >= 2000:
 		case len(f) == 4 && (f[0] == "history" || f[0] == "log") && strings.HasPrefix(f[2], "/"):
 			list = append(list, Track{Kind: f[0], User: strings.TrimPrefix(clean(f[1]), "-"), Path: clean(f[2]), Target: clean(f[3])})
-		case len(f) == 5 && f[0] == "unit" && f[1] != "":
-			list = append(list, Track{Kind: "unit", Unit: clean(f[1]), Load: clean(f[2]), Active: clean(f[3]), Enabled: clean(f[4])})
+		case len(f) == 6 && f[0] == "unit" && f[1] != "":
+			list = append(list, Track{Kind: "unit", Unit: clean(f[1]), Load: clean(f[2]), Active: clean(f[3]), Enabled: clean(f[4]), Ran: f[5] == "ran"})
 		}
 		return true
 	})

@@ -22,13 +22,6 @@ func (c guessedLogin) Run(f collect.Facts) []Finding {
 	if f.Logins == nil {
 		return nil
 	}
-	type pair struct{ user, addr string }
-	direct := map[pair]time.Time{}
-	for _, g := range f.Logins.Guessed {
-		if !g.Shared {
-			direct[pair{g.User, g.Address}] = g.Latest.At
-		}
-	}
 	var out []Finding
 	behind := map[string][]collect.GuessedLogin{} // by private address
 	var order []string
@@ -36,9 +29,6 @@ func (c guessedLogin) Run(f collect.Facts) []Finding {
 		switch {
 		case !g.Shared:
 			out = append(out, c.episodes(g, "")...)
-		case !g.Latest.At.After(direct[pair{g.User, g.Address}]):
-			// The same address guessed this account's own password after
-			// that, which is reported with more to go on.
 		case publicAddress(g.Address):
 			for _, fd := range c.episodes(g, ":others") {
 				fd.Title = "Someone logged in as " + g.User + " from " + g.Address + ", which had been guessing passwords"
@@ -98,7 +88,9 @@ func month(t time.Time) string { return ":" + t.UTC().Format("2006-01") }
 func (c guessedLogin) episodes(g collect.GuessedLogin, class string) []Finding {
 	few := max(20, 2*g.Least)
 	usual := func(t collect.GuessTry) bool {
-		return t.Failures <= few || t.Names != 1 && !publicAddress(g.Address)
+		// Failures for other accounts never start over, so their number says
+		// nothing here. Many for this account are never usual.
+		return t.Failures <= few || g.Shared || t.Names != 1 && t.Own < 50 && !publicAddress(g.Address)
 	}
 	lasting := (g.Days >= 3 || g.Times >= 10) && usual(g.Latest)
 	var out []Finding

@@ -55,8 +55,8 @@ func TestGuessedLogin(t *testing.T) {
 	if one, two := run(a), run(a, b); len(two) != 1 || one[0].Key != two[0].Key {
 		t.Errorf("proxy: %+v", two)
 	}
-	// With the account's own password guessed, that is what counts.
-	if got := run(once("10.0.0.1", try(60, 50, 0, 1)), once("10.0.0.1", try(60, 5, 40, 2))); len(got) != 1 || got[0].Severity != Critical {
+	// With the account's own password guessed, that is reported as well.
+	if got := run(once("10.0.0.1", try(60, 50, 0, 1)), once("10.0.0.1", try(60, 5, 40, 2))); len(got) != 2 || got[0].Severity != Critical || got[1].Severity != Medium {
 		t.Errorf("both: %+v", got)
 	}
 }
@@ -84,6 +84,9 @@ func TestGuessedLoginAgain(t *testing.T) {
 		{"attack before the habit", keys(private, false, 3, 3, 10, tr{45, 1, 45, 1}, tr{10, 1, 10, 3}), ":1=high :often:2026-12=medium "},
 		{"attack after the habit", keys(private, false, 4, 4, 10, tr{45, 1, 45, 4}, tr{45, 1, 45, 4}), ":4=high "},
 		{"root behind a noisy proxy", keys(private, false, 4, 4, 30, tr{300, 21, 10, 2}, tr{90, 21, 10, 4}), ":often:2026-12=critical "},
+		{"attack on the account behind a habit", keys(private, false, 5, 5, 12, tr{5000, 31, 2000, 5}, tr{12, 1, 12, 5}), ":5=critical :often:2026-12=medium "},
+		{"the same, and it is the latest", keys(private, false, 5, 5, 12, tr{5000, 31, 2000, 5}, tr{5000, 31, 2000, 5}), ":5=critical "},
+		{"normal logins beside a broken client", keys(public, true, 14, 7, 10, tr{1441, 1, 0, 7}, tr{1441, 1, 0, 7}), ":others:often:2026-12=high "},
 		{"spray from the internet", keys(public, true, 1, 1, 500, tr{500, 50, 0, 1}, tr{500, 50, 0, 1}), ":others:1=high "},
 		{"spray again next month", keys(public, true, 1, 1, 500, tr{500, 50, 0, 38}, tr{500, 50, 0, 38}), ":others:38=high "},
 	} {
@@ -91,7 +94,7 @@ func TestGuessedLoginAgain(t *testing.T) {
 			t.Errorf("%s: got %s want %s", c.name, c.got, c.want)
 		}
 	}
-	// A spray after the account's own typos is not hidden by them.
+	// A spray is not hidden by the account's own typos, before or after it.
 	at := func(d int, x tr) collect.GuessedLogin {
 		try := collect.GuessTry{Failures: x.fails, Names: x.names, Own: x.own, At: day.AddDate(0, 0, d), Stamp: strconv.Itoa(d)}
 		return collect.GuessedLogin{User: "ann", Address: public, Shared: x.own < 5, Times: 1, Days: 1, Least: x.fails, Worst: try, Latest: try}
@@ -99,7 +102,7 @@ func TestGuessedLoginAgain(t *testing.T) {
 	run := func(gs ...collect.GuessedLogin) int {
 		return len(guessedLogin{}.Run(collect.Facts{Logins: &collect.LoginLog{Guessed: gs}}))
 	}
-	if a, b := run(at(0, tr{12, 1, 12, 0}), at(4, tr{500, 50, 0, 0})), run(at(4, tr{12, 1, 12, 0}), at(0, tr{500, 50, 0, 0})); a != 2 || b != 1 {
+	if a, b := run(at(0, tr{12, 1, 12, 0}), at(4, tr{500, 50, 0, 0})), run(at(4, tr{12, 1, 12, 0}), at(0, tr{500, 50, 0, 0})); a != 2 || b != 2 {
 		t.Errorf("spray after typos: %d findings, before: %d", a, b)
 	}
 }

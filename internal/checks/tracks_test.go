@@ -23,6 +23,8 @@ func TestLoggingOff(t *testing.T) {
 		{unit("auditd", "loaded", "failed", "enabled"), Medium},
 		{unit("auditd", "loaded", "activating", "enabled"), ""},
 		{unit("auditd", "loaded", "inactive", "disabled"), ""}, // installed, never used
+		{collect.Track{Kind: "unit", Unit: "auditd.service", Load: "loaded", Active: "inactive", Enabled: "disabled", Ran: true}, Medium},
+		{collect.Track{Kind: "unit", Unit: "auditd.service", Load: "loaded", Active: "active", Enabled: "disabled", Ran: true}, ""},
 		{unit("rsyslog", "masked", "inactive", "masked"), Medium},
 		{unit("rsyslog", "loaded", "active", "enabled"), ""},
 		{collect.Track{Kind: "other"}, ""},

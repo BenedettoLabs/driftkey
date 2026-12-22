@@ -31,7 +31,7 @@ func (c loggingOff) Run(f collect.Facts) []Finding {
 			fd.Key = "L2:" + t.Path
 		case "unit":
 			masked := t.Load == "masked"
-			stopped := t.Enabled == "enabled" || t.Unit == "systemd-journald.service"
+			stopped := t.Enabled == "enabled" || t.Ran || t.Unit == "systemd-journald.service"
 			if !masked && (!stopped || t.Active != "inactive" && t.Active != "failed") {
 				continue
 			}
@@ -40,7 +40,11 @@ func (c loggingOff) Run(f collect.Facts) []Finding {
 				fd.Severity = High
 			}
 			fd.Title = "The logging service " + t.Unit + " is not running"
-			fd.Detail = "It is set to start with the system, but it is stopped (" + t.Active + "). It may have failed, someone may have stopped it for maintenance, or an intruder may have stopped it to hide what they do."
+			why := "It is set to start with the system"
+			if t.Ran {
+				why = "It ran since the last start of the system"
+			}
+			fd.Detail = why + ", but it is stopped (" + t.Active + "). It may have failed, someone may have stopped it for maintenance, or an intruder may have stopped it to hide what they do."
 			if masked {
 				fd.Title = "The logging service " + t.Unit + " is blocked from starting"
 				fd.Detail = "It is masked, which keeps anything from starting it. An administrator who uses another log service may have done this, or an intruder who wants to hide what they do."
