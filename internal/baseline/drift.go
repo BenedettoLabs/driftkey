@@ -278,6 +278,7 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 			break
 		}
 		delete(f.Evidence, "options_hash")
+		delete(f.Evidence, "other_hash")
 		f.Technique, f.Severity = "T1098.004", checks.High
 		f.Title = fmt.Sprintf("New SSH key can log in as %s", d["user"])
 		f.Detail = "A public key was added to " + d["file"] + ". Whoever holds the matching private key can log in as " + d["user"] + " without a password. " +
@@ -369,7 +370,11 @@ func Question(it Item) string {
 	case KindUnit:
 		return unitQuestion(d)
 	case KindSSHKey:
-		return fmt.Sprintf("SSH key %s may log in as %s (from %s). Do you recognize it?", d["fingerprint"], d["user"], d["file"])
+		q := fmt.Sprintf("SSH key %s may log in as %s (from %s). Do you recognize it?", d["fingerprint"], d["user"], d["file"])
+		if d["other_hash"] != "" {
+			q += " It is listed more than once with different limits, so check every line."
+		}
+		return q
 	case KindProcessExe:
 		return fmt.Sprintf("Program %s was running. Is it expected on this host?", d["exe"])
 	case KindFile:

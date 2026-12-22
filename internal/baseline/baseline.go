@@ -164,13 +164,8 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 		})
 	}
 
-	for _, k := range f.Keys {
-		add(Item{
-			Kind:  KindSSHKey,
-			Key:   fmt.Sprintf("%s:%s:%s", part(k.User), part(k.File), k.Fingerprint),
-			Label: fmt.Sprintf("%s key %s for %s (%s)", k.Type, k.Fingerprint, k.User, k.File),
-			Data:  keyData(k),
-		})
+	for _, it := range keyItems(f.Keys) {
+		add(it)
 	}
 
 	for _, wf := range f.Files {

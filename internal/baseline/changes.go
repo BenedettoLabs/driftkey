@@ -36,7 +36,7 @@ func Changed(old, cur Item) bool {
 	switch cur.Kind {
 	case KindSSHKey:
 		before, had := old.Data["options_hash"]
-		return had && before != cur.Data["options_hash"]
+		return had && (before != cur.Data["options_hash"] || widened(old.Data, cur.Data))
 	case KindSUID:
 		for _, k := range []string{"owner", "mode"} {
 			if a, b := old.Data[k], cur.Data[k]; a != "" && b != "" && a != b {
@@ -50,13 +50,23 @@ func Changed(old, cur Item) bool {
 func keyFinding(f *checks.Finding, it, old Item) {
 	d := it.Data
 	f.Technique, f.Severity = "T1098.004", checks.Low
-	if loosened(old.Data["options"], d["options"]) {
+	wider := widened(old.Data, d)
+	if wider || loosened(old.Data["options"], d["options"]) && d["options_hash"] != old.Data["options_hash"] {
 		f.Severity = checks.High
 	}
 	f.Title = fmt.Sprintf("SSH key options changed for %s", d["user"])
 	f.Detail = "The limits on a key in " + d["file"] + " are different from the baseline. Options such as restrict, command= and from= " +
 		"control what the holder of this key can do and from where. If you did not change them, treat it as a backdoor."
+	if wider {
+		f.Title = fmt.Sprintf("Another line for an SSH key of %s allows more", d["user"])
+		f.Detail = "A key in " + d["file"] + " is listed more than once, and one of its lines allows more than any line in the baseline. " +
+			"The SSH server uses the first line whose limits permit the login, so check every line for this key. If you did not add it, treat it as a backdoor."
+		if old.Data["other_options"] != "" {
+			f.Evidence["previous_other_options"] = old.Data["other_options"]
+		}
+	}
 	delete(f.Evidence, "options_hash")
+	delete(f.Evidence, "other_hash")
 	f.Evidence["previous_options"] = orNone(old.Data["options"])
 	f.Evidence["options"] = orNone(d["options"])
 }
