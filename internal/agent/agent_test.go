@@ -334,7 +334,7 @@ func TestAskedOnce(t *testing.T) {
 	}
 	// When the second request fails, the first answer stands.
 	p = &answers{replies: p.replies[:1]}
-	if rep, err = Analyze(context.Background(), p, in); err != nil || len(rep.Findings) != 2 {
+	if rep, err = Analyze(context.Background(), p, in); err != nil || len(said(rep)) != 2 {
 		t.Errorf("%v %+v", err, rep)
 	}
 }
@@ -362,6 +362,18 @@ func TestSeriousChanges(t *testing.T) {
 			len(rep.Review) != 1 || rep.Review[0].Recommendation != RecUnsure || rep.Omitted < 11 {
 			t.Errorf("%+v", rep)
 		}
+	}
+}
+
+func TestSilenceOnSeriousChange(t *testing.T) {
+	in := Input{
+		Findings: []checks.Finding{{CheckID: "A1", Severity: checks.High, Title: "New account", Key: "A1:eve"}, {CheckID: "X1", Severity: checks.Low, Title: "New program", Key: "X1:p"}},
+		Review:   []baseline.Item{{Kind: baseline.KindUser, Key: "eve", Data: map[string]string{"name": "eve"}}, {Kind: baseline.KindProcessExe, Key: "p", Data: map[string]string{"exe": "/usr/bin/p"}}},
+		About:    map[string]string{"A1:eve": baseline.KindUser + "\x00eve", "X1:p": baseline.KindProcessExe + "\x00p"},
+	}
+	rep, err := Analyze(context.Background(), &answers{replies: []string{`{"summary":"s"}`, `{"summary":"s"}`}}, in)
+	if err != nil || len(rep.Findings) != 1 || rep.Findings[0].Key != "A1:eve" || rep.Findings[0].Explanation != noAnswer || len(rep.Review) != 1 {
+		t.Errorf("%v %+v", err, rep)
 	}
 }
 

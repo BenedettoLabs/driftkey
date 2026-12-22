@@ -29,7 +29,9 @@ const (
 // attacker's is a detection.
 func IsDrift(f checks.Finding) bool {
 	ev := f.Evidence
-	if ev["risky"] != "" || RiskyFileContent(ev["content"]) || f.CheckID == CheckCron && riskyCommand(ev["command"]) ||
+	if ev["risky"] != "" || RiskyFileContent(ev["content"]) ||
+		// A finding shows the content of these files as its lines.
+		(f.CheckID == CheckProfile || f.CheckID == CheckSudoers) && RiskyFileContent(ev["lines"]) || f.CheckID == CheckCron && riskyCommand(ev["command"]) ||
 		f.CheckID == CheckUnit && RiskyUnit(Item{Kind: KindUnit, Data: ev}, nil) {
 		return false
 	}

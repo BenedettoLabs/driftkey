@@ -32,7 +32,12 @@ h() {
 l() {
   head -c 262144 "$f" 2>/dev/null | grep -a -v -e "^[[:space:]]*#\$" -e "^[[:space:]]*#[^!]" -e "^[[:space:]]*\$" | head -n 400 | cut -c1-512
 }
-for f in /etc/skel/.bashrc /etc/skel/.profile /etc/skel/.bash_profile /etc/skel/.bash_login /etc/skel/.zshrc /etc/pam.d/* /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf /etc/update-motd.d/* /etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/* /etc/cron.monthly/* /etc/periodic/*/* /etc/dnf/plugins/post-transaction-actions.d/*.action /etc/yum/post-actions/*.action /etc/dnf/libdnf5-plugins/actions.d/*.actions; do
+# The line "#DK-CUT" says that a file for new accounts is not shown whole. It
+# cannot come from the file, whose comments are left out.
+for f in /etc/skel/.bashrc /etc/skel/.profile /etc/skel/.bash_profile /etc/skel/.bash_login /etc/skel/.zshrc; do
+  h && l && head -c 262144 "$f" 2>/dev/null | tr "\000" x | LC_ALL=C awk "length > 500 || NR > 390 { print \"#DK-CUT\"; exit }"
+done
+for f in /etc/pam.d/* /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf /etc/update-motd.d/* /etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/* /etc/cron.monthly/* /etc/periodic/*/* /etc/dnf/plugins/post-transaction-actions.d/*.action /etc/yum/post-actions/*.action /etc/dnf/libdnf5-plugins/actions.d/*.actions; do
   case $f in */.placeholder) continue;; esac
   h && l
 done

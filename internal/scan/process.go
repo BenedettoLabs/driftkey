@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -161,9 +162,27 @@ type planned struct {
 // kinds whose disappearance is not worth reporting.
 var quietKinds = map[string]bool{baseline.KindFinding: true, baseline.KindProcessExe: true}
 
+// homesOfNewAccounts returns the home folders of accounts new in this scan,
+// except those with root rights and those another account already had.
+func homesOfNewAccounts(base map[string]baseline.Item, added []baseline.Item) map[string]bool {
+	homes := map[string]bool{}
+	for _, it := range added {
+		if h := it.Data["home"]; it.Kind == baseline.KindUser && h != "" && it.Data["uid"] != "0" {
+			homes[path.Clean(h)] = true
+		}
+	}
+	for _, it := range base {
+		if it.Kind == baseline.KindUser {
+			delete(homes, path.Clean(it.Data["home"]))
+		}
+	}
+	delete(homes, "/root")
+	return homes
+}
+
 func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, autoAccept bool, covered map[string]bool, view scanView) planned {
 	p := planned{mode: ModeNormal}
-	status := map[string]string{}
+	status, decided := map[string]string{}, map[string]bool{}
 	baseMap := map[string]baseline.Item{}
 	accepted := 0
 	for _, b := range base {
@@ -171,6 +190,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		_ = json.Unmarshal(b.Data, &it.Data)
 		baseMap[it.ID()] = it
 		status[it.ID()] = b.Status
+		decided[it.ID()] = !b.DecidedAt.IsZero()
 		if b.Status == store.StatusAccepted {
 			accepted++
 		}
@@ -200,9 +220,15 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	for id, s := range status {
 		acceptedBefore[id] = s == store.StatusAccepted
 	}
-	stockBefore := func(id string) (baseline.Item, bool) { return baseMap[id], acceptedBefore[id] }
-
 	delta := baseline.Diff(baseMap, current)
+	newHomes := homesOfNewAccounts(baseMap, delta.Added)
+	// The files for new accounts are enough of an example for an account that
+	// is reported itself. For the others a person must have accepted them.
+	stockFor := func(it baseline.Item) func(string) (baseline.Item, bool) {
+		return func(id string) (baseline.Item, bool) {
+			return baseMap[id], acceptedBefore[id] && (decided[id] || newHomes[path.Dir(it.Data["path"])])
+		}
+	}
 	var drift []checks.Finding
 	var driftItems []baseline.Item
 	// addDrift reports false for an item no drift check covers, such as the
@@ -238,7 +264,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		// A risky item is raised even the first time Driftkey looks where
 		// it is, unless the whole host is new.
 		report := !first || !deep && baseline.RiskyFirstLook(it)
-		if autoAccept && st == store.StatusPending && baseline.StockCopy(it, stockBefore) {
+		if autoAccept && st == store.StatusPending && baseline.StockCopy(it, stockFor(it)) {
 			st, report = store.StatusAccepted, false
 			p.autoAccepted++
 		}

@@ -148,9 +148,15 @@ func Analyze(ctx context.Context, p ai.Provider, in Input) (*Report, error) {
 			rep.Review = append(rep.Review, more.Review...)
 		}
 	}
-	// A detection never goes without a word, or it would look as if the AI had
+	// A detection or a serious change never goes without a word, or it would look as if the AI had
 	// nothing to say against it.
-	for _, f := range unanswered(merged, rep).Findings {
+	silent := unanswered(merged, rep)
+	for _, it := range silent.Review {
+		if merged.severity[it.ID()].Rank() >= checks.High.Rank() {
+			rep.Review = append(rep.Review, ReviewNote{Kind: it.Kind, Key: it.Key, Recommendation: RecUnsure, Reason: noAnswer})
+		}
+	}
+	for _, f := range silent.Findings {
 		rep.Findings = append(rep.Findings, FindingNote{Key: FindingID(f), Verdict: VerdictUnclear, NextSteps: []string{}, Explanation: noAnswer})
 	}
 	m.split(in, rep)

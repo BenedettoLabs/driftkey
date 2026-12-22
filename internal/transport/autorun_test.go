@@ -34,6 +34,10 @@ func TestAutorunScript(t *testing.T) {
 	write("etc/apt/apt.conf.d/plain", "// Pre-Invoke\nAPT::Periodic::Enable \"1\";\n", 0o644)
 	write("var/spool/cron/atjobs/a00001", "#!/bin/sh\n# atrun uid=0 gid=0\numask 22\nSECRET=topsecret; export SECRET\nMULTI=one\ntwo; export MULTI\ncd /root || {\n\t echo gone >&2\n\t exit 1\n}\n/bin/true queued\n", 0o644)
 	write("var/spool/cron/atjobs/=00001", "running\n", 0o644)
+	write("etc/skel/.bashrc", "# #DK-CUT\n#DK-CUT\nalias ll=x\n", 0o644)
+	write("etc/skel/.profile", "x=1;"+strings.Repeat(" ", 600)+"/bin/true\n", 0o644)
+	write("etc/skel/.zshrc", "x=1;\x00"+strings.Repeat("\x00", 600)+"/bin/true\n", 0o644)
+	write("etc/skel/.bash_login", strings.Repeat("x=1\n", 450)+"/bin/true\n", 0o644)
 	// For machines without sha256sum.
 	write("bin/sha256sum", "#!/bin/sh\nexec shasum -a 256 \"$@\"\n", 0o755)
 	for _, shell := range []string{"sh", "dash", "busybox"} {
@@ -62,6 +66,9 @@ func TestAutorunScript(t *testing.T) {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: missing %q in\n%s", shell, want, out)
 			}
+		}
+		if part := strings.Split(out, " FILE /etc/"); strings.Count(out, "#DK-CUT\n") != 3 || !strings.HasPrefix(part[1], "skel/.bashrc") || strings.Contains(part[1], "DK-CUT") {
+			t.Errorf("%s: files not shown whole:\n%.3000s", shell, out)
 		}
 		for _, bad := range []string{"comment", "placeholder", "names.rules", "apt.conf.d/plain", "topsecret", "two; export", "=00001"} {
 			if strings.Contains(out, bad) {

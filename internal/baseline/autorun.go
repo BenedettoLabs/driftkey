@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -76,6 +77,9 @@ func autorunData(f collect.WatchedFile, d map[string]string) {
 	if group == "" {
 		return
 	}
+	if group == GroupSkel && slices.Contains(f.Lines, collect.CutMark) {
+		d["cut"] = "yes"
+	}
 	var runs []string
 	seen := map[string]bool{}
 	size := 0
@@ -105,7 +109,7 @@ func autorunData(f collect.WatchedFile, d map[string]string) {
 	}
 }
 
-// maxStock is the size of a startup file up to which it is surely read whole.
+// maxStock is the largest startup file taken as an example for others.
 const maxStock = 16 << 10
 
 // joinContinued joins lines that end in a backslash with the next one.
@@ -393,7 +397,7 @@ func autorunQuestion(d map[string]string) string {
 func fromSkel(items []Item) {
 	stock := map[string]string{} // file name -> sha256
 	for _, it := range items {
-		if d := it.Data; it.Kind == KindFile && AutorunGroup(d["path"]) == GroupSkel && d["risky"] == "" && len(d["sha256"]) == 64 {
+		if d := it.Data; it.Kind == KindFile && AutorunGroup(d["path"]) == GroupSkel && d["risky"] == "" && d["cut"] == "" && len(d["sha256"]) == 64 {
 			if n, err := strconv.Atoi(d["size"]); err != nil || n > maxStock {
 				continue
 			}
@@ -412,9 +416,10 @@ func fromSkel(items []Item) {
 }
 
 // StockCopy reports an unchanged copy of a startup file for new accounts that
-// a person has already accepted, as in the host's stored baseline. A copy of
-// one that is new, changed or waiting for a decision is reported like any
-// other file, and so is one that looks like an attacker's.
+// is already accepted in the host's stored baseline. A copy of one that is
+// new, changed or waiting for a decision is reported like any other file, and
+// so is one that looks like an attacker's. The first scan accepts such files
+// on its own, so accepted also says whether that is enough for this copy.
 func StockCopy(it Item, accepted func(id string) (Item, bool)) bool {
 	src := it.Data["same_as"]
 	if it.Kind != KindFile || src == "" || RiskyFileContent(it.Data["content"]) {
