@@ -137,6 +137,8 @@ func For(f checks.Finding) *Guide {
 			Verify: "Rescan the host. Restart the service from a clean setting and check that the finding does not return.",
 			Note:   evidenceNote,
 		}
+	case "P9":
+		g = hiddenProcGuide(e, pid)
 	case "N1":
 		port := digits(e["port"])
 		g = &Guide{

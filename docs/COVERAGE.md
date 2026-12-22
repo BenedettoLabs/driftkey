@@ -84,6 +84,12 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   shell or hands one a network connection (P3, P5). It does not detect code injected into
   anonymous memory, memory that is both writable and executable, or a process whose
   program was hollowed out, and it does not scan for malware signatures.
+- Hidden processes (P9): Driftkey reports mounts over `/proc/<pid>`, and processes that a
+  cgroup lists and that open by number but are missing from the `/proc` listing. A kernel
+  rootkit that also filters direct opens is not detected, and neither is one that removes
+  the process from the cgroup lists. The cgroup comparison needs root and the host's PID
+  namespace; otherwise, as in a scan without root or inside a container, the scan is
+  marked incomplete. Only mounts visible to the scanning session are seen.
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
   A program that overwrites its own environment, as Redis and some other servers do,
   hides its `LD_PRELOAD` setting from P8.
