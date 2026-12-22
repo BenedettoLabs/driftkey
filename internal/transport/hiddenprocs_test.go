@@ -39,6 +39,8 @@ func TestHiddenProcsScriptOnAFakeTree(t *testing.T) {
 			"41 30 0:41 / /proc/77/status rw - tmpfs tmpfs rw\n")
 	write("cg/a.slice/cgroup.procs", "0\n100\n200\n300\n999\n")
 	write("cg/a.slice/my svc:1/cgroup.procs", "200\n")
+	// A cgroup folder named to look like a listing entry must hide nothing.
+	write("cg/x\nL 200\nE\n/cgroup.procs", "100\n")
 	for _, p := range []string{"100"} {
 		write("list/"+p+"/x", "")
 		status(p, p, "shown")

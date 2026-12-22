@@ -88,8 +88,8 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   cgroup lists and that open by number but are missing from the `/proc` listing. A kernel
   rootkit that also filters direct opens is not detected, and neither is one that removes
   the process from the cgroup lists. The cgroup comparison needs root and the host's PID
-  namespace; otherwise, as in a scan without root or inside a container, the scan is
-  marked incomplete. Only mounts visible to the scanning session are seen.
+  namespace; a scan without root or inside a container skips it and only looks at mounts.
+  Only mounts visible to the scanning session are seen.
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
   A program that overwrites its own environment, as Redis and some other servers do,
   hides its `LD_PRELOAD` setting from P8.

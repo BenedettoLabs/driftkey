@@ -46,7 +46,8 @@ s() {
 }
 
 prog=$(cat <<"AWK"
-/^L / { listed[$2] = 1; next }
+!cg && /^L [0-9]+$/ { listed[$2] = 1; next }
+!cg && $0 == "E" { cg = 1; next }
 {
   if (++lines > 200000) next
   if (!match($0, /:[0-9]+$/)) next
@@ -79,8 +80,11 @@ elif ! { command -v awk && command -v find && command -v grep; } >/dev/null 2>&1
 else
   T=$(printf "\t")
   {
-    find /sys/fs/cgroup -type f -name cgroup.procs -exec grep -H "" {} + 2>/dev/null | head -n 200001
+    # The listing comes first and ends with "E": a cgroup folder can have any
+    # name, so nothing after that may count as a listed process.
     for d in /proc/[0-9]*; do printf "L %s\n" "${d#/proc/}"; done
+    printf "E\n"
+    find /sys/fs/cgroup -type f -name cgroup.procs -exec grep -H "" {} + 2>/dev/null | head -n 200001
   } | awk "$prog" | {
     h=0
     while IFS=$T read -r tag p cg; do

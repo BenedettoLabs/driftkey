@@ -48,8 +48,6 @@ func TestParseHiddenProcessesHostile(t *testing.T) {
 
 func TestParseHiddenProcessesIncomplete(t *testing.T) {
 	for in, want := range map[string]string{
-		"#SKIP root\n#END\n":      "needs root",
-		"#SKIP pidns\n#END\n":     "PID namespace",
 		"#SKIP nocgroup\n#END\n":  "no cgroup",
 		"#SKIP tools\n#END\n":     "missing",
 		"#SKIP mountinfo\n#END\n": "mountinfo",
@@ -67,7 +65,7 @@ type hiddenOnly struct{ localTransport }
 
 func (hiddenOnly) Run(_ context.Context, c transport.Command) (transport.Result, error) {
 	if c.ID() == "hidden-processes" {
-		return transport.Result{Stdout: []byte("#SKIP root\n#END\n")}, nil
+		return transport.Result{Stdout: []byte("#SKIP nocgroup\n#END\n")}, nil
 	}
 	return transport.Result{ExitCode: 1}, nil
 }
@@ -81,4 +79,14 @@ func TestAllReportsHiddenProcessesAsIncomplete(t *testing.T) {
 		}
 	}
 	t.Errorf("no hidden_processes error in %v", errs)
+}
+
+// Every scan without root or inside a container skips the comparison, so that
+// must not mark the scan incomplete.
+func TestParseHiddenProcessesUsualSkips(t *testing.T) {
+	for _, in := range []string{"#SKIP root\n#END\n", "#SKIP pidns\n#END\n"} {
+		if got, err := ParseHiddenProcesses([]byte(in)); err != nil || len(got) != 0 {
+			t.Errorf("%q: %v %v", in, got, err)
+		}
+	}
 }
