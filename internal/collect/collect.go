@@ -56,6 +56,9 @@ type Facts struct {
 	// Logins sums up the SSH server's log; nil in scans made before
 	// Driftkey read it.
 	Logins *LoginLog `json:"logins,omitempty"`
+	// Tracks lists places where logging was turned off, and the state of
+	// the logging services.
+	Tracks []Track `json:"tracks,omitempty"`
 }
 
 // Options turns off the collectors that take the most time and work on a big
@@ -111,6 +114,7 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 	step("files", func() (err error) { f.Files, err = WatchedFiles(ctx, t); return })
 	step("autorun", func() error { files, err := AutorunFiles(ctx, t); f.Files = append(f.Files, files...); return err })
 	step("logins", func() (err error) { f.Logins, err = SSHLogins(ctx, t); return })
+	step("tracks", func() (err error) { f.Tracks, err = Tracks(ctx, t); return })
 	step("modules", func() (err error) { f.Modules, err = Modules(ctx, t); return })
 	step("process_memory", func() (err error) {
 		if o.SkipProcessMemory {

@@ -127,6 +127,10 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   another address. Logins that keep following about the same number of wrong passwords, and
   logins from a private address that mostly tries other accounts, are one finding a month; once
   you accept it, a similar attack from that address is not raised again until the next month. Without root the log can usually not be read; the incident then says so.
+- Logging turned off (L2): the usual history files of accounts that can log in, the usual files
+  in `/var/log`, and four logging services under systemd. Not noticed: a log that was emptied or
+  edited, history turned off by a variable such as `HISTFILE`, changed audit rules, a changed
+  `rsyslog` or journal setting, and services on hosts without systemd.
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
   A program that overwrites its own environment, as Redis and some other servers do,
   hides its `LD_PRELOAD` setting from P8.

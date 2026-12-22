@@ -49,7 +49,7 @@ func responseOrder(check string) int {
 	switch check {
 	case "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "N1", "X1":
 		return 0
-	case "S1", "S2", "S4", "S5", "S6", "S7", "S8", "S9":
+	case "S1", "S2", "S4", "S5", "S6", "S7", "S8", "S9", "L2":
 		return 1
 	case "S3", "A1", "A2", "A3", "L1":
 		return 2
