@@ -593,10 +593,11 @@
     var waiting = waitingKeys();
     if (!waiting.length) return null;
     return el('div', { class: 'warn-banner', role: 'alert' },
-      el('p', { text: 'These hosts have not been seen before. Compare each fingerprint with the host’s own before trusting it (on the host: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub).' }),
+      el('p', { text: 'These hosts have not been seen before. Compare each fingerprint with the host’s own before trusting it, using the command shown.' }),
       el('ul', { class: 'member-list' }, waiting.map(function (t) {
         var u = state.checks[t].unknown;
-        return el('li', null, el('strong', { text: t }), el('span', { class: 'muted small', text: ' ' + u.host + ' ' }), el('code', { text: u.fingerprint }));
+        return el('li', null, el('strong', { text: t }), el('span', { class: 'muted small', text: ' ' + u.host + ' ' }), el('code', { text: u.fingerprint }),
+          el('div', { class: 'muted small' }, 'On the host: ', el('code', { text: 'ssh-keygen -lf ' + u.key_file })));
       })),
       el('button', { class: 'btn btn-small need-respond', type: 'button', text: waiting.length === 1 ? 'Trust this key' : 'Trust these ' + waiting.length + ' keys',
         onclick: function () { trustAndCheck(waiting); } }));
