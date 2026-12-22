@@ -154,16 +154,12 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 	}
 
 	for _, u := range f.Units {
-		l := u.Name
-		if u.ExecStart != "" {
-			l += " runs " + u.ExecStart
-		}
 		add(Item{
 			// The program is data, not key, so a unit whose ExecStart was
 			// edited shows up as changed rather than as an unrelated new unit.
 			Kind:  KindUnit,
 			Key:   part(u.Name) + ":" + part(u.Path),
-			Label: l + " (" + u.Path + ")",
+			Label: UnitLabel(u),
 			Data:  unitData(u),
 		})
 	}
@@ -313,8 +309,17 @@ func sameData(a, b map[string]string) bool {
 	return true
 }
 
+// UnitLabel is the one-line description of a systemd file's baseline item.
+func UnitLabel(u collect.Unit) string {
+	return label(unitLabel(unitData(u)) + " (" + u.Path + ")")
+}
+
 func unitData(u collect.Unit) map[string]string {
 	d := map[string]string{"name": u.Name, "path": u.Path, "exec_start": u.ExecStart, "exec_hash": short(u.ExecStart)}
+	if u.Commands != nil {
+		c := strings.Join(u.Commands, "; ")
+		d["commands"], d["commands_hash"] = c, short(c)
+	}
 	if u.Link != "" {
 		d["link"] = u.Link
 	}

@@ -1,7 +1,7 @@
 # Driftkey coverage
 
 What Driftkey has been run against, what it is written to handle, and what it
-misses. Last updated 2026-12-15.
+misses. Last updated 2026-12-22.
 
 ## Distributions
 
@@ -45,6 +45,7 @@ FreeBSD, macOS and Windows targets are not supported.
 | System cron (`/etc/crontab`, `/etc/cron.d`) | Yes | Yes | Yes | n/a | Code |
 | User crontabs | Yes | Yes | Yes | Yes | Code |
 | systemd services and timers | Yes | Yes | Yes | n/a | Code |
+| systemd drop-ins, socket and path units, all `Exec` lines, packaged units' commands, `/etc` and `/usr/lib` user folders, generators | Code | Code | Code | n/a | Code |
 | Init scripts (`/etc/init.d`, content hash only) | n/a | n/a | n/a | Yes | Code |
 | SSH `authorized_keys` | Yes | Yes | Yes | Yes | Code |
 | Startup files and sudo rules | Yes | Yes | Yes | Yes | Code |
@@ -84,6 +85,13 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   shell or hands one a network connection (P3, P5). It does not detect code injected into
   anonymous memory, memory that is both writable and executable, or a process whose
   program was hollowed out, and it does not scan for malware signatures.
+- Hidden processes (P9): Driftkey reports mounts over `/proc/<pid>`, and processes that a
+  cgroup lists and that open by number but are missing from the `/proc` listing. A kernel
+  rootkit that also filters direct opens is not detected, and neither is one that removes
+  the process from the cgroup lists. The cgroup comparison needs root and the host's PID
+  namespace; a scan without root, inside a container or on a host without cgroups (such as
+  Alpine) skips it and only looks at mounts.
+  Only mounts visible to the scanning session are seen.
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
   A program that overwrites its own environment, as Redis and some other servers do,
   hides its `LD_PRELOAD` setting from P8.
@@ -100,6 +108,12 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
 - Accounts from LDAP, SSSD or other directory services are not listed.
 - Not collected: `at` jobs, the scripts in `/etc/cron.hourly` and its
   siblings, `/etc/anacrontab`, and OpenRC runlevel settings.
+- systemd: only the `Exec` lines of unit and drop-in files are read. Timer schedules,
+  `Environment=` and other settings are not, and units are not merged the way systemd
+  merges them. Generators are read from the `/etc`, `/run` and `/usr/local` folders, not
+  from `/usr/lib`, and not from home folders. A scan reports an error when a folder has
+  more than 5000 unit files (200 generators), or a file has more than 32 `Exec` lines or
+  a command longer than 2048 characters.
 - `authorized_keys` is read only from the standard path in each home folder.
 - Accounts whose login shell is not POSIX-style (such as `csh`) may not work
   as the scanning user.

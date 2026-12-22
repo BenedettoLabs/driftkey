@@ -78,7 +78,7 @@ func newRootCmd() *cobra.Command {
 
 	root.PersistentFlags().StringVar(&opts.storePath, "store", "", "database file (default from config store.path; env DRIFTKEY_STORE)")
 
-	root.AddCommand(newScanCmd(opts), newUICmd(opts), newTriageCmd(opts), newBaselineCmd(opts), newHostsCmd(opts), newExplainCmd(opts), newInitCmd(opts), newSetupCmd(), newWatchCmd(opts), newAlertsCmd(opts), newIncidentsCmd(opts), newInvestigateCmd(opts), newAskCmd(opts), newMCPCmd(opts), newVersionCmd())
+	root.AddCommand(newScanCmd(opts), newUICmd(opts), newTriageCmd(opts), newBaselineCmd(opts), newHostsCmd(opts), newExplainCmd(opts), newInitCmd(opts), newSetupCmd(), newWatchCmd(opts), newAlertsCmd(opts), newIncidentsCmd(opts), newInvestigateCmd(opts), newAskCmd(opts), newSweepCmd(opts), newMCPCmd(opts), newVersionCmd())
 	return root
 }
 
@@ -102,6 +102,9 @@ func (o *globalOpts) load() (*config.Config, error) {
 	cfg, err := o.loadFile()
 	if err != nil {
 		return nil, err
+	}
+	for _, w := range cfg.Warnings {
+		fmt.Fprintf(os.Stderr, "Warning: config file: %s\n", w)
 	}
 	switch {
 	case o.storePath != "":

@@ -36,7 +36,7 @@ type FollowUpSpec struct {
 
 // FollowUps is the catalog, in the order it is offered.
 var FollowUps = []FollowUpSpec{
-	{ID: "file_info", Arg: ArgPath, Title: "File details", Purpose: "Owner, permissions, size, times, SHA-256 and the first bytes of a file (shows whether it is a program).", script: fileInfoScript},
+	{ID: "file_info", Arg: ArgPath, Title: "File details", Purpose: "Owner, permissions, size, times, SHA-256 and the first bytes of a file (shows whether it is a program). Links are not followed, and no bytes of secret files are shown.", script: fileInfoScript},
 	{ID: "file_head", Arg: ArgPath, Title: "Start of a text file", Purpose: "The first 4 KB of a regular file, such as a script, a cron file or a startup file. Secret files are refused.", script: fileHeadScript},
 	{ID: "dir_list", Arg: ArgDir, Title: "Directory listing", Purpose: "Every entry of a directory, hidden ones included, with owners and times.", script: dirListScript},
 	{ID: "package_owner", Arg: ArgPath, Title: "Owning package", Purpose: "Which installed package owns a file, if any. A program no package owns was put there by hand.", script: packageOwnerScript},
@@ -76,7 +76,11 @@ func FollowUp(id, arg string) (Command, error) {
 	if err := ValidArg(spec, arg); err != nil {
 		return Command{}, err
 	}
-	argv := []string{"sh", "-c", spec.script}
+	script := spec.script
+	if id == "file_info" && secretPath(arg) {
+		script = fileSecretScript
+	}
+	argv := []string{"sh", "-c", script}
 	if spec.Arg != ArgNone {
 		// $0 names the script in error messages; $1 is the argument.
 		argv = append(argv, "driftkey-"+spec.ID, arg)
@@ -164,20 +168,45 @@ func secretPath(p string) bool {
 // $1 is the validated argument. Output is capped with head so a huge file or
 // directory cannot flood the result.
 
-const fileInfoScript = `p=$1
-if [ ! -e "$p" ] && [ ! -L "$p" ]; then echo "not found: the file is gone"; exit 0; fi
-ls -ld -- "$p"
-stat -c "mode=%A owner=%U:%G size=%s modified=%y changed=%z" -- "$p" 2>/dev/null
-if [ -L "$p" ]; then echo "link to: $(readlink -- "$p")"; fi
-if [ -f "$p" ]; then
+// systemLinks is a step of the scripts below, after r is set to where $p
+// really leads. Links inside the system's own program folders (/bin is
+// /usr/bin on most distributions, /usr/bin/env may be a link) and /var/run
+// belong to root and cannot be redirected by a user, so a path that stays in
+// them counts as itself.
+const systemLinks = `case $p in
+  /bin/*|/sbin/*|/lib/*|/lib64/*|/usr/bin/*|/usr/sbin/*|/usr/lib/*|/usr/lib64/*)
+    case $r in /bin/*|/sbin/*|/lib/*|/lib64/*|/usr/bin/*|/usr/sbin/*|/usr/lib/*|/usr/lib64/*) r=$p;; esac;;
+  /var/run/*) if [ "$r" = "/run/${p#/var/run/}" ]; then r=$p; fi;;
+esac
+`
+
+const fileInfoScript = fileMetaScript + `if [ -f "$p" ]; then
+  r=$(readlink -f -- "$p" 2>/dev/null)
+` + systemLinks + `  if [ "$r" != "$p" ]; then echo "contents not read: links are not followed, and this leads to ${r:-an unknown place}; ask for that path instead"; exit 0; fi
   sha256sum -- "$p" 2>/dev/null | cut -c1-64 | sed "s/^/sha256=/"
   printf "first bytes: "; head -c 16 -- "$p" | od -An -tx1 | tr -s " " | head -n 2
 fi
 `
 
+// fileSecretScript is file_info for a secret file: no byte of it is shown.
+const fileSecretScript = fileMetaScript + `if [ -f "$p" ] && [ "$(readlink -f -- "$p" 2>/dev/null)" = "$p" ]; then
+  sha256sum -- "$p" 2>/dev/null | cut -c1-64 | sed "s/^/sha256=/"
+  echo "first bytes: not shown, the file may hold secrets"
+fi
+`
+
+const fileMetaScript = `p=$1
+if [ ! -e "$p" ] && [ ! -L "$p" ]; then echo "not found: the file is gone"; exit 0; fi
+ls -ld -- "$p"
+stat -c "mode=%A owner=%U:%G size=%s modified=%y changed=%z" -- "$p" 2>/dev/null
+if [ -L "$p" ]; then echo "link to: $(readlink -- "$p")"; fi
+`
+
 const fileHeadScript = `p=$1
 if [ -L "$p" ]; then echo "a link to $(readlink -- "$p"); links are not followed"; exit 0; fi
 if [ ! -f "$p" ]; then echo "not a regular file, or gone"; exit 0; fi
+r=$(readlink -f -- "$p" 2>/dev/null)
+` + systemLinks + `if [ "$r" != "$p" ]; then echo "not read: a linked folder leads to ${r:-an unknown place}; ask for that path instead"; exit 0; fi
 ls -l -- "$p"
 echo "-----"
 head -c 4096 -- "$p"

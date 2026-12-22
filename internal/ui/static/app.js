@@ -2730,11 +2730,102 @@
       el('summary', { text: 'Search without AI' }), form, out);
   }
 
+  // sweepCard looks for indicators from an alert in every stored scan.
+  var sweepState = { text: '', data: null, open: false, busy: false, err: '' };
+
+  function sweepCard() {
+    var st = sweepState;
+    var out = el('div', { class: 'ask-out' });
+    var input = el('textarea', { class: 'input sweep-input', rows: '4', 'aria-label': 'Indicators', spellcheck: 'false',
+      placeholder: '203.0.113[.]7, /tmp/.x, xmrig, SHA256:…', value: st.text, oninput: function () { st.text = input.value; } });
+    input.maxLength = 65536;
+    var button = el('button', { class: 'btn btn-primary', type: 'submit', text: 'Sweep' });
+    var form = el('form', { class: 'search-form', onsubmit: function (e) { e.preventDefault(); run(); } },
+      el('p', { class: 'muted small', text: 'Paste addresses, SHA-256 hashes, SSH key fingerprints, full paths, or process, account and service names. ' +
+        'This searches what earlier scans recorded. Nothing runs on a host.' }),
+      input, el('div', { class: 'search-row' }, button));
+
+    function draw() {
+      button.disabled = st.busy;
+      clear(out);
+      if (st.busy) out.appendChild(el('p', { class: 'muted', role: 'status', text: 'Searching stored scans…' }));
+      else if (st.err) out.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: st.err }));
+      else if (st.data) out.appendChild(sweepResultView(st.data));
+    }
+
+    function run() {
+      if (st.busy || !input.value.trim()) return;
+      st.busy = true; st.err = ''; st.data = null;
+      draw();
+      api('/api/sweep', { method: 'POST', body: { indicators: input.value } }).then(function (d) {
+        st.data = d;
+      }).catch(function (err) {
+        if (err.status === 401) { showAuthScreen(); return; }
+        st.err = err.message;
+      }).then(function () {
+        st.busy = false;
+        // The page may have been redrawn since the sweep started.
+        st.redraw();
+      });
+    }
+
+    st.redraw = draw;
+    draw();
+    return el('details', { class: 'card search-builder', open: st.open, ontoggle: function (e) { st.open = e.target.open; } },
+      el('summary', { text: 'Sweep for indicators' }), form, out);
+  }
+
+  // sweepResultView lists what each indicator matched, grouped by indicator.
+  function sweepResultView(d) {
+    var r = d.result || {};
+    var box = el('div', { class: 'ask-answer' });
+    (d.coverage || []).forEach(function (line) { box.appendChild(el('p', { class: 'muted small', text: String(line) })); });
+    box.appendChild(el('div', { class: 'item-actions' }, el('button', { class: 'btn btn-small', type: 'button', text: 'Download CSV', onclick: function () {
+      var url = URL.createObjectURL(new Blob([String(d.csv || '')], { type: 'text/csv' }));
+      var a = el('a', { });
+      a.href = url;
+      a.download = 'driftkey-sweep.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    } })));
+    var indicators = r.indicators || [];
+    if (indicators.length) {
+      var table = el('table', { class: 'data-table sweep-table' },
+        el('thead', null, el('tr', null, ['Host', 'Where', 'First seen', 'Last seen', 'Latest scan'].map(function (h) { return el('th', { text: h }); }))));
+      indicators.forEach(function (m) {
+        var body = el('tbody', null, el('tr', { class: 'sweep-group' }, el('th', { colspan: '5', scope: 'colgroup' },
+          el('span', { class: 'mono', text: String(m.value) }), ' ',
+          el('span', { class: 'muted', text: '(' + String(m.type) + '): ' + String(m.summary) }))));
+        (m.sightings || []).forEach(function (s) {
+          body.appendChild(el('tr', null,
+            el('td', null, el('a', { class: 'mono', href: hostHref(s.host), text: String(s.host) })),
+            el('td', null, el('span', { class: 'muted', text: String(s.kind).replace(/_/g, ' ') + ': ' }), el('span', { class: 'pre-text', text: String(s.where) })),
+            el('td', { class: 'muted', text: s.first_seen ? fmtTime(s.first_seen) : 'unknown' }),
+            el('td', { class: 'muted', text: s.last_seen ? fmtTime(s.last_seen) : 'unknown' }),
+            el('td', { text: s.baseline_only ? 'baseline record only' : s.in_latest_scan ? 'yes' : 'no' })));
+        });
+        if (m.capped) body.appendChild(el('tr', null, el('td', { colspan: '5', class: 'muted', text: 'More places matched than are listed. Every matching host is shown.' })));
+        table.appendChild(body);
+      });
+      box.appendChild(el('div', { class: 'table-wrap' }, table));
+    }
+    var skipped = r.not_searched || [];
+    if (skipped.length) {
+      box.appendChild(el('h3', { text: 'Not searched' }));
+      box.appendChild(el('ul', null, skipped.map(function (u) {
+        return el('li', null, el('span', { class: 'mono', text: String(u.input) }), ': ' + String(u.reason));
+      })));
+    }
+    return box;
+  }
+
   // pageAssistant is where every question about the fleet lands: asked here
   // with the built-in AI, with `driftkey ask`, or by an outside assistant
   // through `driftkey mcp`. Each topic shows its questions and answers, with
   // the lookups behind them folded away.
-  var TOOL_NAMES = { fleet_overview: 'Fleet overview', list_hosts: 'Listed hosts', get_host: 'Looked at a host', search_fleet: 'Searched the fleet',
+  var TOOL_NAMES = { fleet_overview: 'Fleet overview', list_hosts: 'Listed hosts', get_host: 'Looked at a host', search_fleet: 'Searched the fleet', sweep_indicators: 'Swept for indicators',
     list_incidents: 'Listed incidents', get_incident: 'Looked at an incident', incident_report: 'Drafted an incident report', save_answer: 'Saved an answer',
     ask: 'Asked the built-in AI', save_incident_story: 'Saved an incident story', save_check_review: 'Posted a verdict', save_host_profile: 'Described a host', save_triage: 'Posted triage advice', available_checks: 'Looked at follow-up checks', propose_checks: 'Proposed follow-up checks', get_check_results: 'Read check results' };
 
@@ -2759,6 +2850,7 @@
     m.appendChild(composer);
     var builder = el('div');
     m.appendChild(builder);
+    m.appendChild(sweepCard());
     var list = el('div', { class: 'topic-list', 'aria-live': 'polite' });
     m.appendChild(list);
     list.appendChild(el('p', { class: 'muted', role: 'status', text: 'Loading…' }));
@@ -3422,7 +3514,7 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
-  var CHECK_COUNT = 8;  // checks P1 to P8
+  var CHECK_COUNT = 9;  // checks P1 to P9
 
   var SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
 

@@ -93,7 +93,7 @@ are no findings, 2 when it reports findings, and 1 when the scan itself failed.
 | P5 | T1059.004 | critical (low for a Python or Perl script that a systemd socket unit starts to answer each connection) | shell, nc, socat, python or perl with stdin/stdout on a network socket (not a local one) |
 | N1 | T1571 | medium (high if the program runs from /tmp, /dev/shm, /var/tmp or was deleted) | new listening port compared with the baseline |
 | S1 | T1053.003 | high | new cron entry |
-| S2 | T1543.002 | high under /etc/systemd/system or a user directory, else medium | new or changed systemd unit |
+| S2 | T1543.002 | high under /etc/systemd/system or a user directory, for generators and for risky commands, else medium; a changed packaged unit is low (medium if it now runs something from an unusual folder); a new drop-in that runs nothing is low | new or changed systemd unit, socket, path unit, drop-in or generator, by the commands in its `Exec` lines |
 | S3 | T1098.004 | high | new SSH authorized key |
 | A1 | T1136.001 | high (critical for uid 0) | new local account |
 | X1 | T1036 | low | program running that was never seen on this host |
@@ -105,8 +105,9 @@ are no findings, 2 when it reports findings, and 1 when the scan itself failed.
 | P6 | T1055.008 | high on sshd, sudo and similar; medium; low for gdb and strace | process with a debugger attached |
 | P7 | T1055.001 | high (medium or low for runtimes, venvs and deploys) | process with a library loaded from a deleted file, a temporary or hidden folder, or memory |
 | P8 | T1574.006 | high (low for jemalloc and similar) | process started with `LD_PRELOAD` or `LD_AUDIT` in its own environment |
+| P9 | T1564, T1564.013 | critical | process hidden by a mount over its `/proc` entry, or in a cgroup but missing from the `/proc` listing (needs root and the host's PID namespace; a kernel rootkit that also blocks opening it by number is not detected) |
 
-P1-P8, S5 and A3's folder rule look at one scan. N1, S1-S4, S6, A1, A2, X1 and new
+P1-P9, S5 and A3's folder rule look at one scan. N1, S1-S4, S6, A1, A2, X1 and new
 set-user-id programs compare the scan with the host's baseline, so they only appear once a
 baseline exists.
 
@@ -146,6 +147,10 @@ driftkey baseline accept myserver   # after a change you made on purpose
 driftkey baseline show myserver     # items per kind and status
 driftkey hosts                      # last scan, active findings, items to review
 ```
+
+`baseline accept` leaves out items held as suspicious and high or critical alerts, and says
+how many it left. Decide those one by one with `driftkey triage <host>`;
+`driftkey baseline show <host>` lists every item and its status.
 
 `--format json` keeps its keys (`host`, `collected_at`, `counts`, `errors`, `findings`) and
 adds `mode`, `scan_id`, `baseline`, `items_added`, `removed` and `known_findings`.
@@ -281,6 +286,38 @@ auditd?", "which SSH keys are waiting for review?", "show high and critical aler
 AI, pass the search as JSON:
 `driftkey ask --query '{"kind":"user","since_days":7}'` (`driftkey ask --help` lists the fields).
 
+### Sweep for indicators
+
+Paste the indicators from an alert or a report and see which scanned hosts have ever shown
+them. The sweep reads the scans Driftkey already stored; nothing runs on a host.
+
+```sh
+driftkey sweep 203.0.113[.]7 /tmp/.x xmrig
+driftkey sweep --file iocs.txt --csv > sweep.csv     # or --json; --file - reads standard input
+```
+
+On the dashboard, open **Sweep for indicators** on the Assistant page. An assistant connected
+over MCP has the same search as `sweep_indicators`.
+
+- **What it takes**: IPv4 and IPv6 addresses and ranges, SHA-256 hashes, SSH key fingerprints
+  (`SHA256:...`), full paths, and process, account, service and module names. Separate them
+  with spaces, commas or new lines, at most 200 at a time (a path cannot hold a space).
+  `hxxp`, `[.]`, `(.)` and `[:]` are undone, and the address is taken from a URL or host:port.
+  Domain names and MD5 or SHA-1 hashes are not recorded, and are listed as not searched.
+- **Where it looks**: network connections and listening ports, running programs and their
+  command lines, scheduled jobs, services, startup files, programs that run with their owner's
+  rights, SSH keys, accounts, kernel modules, process memory findings and each host's baseline.
+  Only whole values match: `1.2.3.4` does not match `11.2.3.45`, and `ssh` does not match `sshd`.
+  File hashes are recorded only for startup files and sudo rules, not for every program.
+- **What you get**: for each indicator, the hosts, where it was seen, the first and last scan
+  that had it, and whether the latest scan did, plus what was searched and what could not be.
+  A miss reads "not seen in stored scans". It does not mean a host is clean.
+- **How far back**: scan details older than `store.retention` (90 days unless changed) are
+  deleted. After that, only what is still in a host's baseline can be found, marked
+  "baseline record only".
+- **In scripts**: the exit code is 0 when the sweep ran, whatever it found. With
+  `--fail-on-match` it is 3 if anything was seen. It is 1 if nothing could be searched.
+
 ### Connect any AI assistant (MCP)
 
 `driftkey mcp` serves Driftkey's records to any AI assistant that supports the Model
@@ -292,7 +329,7 @@ front ends. Run `driftkey mcp --setup` for the settings to paste into your clien
   on this computer only, and every request needs the token from the token file.
 
 The tools only read: `fleet_overview`, `list_hosts`, `get_host`, `search_fleet` (the same
-structured search the built-in AI uses), `list_incidents`, `get_incident`,
+structured search the built-in AI uses), `sweep_indicators`, `list_incidents`, `get_incident`,
 `incident_report`, `available_checks` and `get_check_results`. Nothing runs on a host and nothing changes.
 
 An assistant can also **propose** follow-up checks with `propose_checks` (for example,
