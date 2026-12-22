@@ -46,6 +46,8 @@ type Facts struct {
 	SUID        []SUIDFile    `json:"suid"`
 	// ProcMem lists what is odd about processes' memory and environment.
 	ProcMem []ProcAnomaly `json:"proc_memory,omitempty"`
+	// HiddenProcs lists signs of processes kept out of the process list.
+	HiddenProcs []HiddenProc `json:"hidden_processes,omitempty"`
 }
 
 // Options turns off the collectors that take the most time and work on a big
@@ -92,6 +94,7 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 	// Users first: the process list resolves uids with it.
 	step("users", func() (err error) { f.Users, err = Users(ctx, t); return })
 	step("processes", func() (err error) { f.Processes, err = Processes(ctx, t, f.Users); return })
+	step("hidden_processes", func() (err error) { f.HiddenProcs, err = HiddenProcesses(ctx, t); return })
 	step("sockets", func() (err error) { f.Sockets, err = Sockets(ctx, t); return })
 	step("cron", func() (err error) { f.Cron, err = Cron(ctx, t); return })
 	step("systemd", func() (err error) { f.Units, err = Units(ctx, t); return })
