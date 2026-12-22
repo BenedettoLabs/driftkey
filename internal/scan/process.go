@@ -221,7 +221,10 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		acceptedBefore[id] = s == store.StatusAccepted
 	}
 	delta := baseline.Diff(baseMap, current)
-	newHomes := homesOfNewAccounts(baseMap, delta.Added)
+	newHomes := map[string]bool{}
+	if covered[baseline.KindUser] { // else no account can be called new
+		newHomes = homesOfNewAccounts(baseMap, delta.Added)
+	}
 	// The files for new accounts are enough of an example for an account that
 	// is reported itself. For the others a person must have accepted them.
 	stockFor := func(it baseline.Item) func(string) (baseline.Item, bool) {

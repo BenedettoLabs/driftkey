@@ -134,7 +134,12 @@ func writeAI(w io.Writer, rep *agent.Report, target string) {
 	}
 	for _, f := range rep.Findings {
 		check, _, _ := strings.Cut(f.Key, ":")
-		fmt.Fprintf(&b, "\n  [%s] %s: %s\n", check, verdictLabels[f.Verdict], wrap(f.Explanation, "    "))
+		// Reports saved by an older version have no titles.
+		if f.Title != "" {
+			fmt.Fprintf(&b, "\n  [%s] %s\n    %s: %s\n", check, terminalSafe(f.Title), verdictLabels[f.Verdict], wrap(f.Explanation, "    "))
+		} else {
+			fmt.Fprintf(&b, "\n  [%s] %s: %s\n", check, verdictLabels[f.Verdict], wrap(f.Explanation, "    "))
+		}
 		for _, s := range f.NextSteps {
 			fmt.Fprintf(&b, "    - %s\n", s)
 		}

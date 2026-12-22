@@ -93,6 +93,7 @@ type Input struct {
 // check ID and title for findings without a key).
 type FindingNote struct {
 	Key         string   `json:"key"`
+	Title       string   `json:"title,omitempty"` // the finding's own, from the check
 	Verdict     string   `json:"verdict"`
 	Explanation string   `json:"explanation"`
 	NextSteps   []string `json:"next_steps"`
@@ -160,6 +161,13 @@ func Analyze(ctx context.Context, p ai.Provider, in Input) (*Report, error) {
 		rep.Findings = append(rep.Findings, FindingNote{Key: FindingID(f), Verdict: VerdictUnclear, NextSteps: []string{}, Explanation: noAnswer})
 	}
 	m.split(in, rep)
+	titles := map[string]string{}
+	for _, f := range in.Findings {
+		titles[FindingID(f)] = f.Title
+	}
+	for i, n := range rep.Findings {
+		rep.Findings[i].Title = titles[n.Key]
+	}
 	rep.Model = p.Name()
 	rep.CreatedAt = time.Now().UTC()
 	return rep, nil
