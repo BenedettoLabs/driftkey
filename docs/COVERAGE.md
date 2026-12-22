@@ -102,10 +102,14 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   can change those records too, or replace the tools that do the comparing, so a clean result
   is not proof. Not noticed: a command that is a link pointed somewhere else (dpkg and rpm), a
   program no package owns, packages without recorded hashes, settings files, kernel modules,
-  and scripts of Python, Perl and the like outside those folders. Not available on Arch and
+  helpers elsewhere in `/usr/lib` (such as `/usr/lib/apt/methods`), and scripts of Python, Perl
+  and the like outside those folders. Without root, programs that only root can read are not
+  compared. While root is installing packages, a file written in the last 15 minutes is left
+  out and the scan says so. Hosts with prelinked programs (some very old Red Hat systems) will
+  raise false alarms. Not available on Arch and
   other systems without dpkg, rpm or apk. It reads every such file once per scan at low
-  priority (1 to 4 seconds on the test machines) and stops after 30 seconds, programs first;
-  the scan says when it did not finish.
+  priority (up to 6 seconds on the test machines) and stops after about 35 seconds, with the
+  programs and libraries that guard the host first; the scan says when it did not finish.
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
   A program that overwrites its own environment, as Redis and some other servers do,
   hides its `LD_PRELOAD` setting from P8.

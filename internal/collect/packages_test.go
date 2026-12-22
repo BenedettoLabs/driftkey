@@ -25,7 +25,7 @@ func TestParseChangedPrograms(t *testing.T) {
 	if list, err := ParseChangedPrograms([]byte("#SKIP nodb\n#END\n")); err != nil || len(list) != 0 {
 		t.Errorf("nodb: %v %v", list, err)
 	}
-	for _, in := range []string{"#SKIP busy\n#END\n", "#SKIP tools\n#END\n", "#SKIP format\n#END\n", "#OK 3\n#CAP time\n#END\n", "#OK 3\n", ""} {
+	for _, in := range []string{"#CAP busy\n#END\n", "#CAP unread\n#END\n", "#SKIP tools\n#END\n", "#SKIP format\n#END\n", "#OK 3\n#CAP time\n#END\n", "#OK 3\n", ""} {
 		if _, err := ParseChangedPrograms([]byte(in)); err == nil {
 			t.Errorf("%q counts as a full comparison", in)
 		}

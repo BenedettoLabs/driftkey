@@ -5,16 +5,17 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
-// packageRoot runs the script against made-up package databases. Only the
-// databases are moved; paths in them point below the root by themselves.
+// packageRoot is a made-up system to run the script on.
 type packageRoot struct {
 	t    *testing.T
 	root string
@@ -41,17 +42,9 @@ func (r packageRoot) run(extra ...string) string {
 	if out, err := exec.Command("stat", "-c", "%s", "/").CombinedOutput(); err != nil {
 		r.t.Skipf("stat is not the Linux one: %s", out)
 	}
-	body := packagesScript
-	for _, d := range []string{"/var/lib/", "/lib/apk/", "/usr/lib/sysimage/"} {
-		body = strings.ReplaceAll(body, " "+d, " "+r.root+d)
-	}
-	// Files are looked up below the root: the lists are rewritten on their
-	// way to the hashing tool and back.
-	body = strings.ReplaceAll(body, `print \$2 \"  \" \$4`, `print \$2 \"  `+r.root+`\" \$4`)
-	body = strings.ReplaceAll(body, `print "bad\t" p`, `print "bad\t" substr(p, `+strconv.Itoa(len(r.root)+1)+`)`)
-	body = strings.ReplaceAll(body, `"$p" ]`, `"`+r.root+`$p" ]`)
-	for _, cmd := range []string{`readlink "$p"`, `readlink -f "$p"`, `"%s %Y %Z %u %a" "$p"`, `sha256sum < "$p"`, `head -c 4 "$p"`} {
-		body = strings.ReplaceAll(body, cmd, strings.Replace(cmd, `"$p"`, `"`+r.root+`$p"`, 1))
+	body := strings.Replace(packagesScript, "\nH=\n", "\nH="+r.root+"\n", 1)
+	if body == packagesScript {
+		r.t.Fatal("the script's root was not set")
 	}
 	for i := 0; i+1 < len(extra); i += 2 {
 		body = strings.ReplaceAll(body, extra[i], extra[i+1])
@@ -106,7 +99,7 @@ func TestPackagesScriptDpkg(t *testing.T) {
 	r.write("var/lib/dpkg/diversions", "/usr/bin/wrapped\n/usr/bin/wrapped.distrib\nb\n/usr/bin/by-hand\n/usr/bin/by-hand.real\n:\n")
 
 	out := r.run()
-	want := "/usr/bin/bad /usr/bin/tool /usr/lib/cargo/bin/coreutils/ls /usr/lib/x/security/pam_unix.so /usr/bin/by-hand"
+	want := "/usr/lib/cargo/bin/coreutils/ls /usr/lib/x/security/pam_unix.so /usr/bin/bad /usr/bin/by-hand /usr/bin/tool"
 	if got := changedPaths(out); got != want {
 		t.Errorf("changed:\n got %s\nwant %s\n%s", got, want, out)
 	}
@@ -118,8 +111,13 @@ func TestPackagesScriptDpkg(t *testing.T) {
 
 	// While packages are installed, a difference means nothing.
 	out = r.run("busy() {", "busy() { return 0")
-	if strings.Contains(out, "changed\t") || !strings.Contains(out, "#SKIP busy\n") {
-		t.Errorf("during an install:\n%s", out)
+	if strings.Contains(out, "changed\t") || !strings.Contains(out, "#CAP busy\n") {
+		t.Errorf("new files during an install:\n%s", out)
+	}
+	// But only for what was just written. An hour later it is reported.
+	out = r.run("busy() {", "busy() { return 0", "now=$(date +%s)", "now=$(($(date +%s) + 3600))")
+	if got := changedPaths(out); got != want {
+		t.Errorf("older files during an install: %s\n%s", got, out)
 	}
 }
 
@@ -143,7 +141,7 @@ func TestPackagesScriptApk(t *testing.T) {
 			"P:openssh-server\nF:usr/sbin\nM:0:0:755\nR:sshd\na:0:0:755\n"+sum("sshd")+"\n"+
 			"P:zlib\nF:usr/lib\nR:libz.so.1\n"+sum("libz.so.1.3")+"R:libz.so.1.3\n"+sum("zlib")+"R:libq.so.1\n"+sum("libq.so.1.0")+"\n")
 	out := r.run()
-	if got := changedPaths(out); got != "/usr/lib/libq.so.1 /usr/sbin/sshd" || !strings.Contains(out, "\topenssh-server\t") {
+	if got := changedPaths(out); got != "/usr/sbin/sshd /usr/lib/libq.so.1" || !strings.Contains(out, "\topenssh-server\t") {
 		t.Errorf("got %q\n%s", got, out)
 	}
 }
@@ -156,5 +154,114 @@ func TestPackagesScriptNoDatabase(t *testing.T) {
 	r.write("lib/apk/db/installed", "garbage\n")
 	if out := r.run("command -v rpm", "false"); out != "#SKIP format\n#END\n" {
 		t.Errorf("unreadable database: %q", out)
+	}
+}
+
+// dpkgHost makes a host with one package that holds these files as given.
+func dpkgHost(t *testing.T, files map[string]string) packageRoot {
+	r := packageRoot{t, t.TempDir()}
+	r.write("var/lib/dpkg/status", "x\n")
+	var sums strings.Builder
+	for p, content := range files {
+		r.write(p, content)
+		sums.WriteString(md5hex(content) + "  " + p + "\n")
+	}
+	r.write("var/lib/dpkg/info/pkg.md5sums", sums.String())
+	return r
+}
+
+// A user's program called dpkg must not silence anything.
+func TestPackagesScriptFakeDpkgProcess(t *testing.T) {
+	r := dpkgHost(t, map[string]string{"usr/sbin/sshd": "sshd"})
+	r.write("usr/sbin/sshd", "evil")
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("no sleep")
+	}
+	if out, _ := filepath.EvalSymlinks(sleep); filepath.Base(out) != "sleep" || os.Getuid() == 0 {
+		t.Skip("needs its own sleep program and a user that is not root")
+	}
+	bin, err := os.ReadFile(sleep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.write("tmp/dpkg", string(bin))
+	cmd := exec.Command(filepath.Join(r.root, "tmp/dpkg"), "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	if out := r.run(); changedPaths(out) != "/usr/sbin/sshd" {
+		t.Errorf("a fake dpkg hides sshd:\n%s", out)
+	}
+}
+
+// However many other files differ, those that guard the host are listed.
+func TestPackagesScriptFlood(t *testing.T) {
+	files := map[string]string{"usr/sbin/sshd": "sshd"}
+	for i := range 130 {
+		files["usr/bin/a"+strconv.Itoa(i)] = "tool"
+	}
+	r := dpkgHost(t, files)
+	for p := range files {
+		r.write(p, "changed")
+	}
+	out := r.run()
+	if got := strings.Fields(changedPaths(out)); len(got) != 101 || got[0] != "/usr/sbin/sshd" {
+		t.Errorf("%d listed, first %v", len(got), got[:min(len(got), 3)])
+	}
+	if !strings.Contains(out, "#CAP changed\n") || !strings.Contains(out, "#SET 130 ") {
+		t.Errorf("the rest are not mentioned:\n%s", out)
+	}
+}
+
+// Things that cannot be hashed are reported, and hold nothing up.
+func TestPackagesScriptOddFiles(t *testing.T) {
+	r := dpkgHost(t, map[string]string{"usr/sbin/sshd": "sshd", "usr/bin/tac": "tac", "usr/bin/big": "big", "usr/bin/ok": "ok"})
+	r.write("usr/sbin/sshd", "evil")
+	for _, p := range []string{"usr/bin/tac", "usr/bin/big"} {
+		if err := os.Remove(filepath.Join(r.root, p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := exec.Command("mkfifo", filepath.Join(r.root, "usr/bin/tac")).CombinedOutput(); err != nil {
+		t.Skipf("mkfifo: %s", out)
+	}
+	f, err := os.Create(filepath.Join(r.root, "usr/bin/big"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(f.Truncate(1<<40), f.Close()); err != nil {
+		t.Skip(err)
+	}
+	start := time.Now()
+	out := r.run()
+	if got := changedPaths(out); got != "/usr/sbin/sshd /usr/bin/big /usr/bin/tac" || strings.Count(out, "\todd\n") != 2 ||
+		!strings.Contains(out, "#OK 1\n") || time.Since(start) > 10*time.Second {
+		t.Errorf("%s in %s\n%s", got, time.Since(start), out)
+	}
+}
+
+// A comparison that did not take place must not look like a clean one.
+func TestPackagesScriptBrokenTool(t *testing.T) {
+	r := dpkgHost(t, map[string]string{"usr/sbin/sshd": "sshd"})
+	if out := r.run("32:md5sum", "32:false", `u="$(id -u)"`, "u=0"); !strings.Contains(out, "#CAP unread\n") {
+		t.Errorf("a failing hash tool: %q", out)
+	}
+	if out := r.run(); out != "#OK 1\n#END\n" {
+		t.Errorf("clean: %q", out)
+	}
+}
+
+// dpkg can be told that another package's file takes this place. That
+// package has to exist and account for the file.
+func TestPackagesScriptMadeUpDiversion(t *testing.T) {
+	r := dpkgHost(t, map[string]string{"usr/sbin/sshd": "sshd", "usr/lib/libz.so.1.1.1k": "z"})
+	r.write("usr/sbin/sshd.distrib", "sshd")
+	r.write("usr/sbin/sshd", "evil")
+	r.write("usr/lib/libz.so.1.1.1k", "evil")
+	r.write("var/lib/dpkg/diversions", "/usr/sbin/sshd\n/usr/sbin/sshd.distrib\nopenssh-extras\n")
+	if out := r.run(); changedPaths(out) != "/usr/sbin/sshd /usr/lib/libz.so.1.1.1k" || !strings.Contains(out, "\t/usr/sbin/sshd.distrib\t") {
+		t.Errorf("got:\n%s", out)
 	}
 }

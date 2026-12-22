@@ -20,7 +20,7 @@ func TestChangedProgram(t *testing.T) {
 		{collect.ChangedProgram{Path: "/usr/lib/x86_64-linux-gnu/libkeyutils.so.1.10", Kind: "elf"}, Critical},
 		{collect.ChangedProgram{Path: "/usr/bin/gzip", Kind: "elf"}, High},
 		{collect.ChangedProgram{Path: "/usr/bin/pam_helper", Kind: "elf"}, High},
-		{collect.ChangedProgram{Path: "/usr/bin/pdf2ps", Kind: "script"}, Medium},
+		{collect.ChangedProgram{Path: "/usr/bin/pdf2ps", Kind: "script"}, High},
 		{collect.ChangedProgram{Path: "/usr/sbin/initctl", MovedTo: "/usr/sbin/initctl.real", Kind: "elf"}, Medium},
 		{collect.ChangedProgram{Path: "/usr/sbin/sshd", MovedTo: "/usr/sbin/sshd.real", Kind: "script"}, Critical},
 	} {
@@ -29,6 +29,10 @@ func TestChangedProgram(t *testing.T) {
 		if len(got) != 1 || got[0].Severity != c.want || got[0].Evidence["path"] != c.p.Path {
 			t.Errorf("%s: %+v, want %s", c.p.Path, got, c.want)
 		}
+	}
+	odd := changedProgram{}.Run(collect.Facts{Changed: []collect.ChangedProgram{{Path: "/usr/bin/tac", Kind: "odd"}}})
+	if len(odd) != 1 || odd[0].Severity != High || !strings.Contains(odd[0].Title, "not an ordinary") {
+		t.Errorf("a pipe in place of a program: %+v", odd)
 	}
 	if got := (changedProgram{}).Run(collect.Facts{}); len(got) != 0 {
 		t.Errorf("nothing changed: %v", got)
@@ -56,6 +60,11 @@ func TestChangedProgramMany(t *testing.T) {
 	if len(got) != 2 || got[0].Severity != Critical || got[1].Evidence["count"] != "60" {
 		t.Fatalf("got %+v", got)
 	}
+	f.Changed[1].Set = "more changed, not listed"
+	if again := (changedProgram{}).Run(f); again[1].Key == got[1].Key {
+		t.Error("a change among those not listed keeps the key")
+	}
+	f.Changed[1].Set = ""
 	f.Changed[5].SHA256 = "other"
 	if again := (changedProgram{}).Run(f); again[1].Key == got[1].Key {
 		t.Error("another change under the same key")

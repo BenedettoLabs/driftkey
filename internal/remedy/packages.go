@@ -1,5 +1,7 @@
 package remedy
 
+import "strings"
+
 // changedProgramGuide is the response guide for S8, a program that differs
 // from its package.
 func changedProgramGuide(e map[string]string) *Guide {
@@ -29,7 +31,7 @@ func changedProgramGuide(e map[string]string) *Guide {
 		Verify: "Rescan the host: the finding should be gone.",
 		Note:   "The host's own tools may lie if they were replaced too. Compare the file on another machine when you can.",
 	}
-	if pkg != "" {
+	if pkg != "" && !strings.HasPrefix(pkg, "-") { // never an option
 		g.Contain = append(g.Contain, Step{Text: "If the cause was harmless, put the packaged file back.",
 			Command: "sudo apt-get install --reinstall " + q(pkg) + " || sudo dnf reinstall " + q(pkg) + " || sudo apk fix " + q(pkg)})
 	}

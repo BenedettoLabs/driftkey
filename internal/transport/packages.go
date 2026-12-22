@@ -1,26 +1,48 @@
 package transport
 
+// GuardPrograms check who may log in, or are what people use to look for an
+// intruder. GuardLibraries are the starts of names of libraries that most
+// programs, or those that log people in, load. Replacing one gives a way in or
+// hides one, so they are compared first and always listed.
+const (
+	GuardPrograms = "sshd|sshd-session|sshd-auth|ssh|scp|sftp-server|su|sudo|doas|login|passwd|chpasswd|unix_chkpwd|sulogin|agetty|" +
+		"cron|crond|atd|init|systemd|systemd-logind|sh|bash|dash|ash|busybox|coreutils|" +
+		"ls|ps|top|htop|ss|netstat|lsof|ip|ifconfig|find|grep|cat|stat|awk|gawk|mawk|md5sum|sha1sum|sha256sum|dpkg|rpm|apk|" +
+		"w|who|last|lastlog|journalctl|systemctl|auditd|auditctl|rsyslogd|lsmod|kmod"
+	GuardLibraries = "libc.so|libc-2|ld-linux|ld-musl|libpam.so|libpam_|libkeyutils.so|libselinux.so|libcrypto.so|libaudit.so|liblzma.so|libsystemd.so|libnss_"
+)
+
 // packagesScript compares installed programs and libraries with the hashes in
-// the host's own package database (dpkg, rpm or apk). It writes nothing and
-// runs at low priority. One tab-separated line per file that differs:
+// the host's own package database (dpkg, rpm or apk). It writes no files (rpm
+// itself may touch its index) and runs at low priority. One tab-separated line
+// per file that differs:
 //
 //	changed  path  real-path  package  moved-to  size  mtime  ctime  uid  mode  sha256  kind
 //
-// where kind is elf, script or other, and moved-to is set when someone told
-// dpkg by hand to keep the package's own file elsewhere. "#OK <n>" counts the
-// files that match, "#SKIP <reason>" says why nothing was compared, "#CAP
-// <what>" that a limit was hit, and "#END" comes last.
+// where kind is elf, script, other, or odd for something that is no regular
+// file or far too big, which is not read. moved-to is set when dpkg was told to
+// keep the package's own file elsewhere and no package accounts for the file
+// in its place. "#OK <n>" counts the files that match, "#SET <n> <hash>" covers
+// the paths of all that differ, "#SKIP <reason>" says why nothing was compared,
+// "#CAP <what>" that some were not, and "#END" comes last.
 //
 // Compared are the files in the bin and sbin folders, also those below
 // /usr/lib, PAM modules, the programs of systemd, OpenSSH and sudo,
-// /usr/libexec, and shared libraries; programs first, in case the time runs out. A path owned by two
-// packages is fine when it matches either. Missing files are not reported.
+// /usr/libexec, and shared libraries, the most important first in case the
+// time runs out. A path owned by two packages is fine when it matches either.
+// Missing files are not reported.
+//
+// A file written in the last 15 minutes is left out, with "#CAP busy", while
+// root is running a package manager or the database changes. Older ones never
+// are, so running something called dpkg hides nothing.
 //
 // The hashes come from the host, so someone with root can change them too.
 const packagesScript = cfunc + `LC_ALL=C; export LC_ALL
+# H is always empty; tests set it to try a made-up system.
+H=
 T=$(printf "\t")
 M=
-for d in bin sbin lib lib32 lib64 libx32; do if [ -L "/$d" ]; then M="$M $d"; fi; done
+for d in bin sbin lib lib32 lib64 libx32; do if [ -L "$H/$d" ]; then M="$M $d"; fi; done
 
 # Each line of the list is: rank, hash, package, path.
 common=$(cat <<"AWK"
@@ -28,15 +50,19 @@ function norm(p,  d) {
   d = substr(p, 2); sub(/\/.*/, "", d)
   return index(m " ", " " d " ") ? "/usr" p : p
 }
-function rank(p) {
-  if (p ~ /[\001-\037\\]/) return 0
-  if (p ~ /^(\/usr)?\/s?bin\/[^\/]+$/) return 1
+function rank(p,  f, i, n, g) {
+  if (p ~ /[\001-\040\042\047\\]/) return 0
+  f = p; sub(/.*\//, "", f)
   if (p ~ /\/security\/pam_[^\/]*\.so$/) return 1
-  if (p ~ /^(\/usr)?\/lib(exec)?\/(systemd|openssh|sudo)\/[^\/]+$/) return 1
-  if (p ~ /^(\/usr)?\/lib\/systemd\/(system|user)-[a-z-]+\/[^\/]+$/) return 1
-  if (p ~ /^\/usr\/lib(64)?\/(.*\/)?s?bin\//) return 1
-  if (p ~ /^(\/usr)?\/lib(32|64|x32)?\/.*\.so(\.[0-9.]+)?$/) return 2
-  if (p ~ /^\/usr\/libexec\//) return 2
+  if (p ~ /^(\/usr)?\/s?bin\/[^\/]+$/ || p ~ /^(\/usr)?\/lib(exec)?\/(systemd|openssh|sudo)\/[^\/]+$/ || p ~ /^\/usr\/lib(64)?\/(.*\/)?s?bin\//)
+    return index("|` + GuardPrograms + `|", "|" f "|") ? 1 : 2
+  if (p ~ /^(\/usr)?\/lib\/systemd\/(system|user)-[a-z-]+\/[^\/]+$/) return 2
+  if (p ~ /^(\/usr)?\/lib(32|64|x32)?\/.*\.so(\.[0-9][0-9A-Za-z._-]*)?$/) {
+    n = split("` + GuardLibraries + `", g, "|")
+    for (i = 1; i <= n; i++) if (index(f, g[i]) == 1) return 1
+    return 3
+  }
+  if (p ~ /^\/usr\/libexec\//) return index("|` + GuardPrograms + `|", "|" f "|") ? 1 : 3
   return 0
 }
 function add(h, pkg, p,  r) {
@@ -51,16 +77,16 @@ FILENAME ~ /\/diversions$/ {
   else if (FNR % 3 == 2) to = norm($0)
   else {
     moved[from] = to; by[from] = $0
-    if ($0 == ":" && rank(from)) print "0\t-\t" to "\t" from
   }
   next
 }
 FNR == 1 { pkg = FILENAME; sub(/.*\//, "", pkg); sub(/\.md5sums$/, "", pkg); sub(/:.*/, "", pkg) }
 {
   p = substr($0, 35); sub(/^\.?\//, "", p); p = norm("/" p)
-  if ((p in moved) && by[p] != pkg) p = moved[p]
+  if (p in moved) { if (by[p] == pkg) has[p] = 1; else p = moved[p] }
   if (length($1) == 32) add($1, pkg, p)
 }
+END { for (p in moved) if (!(p in has) && rank(p)) print "0\t-\t" moved[p] "\t" p }
 AWK
 )
 rpm=$(cat <<"AWK"
@@ -87,106 +113,155 @@ BEGIN { b = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" }
 AWK
 )
 join=$(cat <<"AWK"
+/^#N / { want += $2; next }
 /^#RC / {
   if ($2 == 124 || $2 == 137 || $2 == 143) late = 1
-  if ($2 == 126 || $2 == 127) print "#SKIP tools"
+  if ($2 == 126 || $2 == 127) broken = 1
   next
 }
-/: OK$/ { p = substr($0, 1, length($0) - 4); if (!(p in ok)) n++; ok[p] = 1; next }
-/: FAILED$/ { bad[substr($0, 1, length($0) - 8)] = 1 }
+/^odd\t/ { bad[substr($0, 5)] = "odd"; next }
+/: OK$/ { got++; p = substr($0, length(h) + 1, length($0) - 4 - length(h)); if (!(p in ok)) n++; ok[p] = 1; next }
+/: FAILED$/ { got++; p = substr($0, length(h) + 1, length($0) - 8 - length(h)); if (!(p in bad)) bad[p] = "bad" }
 END {
   print "#OK " n + 0
   if (late) print "#CAP time"
-  for (p in bad) if (!(p in ok)) print "bad\t" p
+  else if (broken || (got < want && u == 0)) print "#CAP unread"
+  else if (got < want) print "#CAP noroot"
+  for (p in bad) if (!(p in ok)) print bad[p] "\t" p
 }
 AWK
 )
 
 # stamp changes when packages are installed or removed.
 stamp() {
-  stat -c "%n %Y %Z" /var/lib/dpkg/info /var/lib/dpkg/status /lib/apk/db/installed \
-    /var/lib/rpm/Packages /var/lib/rpm/Packages.db /var/lib/rpm/rpmdb.sqlite \
-    /usr/lib/sysimage/rpm/Packages.db /usr/lib/sysimage/rpm/rpmdb.sqlite 2>/dev/null
+  stat -c "%n %Y %Z" "$H/var/lib/dpkg/info" "$H/var/lib/dpkg/status" "$H/lib/apk/db/installed" \
+    "$H/var/lib/rpm/Packages" "$H/var/lib/rpm/Packages.db" "$H/var/lib/rpm/rpmdb.sqlite" \
+    "$H/usr/lib/sysimage/rpm/Packages.db" "$H/usr/lib/sysimage/rpm/rpmdb.sqlite" 2>/dev/null
 }
 busy() {
   if [ "$(stamp)" != "$S" ]; then return 0; fi
   for d in /proc/[0-9]*; do
     n=; read -r n 2>/dev/null < "$d/comm"
-    case $n in dpkg|rpm|dnf|dnf5|yum|microdnf|zypper|apk) return 0;; esac
+    case $n in dpkg|rpm|dnf|dnf5|yum|microdnf|zypper|apk) ;; *) continue;; esac
+    while read -r a u x; do
+      if [ "$a" = Uid: ] && [ "$u" = 0 ]; then return 0; fi
+    done 2>/dev/null < "$d/status"
   done
   return 1
 }
+# low runs a command at low priority within what is left of 35 seconds.
+low() {
+  t=$((35 - $(date +%s) + D))
+  if [ "$t" -lt 2 ]; then t=2; fi
+  if [ "$t" -gt 35 ]; then t=35; fi
+  if command -v timeout >/dev/null 2>&1; then set -- timeout "$t" "$@"; fi
+  if command -v nice >/dev/null 2>&1; then set -- nice -n 19 "$@"; fi
+  if command -v ionice >/dev/null 2>&1; then set -- ionice -c 2 -n 7 "$@"; fi
+  "$@"
+}
 
-if ! { command -v awk && command -v sort && command -v stat && command -v sha256sum; } >/dev/null 2>&1; then
+if ! { command -v awk && command -v sort && command -v stat && command -v xargs && command -v sha256sum; } >/dev/null 2>&1; then
   printf "#SKIP tools\n#END\n"; exit 0
 fi
+D=$(date +%s)
 S=$(stamp)
 K=; L=
-if [ -d /var/lib/dpkg/info ] && [ -s /var/lib/dpkg/status ]; then
+if [ -d "$H/var/lib/dpkg/info" ] && [ -s "$H/var/lib/dpkg/status" ]; then
   K=dpkg
-  set -- /var/lib/dpkg/info/*.md5sums
-  if [ -f /var/lib/dpkg/diversions ]; then set -- /var/lib/dpkg/diversions "$@"; fi
+  set -- "$H"/var/lib/dpkg/info/*.md5sums
+  if [ -f "$H/var/lib/dpkg/diversions" ]; then set -- "$H/var/lib/dpkg/diversions" "$@"; fi
   L=$(awk -v m="$M" "$common$dpkg" "$@" 2>/dev/null | sort -u)
-elif [ -f /lib/apk/db/installed ]; then
+elif [ -f "$H/lib/apk/db/installed" ]; then
   K=apk
-  L=$(awk -v m="$M" "$common$apk" /lib/apk/db/installed 2>/dev/null | sort -u)
+  L=$(awk -v m="$M" "$common$apk" "$H/lib/apk/db/installed" 2>/dev/null | sort -u)
 elif command -v rpm >/dev/null 2>&1; then
   K=rpm
-  L=$(rpm -qa --qf "[%{FILEDIGESTS}\t%{FILEVERIFYFLAGS}\t%{FILEFLAGS}\t%{=NAME}\t%{FILENAMES}\n]" 2>/dev/null | awk -v m="$M" "$common$rpm" | sort -u)
+  L=$(low rpm -qa --qf "[%{FILEDIGESTS}\t%{FILEVERIFYFLAGS}\t%{FILEFLAGS}\t%{=NAME}\t%{FILENAMES}\n]" 2>/dev/null | awk -v m="$M" "$common$rpm" | sort -u)
 fi
 if [ -z "$K" ]; then printf "#SKIP nodb\n#END\n"; exit 0; fi
 if [ -z "$L" ]; then printf "#SKIP format\n#END\n"; exit 0; fi
 
-N=
-if command -v timeout >/dev/null 2>&1; then N="timeout 30"; fi
-if command -v nice >/dev/null 2>&1; then N="$N nice -n 19"; fi
-if command -v ionice >/dev/null 2>&1; then N="$N ionice -c 2 -n 7"; fi
-B=$(for k in 32:md5sum 64:sha256sum 40:sha1sum; do
-  l=$(printf "%s\n" "$L" | awk -F "\t" -v n="${k%:*}" "\$1 > 0 && length(\$2) == n { print \$2 \"  \" \$4 }")
-  if [ -z "$l" ]; then continue; fi
-  printf "%s\n" "$l" | { $N "${k#*:}" -c - 2>/dev/null; printf "#RC %s\n" "$?"; }
-done | awk "$join")
-B="$B
-$(printf "%s\n" "$L" | awk -F "\t" "\$1 == 0 { print \"moved\\t\" \$4 \"\\t\" \$3 }")"
+# Paths have no spaces or quotes (see rank), so xargs keeps them whole.
+R=$(printf "%s\n" "$L" | awk -F "\t" -v h="$H" "{ print h \$4 }" | sort -u | xargs stat -L -c "%f %s %n" 2>/dev/null)
+G=$(printf "%s\n" "$R" | awk "substr(\$1, 1, 1) == \"8\" && length(\$1) == 4 && \$2 < 536870912 { print \"f \" \$3; next } NF == 3 { print \"o \" \$3 }")
+pick=$(cat <<"AWK"
+$0 == "=" { second = 1; next }
+!second { split($0, x, " "); is[substr(x[2], length(h) + 1)] = x[1]; next }
+$1 > 0 && is[$4] == "o" && what == "odd" { print "odd\t" $4 }
+$1 > 0 && is[$4] == "f" && length($2) == what && ($1 == 1) == (first == 1) { print $2 "  " h $4 }
+AWK
+)
+# from gives awk both lists, the file states first.
+from() { { printf "%s\n" "$G"; printf "=\n"; printf "%s\n" "$L"; } | awk -F "\t" -v h="$H" -v what="$1" -v first="$2" "$pick"; }
+B=$({
+  from odd 0
+  for first in 1 0; do for k in 32:md5sum 64:sha256sum 40:sha1sum; do
+    l=$(from "${k%:*}" "$first")
+    if [ -z "$l" ]; then continue; fi
+    printf "#N %s\n" "$(printf "%s\n" "$l" | wc -l)"
+    printf "%s\n" "$l" | { low "${k#*:}" -c - 2>/dev/null; printf "#RC %s\n" "$?"; }
+  done; done
+} | awk -v h="$H" -v u="$(id -u)" "$join")
 
-O=$(printf "%s\n" "$B" | sort | {
+busy; W=$?; Q=
+now=$(date +%s)
+# Each line is: rank, what, path, moved-to, hash in the database, package.
+order=$(cat <<"AWK"
+$0 == "=" { second = 1; next }
+!second { if (substr($0, 1, 1) == "#") print "0\t" $0; else kind[$2] = $1; next }
+$1 == 0 { print rank($4) "\tmoved\t" $4 "\t" $3 "\t-\t-"; next }
+($4 in kind) && !($4 in done) { done[$4] = 1; print $1 "\t" kind[$4] "\t" $4 "\t-\t" $2 "\t" $3 }
+AWK
+)
+O=$({ printf "%s\n" "$B"; printf "=\n"; printf "%s\n" "$L"; } | awk -F "\t" -v m="$M" "$common$order" | sort -t "$T" -k1,1n -k3,3)
+printf "%s\n" "$O" | awk -F "\t" "\$1 > 1 && \$2 == \"bad\" { print \$3 }" | {
+  x=$(cat); if [ -n "$x" ]; then
+    printf "#SET %s " "$(printf "%s\n" "$x" | wc -l | tr -d " ")"; x=$(printf "%s\n" "$x" | sha256sum); printf "%s\n" "${x%% *}"
+  fi
+}
+printf "%s\n" "$O" | {
   i=0
-  while IFS=$T read -r a p to; do
-    case $a in
-      ("") continue;;
-      ("#"*) printf "%s\n" "$a"; continue;;
-    esac
-    pkg=; h=
-    if [ "$a" = bad ]; then
-      pkg=$(printf "%s\n" "$L" | awk -F "\t" -v p="$p" "\$4 == p { print \$2 \" \" \$3; exit }")
-      h=${pkg%% *}; pkg=${pkg#* }
-    fi
-    if [ "$K" = apk ] && [ -L "$p" ]; then
+  while IFS=$T read -r rank a p to g pkg; do
+    case $a in "#"*) printf "%s\n" "$a"; continue;; "") continue;; esac
+    if [ "$to" = - ]; then to=; fi
+    if [ "$pkg" = - ]; then pkg=; fi
+    if [ "$K" = apk ] && [ -L "$H$p" ]; then
       # apk keeps the hash of where a link points.
-      l=$(readlink "$p"; printf x); l=${l%x}; l=${l%?}
-      x=$(printf %s "$l" | sha1sum); if [ "${x%% *}" = "$h" ]; then continue; fi
+      l=$(readlink "$H$p"; printf x); l=${l%x}; l=${l%?}
+      x=$(printf %s "$l" | sha1sum); if [ "${x%% *}" = "$g" ]; then continue; fi
     fi
-    if ! [ -f "$p" ]; then continue; fi
-    i=$((i+1))
-    if [ "$i" -gt 100 ]; then printf "#CAP changed\n"; break; fi
-    set -- $(stat -L -c "%s %Y %Z %u %a" "$p" 2>/dev/null)
-    x=$(sha256sum < "$p" 2>/dev/null)
-    case $(head -c 4 "$p" 2>/dev/null | od -An -tx1 | tr -d " \n") in
-      (7f454c46) k=elf;;
-      (2321*) k=script;;
-      (*) k=other;;
-    esac
-    v=$(readlink -f "$p" 2>/dev/null); c; r=$v
+    r=$(readlink -f "$H$p" 2>/dev/null); r=${r#"$H"}
+    if [ "$a" = moved ]; then
+      if ! [ -e "$H$p" ]; then continue; fi
+      # A link to a file that a package does account for is compared there.
+      if [ -L "$H$p" ] && printf "%s\n" "$L" | awk -F "\t" -v r="$r" "\$1 > 0 && \$4 == r { f = 1 } END { exit !f }"; then continue; fi
+      if ! [ -f "$H$p" ]; then a=odd; fi
+    fi
+    set -- $(stat -L -c "%s %Y %Z %u %a" "$H$p" 2>/dev/null)
+    if [ "$#" != 5 ]; then continue; fi
+    if [ "$W" = 0 ] && [ "$((now - $3))" -lt 900 ]; then Q=1; continue; fi
+    if [ "$rank" != 1 ]; then
+      i=$((i+1))
+      if [ "$i" -gt 100 ]; then printf "#CAP changed\n"; break; fi
+    fi
+    if [ "$a" = odd ]; then k=odd; x=
+    else
+      x=$(low sha256sum < "$H$p" 2>/dev/null)
+      case $(head -c 4 "$H$p" 2>/dev/null | od -An -tx1 | tr -d " \n") in
+        7f454c46) k=elf;;
+        2321*) k=script;;
+        *) k=other;;
+      esac
+    fi
+    v=$r; c; r=$v
     v=$p; c; p=$v
     v=$pkg; c; pkg=$v
     v=$to; c
     printf "changed\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" "$p" "$r" "$pkg" "$v" "$1" "$2" "$3" "$4" "$5" "${x%% *}" "$k"
   done
-})
-case $O in
-  *"changed$T"*) if busy; then O="#SKIP busy"; fi;;
-esac
-printf "%s\n#END\n" "$O"
+  if [ -n "$Q" ]; then printf "#CAP busy\n"; fi
+}
+printf "#END\n"
 `
 
 // ChangedPrograms lists installed programs and libraries that differ from
