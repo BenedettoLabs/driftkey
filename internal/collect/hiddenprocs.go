@@ -43,13 +43,12 @@ func HiddenProcesses(ctx context.Context, t transport.Transport) ([]HiddenProc, 
 }
 
 // hiddenSkips are the reasons that make a scan incomplete. The script also
-// skips the cgroup comparison without root ("root") and inside a container
-// ("pidns"). Those are not errors: they hold for every scan of such a host, so
+// skips the cgroup comparison without root ("root"), inside a container
+// ("pidns") and on hosts without cgroups ("nocgroup", as on Alpine). Those are not errors: they hold for every scan of such a host, so
 // they would keep it from ever showing that something is gone. Losing root
 // between scans is handled by the scan itself.
 var hiddenSkips = map[string]string{
 	"tools":     "processes were not compared with cgroups: awk, find or grep is missing on the host",
-	"nocgroup":  "processes were not compared with cgroups: no cgroup process lists found",
 	"mountinfo": "mounts over /proc were not checked: /proc/self/mountinfo cannot be read",
 }
 
