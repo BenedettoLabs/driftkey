@@ -49,12 +49,16 @@ type HostLogins struct {
 	Note    string     `json:"note,omitempty"`
 	Logins  []LoginRow `json:"logins"`
 	Omitted int        `json:"omitted,omitempty"`
+	// Failures counts the wrong passwords in the log, from Addresses
+	// addresses.
+	Failures  int `json:"failures,omitempty"`
+	Addresses int `json:"addresses,omitempty"`
 }
 
 // LoginsAround picks the logins of a host's log that matter to an incident,
 // those that stand out first.
 func LoginsAround(inc Incident, target string, after, before time.Time, log collect.LoginLog) HostLogins {
-	out := HostLogins{Target: target, After: after, Before: before, LogFrom: log.From, Note: log.Note, Logins: []LoginRow{}}
+	out := HostLogins{Target: target, After: after, Before: before, LogFrom: log.From, Note: log.Note, Failures: log.Failures, Addresses: log.Addresses, Logins: []LoginRow{}}
 	keys, addrs, guessed := map[string]bool{}, map[string]bool{}, map[[2]string]bool{}
 	for _, e := range inc.Members() {
 		if e.Source == "finding" && e.Kind == "L1" {

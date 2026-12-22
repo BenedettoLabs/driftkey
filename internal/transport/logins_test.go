@@ -154,3 +154,19 @@ func TestLoginsScriptFiles(t *testing.T) {
 		t.Errorf("control characters:\n%q", out)
 	}
 }
+
+func TestLoginsScriptAddressFlood(t *testing.T) {
+	var b strings.Builder
+	at := time.Now().Add(-48 * time.Hour).Unix()
+	for i := range 21000 {
+		fmt.Fprintf(&b, "%d h sshd[1]: Failed password for x from 10.%d.%d.%d port 1 ssh2\n", at, i>>16, i>>8&255, i&255)
+	}
+	at += 8 * 3600
+	for i := range 12 {
+		fmt.Fprintf(&b, "%d h sshd[1]: Failed password for x from 203.0.113.5 port 1 ssh2\n", at+int64(i))
+	}
+	fmt.Fprintf(&b, "%d h sshd[1]: Accepted password for x from 203.0.113.5 port 1 ssh2\n", at+20)
+	if out := runLogins(t, nil, b.String()); !strings.Contains(out, "guess\tx\t203.0.113.5\t") || !strings.Contains(out, "#CAP\n") {
+		t.Errorf("got\n%s", out)
+	}
+}

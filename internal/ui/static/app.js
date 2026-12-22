@@ -3333,7 +3333,8 @@
                   (l.count > 1 ? ', ' + fmtTime(l.first) + ' to ' + fmtTime(l.last) : ', ' + fmtTime(l.last)) }),
                 l.key ? el('div', { class: 'muted mono', text: String(l.key) }) : null);
             })) : el('p', { class: 'muted small', text: 'No SSH logins in that time.' }),
-            h.omitted ? el('p', { class: 'muted small', text: 'And ' + h.omitted + ' more.' }) : null);
+            h.omitted ? el('p', { class: 'muted small', text: 'And ' + h.omitted + ' more.' }) : null,
+            h.failures ? el('p', { class: 'muted small', text: 'The whole log also has ' + plural(h.failures, 'wrong password') + ' from ' + (h.addresses === 1 ? '1 address' : (h.addresses || 0) + (h.addresses >= 20000 ? ' or more' : '') + ' addresses') + '.' }) : null);
         }));
     }
 

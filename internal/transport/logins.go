@@ -43,7 +43,7 @@ function when(  p, d, z, s, y, m) {
   return days(y, m, $2 + 0) * 86400 + clock($3) - off
 }
 function zone(z,  s) { s = substr(z, 2, 2) * 3600 + substr(z, 4, 2) * 60; return substr(z, 1, 1) == "-" ? -s : s }
-function forget(a) { delete n[a]; delete names[a]; delete ff[a]; delete lf[a]; gen[a]++ }
+function forget(a) { if (a in n) held--; delete n[a]; delete names[a]; delete ff[a]; delete lf[a]; gen[a]++ }
 BEGIN { off = zone(tz); year += 0; month += 0 }
 {
   t = when(); if (!t || t < now - 7 * 86400 || t > now + 86400) next
@@ -61,8 +61,14 @@ BEGIN { off = zone(tz); year += 0; month += 0 }
     if (!match(msg, / from [^ ]+ port [0-9]+( ssh2)?$/)) next
     u = substr(msg, 1, RSTART - 1); split(substr(msg, RSTART + 1), w, " "); a = w[2]
     total += times
-    if (!(a in any)) { if (addrs < 20000) { any[a] = 1; addrs++ } else { cap = 1; next } }
-    if (n[a] && t - lf[a] > 21600) forget(a)
+    if (!(a in any) && addrs < 20000) { any[a] = 1; addrs++ }
+    if ((a in n) && t - lf[a] > 21600) forget(a)
+    # A flood of addresses must not keep the next one from being counted.
+    if (!(a in n)) {
+      if (held >= 20000 && t - swept > 600) { swept = t; for (x in n) if (t - lf[x] > 21600) forget(x) }
+      if (held >= 20000) { cap = 1; next }
+      held++; n[a] = 0
+    }
     if (!n[a]) ff[a] = t
     n[a] += times; lf[a] = t; k = a SUBSEP gen[a] SUBSEP u
     if (names[a] < 50 && kept < 200000 && !(k in tried)) { tried[k] = 1; names[a]++; kept++ }
@@ -77,7 +83,7 @@ BEGIN { off = zone(tz); year += 0; month += 0 }
   if (!(k in count)) { if (groups >= 2000) cap = 1; else { groups++; first[k] = t } }
   if (k in first) { count[k]++; last[k] = t }
   if (how ~ /^(password|keyboard-interactive)/) {
-    if (n[a] >= 10 && t - lf[a] <= 21600 && !((u, a) in told) && guesses < 200) {
+    if ((a in n) && n[a] >= 10 && t - lf[a] <= 21600 && !((u, a) in told) && guesses < 200) {
       told[u, a] = 1; guesses++; gsub(/[\001-\037\177]/, " ", u)
       print "guess\t" u "\t" a "\t" how "\t" n[a] "\t" names[a] "\t" ff[a] "\t" lf[a] "\t" t "\t" stamp
     }
@@ -93,7 +99,8 @@ END {
 }
 AWK
 )
-sumup() { awk -v now="$(date +%s)" -v tz="$(date +%z)" -v year="$(date +%Y)" -v month="$(date +%m)" "$sum"; }
+sumup() { $low awk -v now="$(date +%s)" -v tz="$(date +%z)" -v year="$(date +%Y)" -v month="$(date +%m)" "$sum"; }
+low=; if command -v nice >/dev/null 2>&1; then low="nice -n 19"; fi
 L="$H/var/log"
 files() {
   for b in auth.log secure messages; do
