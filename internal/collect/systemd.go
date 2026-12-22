@@ -15,6 +15,9 @@ type Unit struct {
 	// ExecStart holds the unit's ExecStart= commands joined with "; ". It is
 	// only collected for units in /etc/systemd/system and user directories.
 	ExecStart string `json:"exec_start,omitempty"`
+	// Commands holds every Exec line as "ExecStop=...". It is nil when they
+	// were not collected, as in facts saved by earlier versions.
+	Commands []string `json:"commands"`
 	// Link is where the unit file points when it is a symlink, resolved.
 	Link string `json:"link,omitempty"`
 }

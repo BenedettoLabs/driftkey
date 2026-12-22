@@ -191,7 +191,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		st := initial(it)
 		// The first time a kind of item is collected, nothing in it can be
 		// called new: treat it as on a first scan.
-		first := deep || !covered[it.Kind]
+		first := deep || !covered[coverageLabel(it)]
 		// The first scan accepts low-risk items itself so nobody has to
 		// approve hundreds of ordinary things; detections and items running
 		// from temporary or deleted files wait for review.
@@ -201,18 +201,28 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		}
 		// A high or critical drift (a new cron job, account, SSH key...)
 		// starts suspicious so no bulk accept can wave it into the baseline.
-		if f, ok := baseline.DriftFinding(it, nil); ok && !first && f.Severity.Rank() >= checks.High.Rank() {
+		// A risky item is raised even the first time Driftkey looks where
+		// it is, unless the whole host is new.
+		report := !first || !deep && baseline.RiskyUnit(it, nil)
+		if f, ok := baseline.DriftFinding(it, nil); ok && report && f.Severity.Rank() >= checks.High.Rank() {
 			st = store.StatusSuspicious
 		}
 		status[it.ID()] = st
 		p.ops = append(p.ops, store.ItemOp{Op: store.OpInsert, Kind: it.Kind, Key: it.Key, Label: it.Label, Data: mustJSON(it.Data), Status: st})
 		p.added++
-		if !first {
+		if report {
 			addDrift(it, nil, st)
+			if first {
+				seenOnFirstLook(&drift[len(drift)-1])
+			}
 		}
 	}
+	// moved marks the items reported as changed below. A unit whose data
+	// only gained fields is not one of them.
+	moved := map[string]bool{}
 	for _, ch := range delta.Changed {
 		id := ch.New.ID()
+		moved[id] = ch.New.Kind != baseline.KindUnit
 		op := store.OpUpdate
 		if !deep && contentMoved(ch.Old, ch.New) {
 			if status[id] != store.StatusSuspicious {
@@ -222,6 +232,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 					status[id] = store.StatusSuspicious
 				}
 			}
+			moved[id] = true
 			old := ch.Old
 			addDrift(ch.New, &old, status[id])
 		}
@@ -229,13 +240,9 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	}
 	if !deep {
 		// Suspicious items that are still there keep being reported.
-		changed := map[string]bool{}
-		for _, ch := range delta.Changed {
-			changed[ch.New.ID()] = true
-		}
 		for _, it := range current {
 			id := it.ID()
-			if status[id] == store.StatusSuspicious && it.Kind != baseline.KindFinding && !changed[id] && baseMap[id].Key != "" {
+			if status[id] == store.StatusSuspicious && it.Kind != baseline.KindFinding && !moved[id] && baseMap[id].Key != "" {
 				addDrift(it, nil, store.StatusSuspicious)
 				f := &drift[len(drift)-1]
 				f.Title = stillPresentTitle(f.Title)
@@ -314,8 +321,26 @@ func unitMoved(old, cur baseline.Item) bool {
 	if old.Data["exec_hash"] != cur.Data["exec_hash"] {
 		return true
 	}
-	ol, had := old.Data["link"]
-	return had && ol != cur.Data["link"]
+	if ol, had := old.Data["link"]; had && ol != cur.Data["link"] {
+		return true
+	}
+	now, has := cur.Data["commands_hash"]
+	if !has {
+		return false
+	}
+	// Baselines taken before all Exec lines were collected have no value to
+	// compare: only a risky command that is now visible is raised, once.
+	if before, had := old.Data["commands_hash"]; had {
+		return before != now
+	}
+	return baseline.RiskyUnit(cur, &old)
+}
+
+// seenOnFirstLook rewords the drift finding of a risky item found somewhere
+// Driftkey had not looked before.
+func seenOnFirstLook(f *checks.Finding) {
+	f.Title = "Found on the first look here: " + strings.TrimPrefix(f.Title, "New ")
+	f.Detail += " Driftkey did not look here in earlier scans, so it cannot say when this appeared."
 }
 
 // stillPresentTitle rewords a drift title for an item that was already

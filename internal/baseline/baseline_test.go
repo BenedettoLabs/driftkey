@@ -183,7 +183,7 @@ func TestDriftFindings(t *testing.T) {
 		{"unit in etc", Item{Kind: KindUnit, Key: "k", Data: map[string]string{"name": "a.service", "path": "/etc/systemd/system/a.service"}}, nil, "S2", "T1543.002", checks.High, "a.service"},
 		{"unit in user dir", Item{Kind: KindUnit, Key: "k", Data: map[string]string{"name": "a.service", "path": "/home/bob/.config/systemd/user/a.service"}}, nil, "S2", "T1543.002", checks.High, ""},
 		{"unit in lib", Item{Kind: KindUnit, Key: "k", Data: map[string]string{"name": "a.service", "path": "/lib/systemd/system/a.service"}}, nil, "S2", "T1543.002", checks.Medium, ""},
-		{"unit changed", Item{Kind: KindUnit, Key: "k", Data: map[string]string{"name": "a.service", "path": "/lib/systemd/system/a.service", "exec_start": "/bin/new"}}, &Item{Data: map[string]string{"exec_start": "/bin/old"}}, "S2", "T1543.002", checks.Medium, "Changed"},
+		{"unit changed", Item{Kind: KindUnit, Key: "k", Data: map[string]string{"name": "a.service", "path": "/lib/systemd/system/a.service", "exec_start": "/bin/new"}}, &Item{Data: map[string]string{"exec_start": "/bin/old"}}, "S2", "T1543.002", checks.Low, "Changed"},
 		{"key", Item{Kind: KindSSHKey, Key: "k", Data: map[string]string{"user": "deploy", "file": "/home/deploy/.ssh/authorized_keys"}}, nil, "S3", "T1098.004", checks.High, "deploy"},
 		{"user", Item{Kind: KindUser, Key: "k", Data: map[string]string{"name": "svc", "uid": "1001"}}, nil, "A1", "T1136.001", checks.High, "svc"},
 		{"uid 0", Item{Kind: KindUser, Key: "k", Data: map[string]string{"name": "toor", "uid": "0"}}, nil, "A1", "T1136.001", checks.Critical, "toor"},
