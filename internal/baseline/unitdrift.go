@@ -7,19 +7,17 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/checks"
 )
 
-// runs is what a unit's data says it starts: exec_start, or all its Exec
-// lines when there is more than that to say.
+// runs is what a unit's data says it starts: its Exec lines, with ExecStart
+// commands shown bare, or else exec_start.
 func runs(d map[string]string) string {
-	var other []string
+	var out []string
 	for _, c := range splitCommands(d["commands"]) {
-		if d["exec_start"] == "" || !strings.HasPrefix(c, "ExecStart=") {
-			other = append(other, c)
-		}
+		out = append(out, strings.TrimPrefix(c, "ExecStart="))
 	}
-	if d["exec_start"] != "" {
-		other = append([]string{d["exec_start"]}, other...)
+	if len(out) == 0 {
+		return d["exec_start"]
 	}
-	return strings.Join(other, "; ")
+	return strings.Join(out, "; ")
 }
 
 // changes names the unit or units a drop-in applies to.

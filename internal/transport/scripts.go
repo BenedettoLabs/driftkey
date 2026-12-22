@@ -154,32 +154,102 @@ done
 exit 0
 `
 
-// systemdScript prints each unit file under a "<nonce> FILE <path>" header,
-// followed by a Link=<resolved target> line when it is a symlink and its
-// ExecStart= lines when it lives in an admin or user directory.
+// systemdScript prints each unit and drop-in file under a "<nonce> FILE
+// <path>" header, followed by a Link=<resolved target> line when it is a
+// symlink, a "Cmd=ExecX=<command>" line for each Exec line (continued lines
+// joined, spaces around "=" removed) and, for service and timer files in admin
+// and user folders, the ExecStart= lines as written. Generators are listed with
+// a hash of their content. A "#CUT" header says that a folder had too many
+// files, "#NOAWK" that the Exec lines could not be read.
 // Directories that resolve to the same place (/lib -> /usr/lib) are read once.
-// Symlinks count only at the top level of a directory, so the enablement
+// Symlinked units count only at the top level of a directory, so the enablement
 // links in *.wants/ do not list every unit twice; real files count at any
 // depth up to two, so a unit planted in a wants directory is still seen.
+// Drop-ins in packaged folders are listed only when they have Exec lines.
 const systemdScript = prelude + `
+prog=$(cat <<"AWK"
+function emit() {
+  c = 0
+  sub(/^[ \t]+/, "", l)
+  sub(/[ \t]*=[ \t]*/, "=", l)
+  sub(/[ \t]+$/, "", l)
+  gsub(/[\001-\037\177]/, " ", l)
+  if (l ~ /^Exec[A-Za-z]*=$/) return
+  printf "Cmd=%s\n", substr(l, 1, 2049)
+  if (++n > 32) exit
+}
+{ sub(/\r$/, "") }
+c {
+  if ($0 ~ /^[ \t]*[#;]/) next
+  sub(/^[ \t]+/, "")
+  if (length(l) < 2100) l = l " " $0
+  if ($0 !~ /\\$/) { emit(); next }
+  sub(/\\$/, "", l)
+  next
+}
+/^[ \t]*Exec(Start|StartPre|StartPost|Condition|Reload|Stop|StopPost)[ \t]*=/ {
+  l = $0
+  if (l ~ /\\$/) { sub(/\\$/, "", l); c = 1; next }
+  emit()
+}
+END { if (c) emit() }
+AWK
+)
+awk=1
+command -v awk >/dev/null 2>&1 || { awk=; printf "%s FILE #NOAWK\n" "$M"; }
 seen=
-for d in /etc/systemd/system /lib/systemd/system /usr/lib/systemd/system /run/systemd/system /root/.config/systemd/user /home/*/.config/systemd/user; do
+for d in /etc/systemd/system /lib/systemd/system /usr/lib/systemd/system /run/systemd/system /root/.config/systemd/user /home/*/.config/systemd/user /etc/systemd/user /lib/systemd/user /usr/lib/systemd/user; do
   [ -d "$d" ] || continue
   r=$(readlink -f "$d" 2>/dev/null) || r=$d
   case "|$seen|" in *"|$r|"*) continue;; esac
   seen="$seen|$r"
   case $d in /etc/systemd/system|/root/*|/home/*) ex=1;; *) ex=;; esac
-  { find "$d" -maxdepth 2 -type f \( -name "*.service" -o -name "*.timer" \); find "$d" -maxdepth 1 -type l \( -name "*.service" -o -name "*.timer" \); } 2>/dev/null | head -n 5000 | while IFS= read -r f; do
+  case $d in /lib/*|/usr/lib/*) pk=1;; *) pk=;; esac
+  { find "$d" -maxdepth 2 -type f \( -name "*.service" -o -name "*.timer" -o -name "*.socket" -o -name "*.path" \)
+    find "$d" -maxdepth 1 -type l \( -name "*.service" -o -name "*.timer" -o -name "*.socket" -o -name "*.path" \)
+    find "$d" -maxdepth 2 \( -type f -o -type l \) -name "*.conf"
+  } 2>/dev/null | { n=0; while IFS= read -r f; do
+    drop=
+    case $f in
+      *.conf)
+        p=${f%/*}; p=${p##*/}
+        case $p in *.service.d|*.timer.d|*.socket.d|*.path.d|service.d|timer.d|socket.d|path.d) drop=1;; *) continue;; esac;;
+    esac
+    cmds=
+    if [ -n "$awk" ] && [ -f "$f" ]; then cmds=$(LC_ALL=C awk "$prog" "$f" 2>/dev/null); fi
+    if [ -n "$drop" ] && [ -n "$pk" ] && [ -z "$cmds" ]; then continue; fi
+    n=$((n+1))
+    if [ "$n" -gt 5000 ]; then v=$d; c; printf "%s FILE #CUT %s\n" "$M" "$v"; break; fi
     v=$f; c
     printf "%s FILE %s\n" "$M" "$v"
     if [ -L "$f" ]; then
       v=$(readlink -f "$f" 2>/dev/null); c
       printf "Link=%s\n" "$v"
     fi
+    if [ -n "$cmds" ]; then printf "%s\n" "$cmds"; fi
     if [ -n "$ex" ] && [ -f "$f" ]; then
       grep -h "^ExecStart=" "$f" 2>/dev/null | head -n 8 | cut -c1-2048
     fi
-  done
+  done; }
+done
+# Generators are programs systemd runs as it loads units. These folders are
+# normally empty; packaged generators live elsewhere.
+for d in /etc/systemd/system-generators /etc/systemd/user-generators /run/systemd/system-generators /run/systemd/user-generators /usr/local/lib/systemd/system-generators /usr/local/lib/systemd/user-generators; do
+  [ -d "$d" ] || continue
+  find "$d" -maxdepth 1 \( -type f -o -type l \) 2>/dev/null | { n=0; while IFS= read -r f; do
+    n=$((n+1))
+    if [ "$n" -gt 200 ]; then printf "%s FILE #CUT %s\n" "$M" "$d"; break; fi
+    v=$f; c
+    printf "%s FILE %s\n" "$M" "$v"
+    if [ -L "$f" ]; then
+      v=$(readlink -f "$f" 2>/dev/null); c
+      printf "Link=%s\n" "$v"
+    fi
+    if [ -f "$f" ]; then
+      h=$(sha256sum "$f" 2>/dev/null); h=${h%% *}
+      printf "ExecStart=generator sha256:%s\n" "$h"
+    fi
+  done; }
 done
 # Without systemd, services are the scripts in /etc/init.d (SysV, OpenRC).
 # Their hash stands in for the start command, so an edit shows as a change.

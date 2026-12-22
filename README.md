@@ -93,7 +93,7 @@ are no findings, 2 when it reports findings, and 1 when the scan itself failed.
 | P5 | T1059.004 | critical (low for a Python or Perl script that a systemd socket unit starts to answer each connection) | shell, nc, socat, python or perl with stdin/stdout on a network socket (not a local one) |
 | N1 | T1571 | medium (high if the program runs from /tmp, /dev/shm, /var/tmp or was deleted) | new listening port compared with the baseline |
 | S1 | T1053.003 | high | new cron entry |
-| S2 | T1543.002 | high under /etc/systemd/system or a user directory, else medium | new or changed systemd unit |
+| S2 | T1543.002 | high under /etc/systemd/system or a user directory, for generators and for risky commands, else medium; a changed packaged unit is low (medium if it now runs something from an unusual folder); a new drop-in that runs nothing is low | new or changed systemd unit, socket, path unit, drop-in or generator, by the commands in its `Exec` lines |
 | S3 | T1098.004 | high | new SSH authorized key |
 | A1 | T1136.001 | high (critical for uid 0) | new local account |
 | X1 | T1036 | low | program running that was never seen on this host |
