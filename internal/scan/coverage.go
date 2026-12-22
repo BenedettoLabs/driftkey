@@ -27,6 +27,26 @@ var collectorOf = map[string]string{
 	baseline.KindFile: "files", baseline.KindModule: "modules", baseline.KindSUID: "suid",
 }
 
+// groupCollector names the collector of each group of sources added after
+// release. Such a group is covered apart from the rest of its kind.
+var groupCollector = map[string]string{
+	baseline.KindUnit + ":" + baseline.GroupDropIn:     "systemd",
+	baseline.KindUnit + ":" + baseline.GroupActivation: "systemd",
+	baseline.KindUnit + ":" + baseline.GroupUserDir:    "systemd",
+	baseline.KindUnit + ":" + baseline.GroupGenerator:  "systemd",
+}
+
+// coverageLabel is what a scan must have covered before the item can be
+// called new: its kind, or "kind:group" for sources added later.
+func coverageLabel(it baseline.Item) string {
+	if it.Kind == baseline.KindUnit {
+		if g := baseline.UnitGroup(it.Data["path"]); g != "" {
+			return it.Kind + ":" + g
+		}
+	}
+	return it.Kind
+}
+
 // coveredBefore is what earlier scans of the host looked for, from the last
 // scan's summary and the items already in the baseline.
 func coveredBefore(last json.RawMessage, base []store.Item) map[string]bool {
@@ -42,6 +62,9 @@ func coveredBefore(last json.RawMessage, base []store.Item) map[string]bool {
 	}
 	for _, it := range base {
 		covered[it.Kind] = true
+		item := baseline.Item{Kind: it.Kind}
+		_ = json.Unmarshal(it.Data, &item.Data)
+		covered[coverageLabel(item)] = true
 	}
 	return covered
 }
@@ -63,8 +86,14 @@ func coveredNow(before map[string]bool, current []baseline.Item, errs []error) [
 			all[k] = true
 		}
 	}
+	for k, c := range groupCollector {
+		if !failed[c] {
+			all[k] = true
+		}
+	}
 	for _, it := range current {
 		all[it.Kind] = true
+		all[coverageLabel(it)] = true
 	}
 	out := make([]string, 0, len(all))
 	for k := range all {
