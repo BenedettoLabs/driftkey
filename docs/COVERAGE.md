@@ -5,8 +5,10 @@ misses. Last updated 2026-12-22.
 
 ## Distributions
 
-**Tested** means a clean first scan ran with no collector errors and all eleven
-lab attack scenarios were detected, on a minimal cloud image unless noted. **Not tested**
+**Tested** means a clean first scan ran with no collector errors and the lab attack
+scenarios that existed at the time (at least eleven) were detected, on a minimal cloud
+image unless noted. All 18 of today's scenarios were run on Ubuntu 26.04, and the 17
+that do not need systemd on Alpine; the others have not been repeated since. **Not tested**
 means Driftkey has code for that family's paths and tools but has not been run
 there, so treat results with caution. Tests were on arm64 unless noted.
 
@@ -45,7 +47,8 @@ FreeBSD, macOS and Windows targets are not supported.
 | System cron (`/etc/crontab`, `/etc/cron.d`) | Yes | Yes | Yes | n/a | Code |
 | User crontabs | Yes | Yes | Yes | Yes | Code |
 | systemd services and timers | Yes | Yes | Yes | n/a | Code |
-| systemd drop-ins, socket and path units, all `Exec` lines, packaged units' commands, `/etc` and `/usr/lib` user folders, generators | Code | Code | Code | n/a | Code |
+| systemd drop-ins and generators | Yes | Code | Code | n/a | Code |
+| systemd socket and path units, all `Exec` lines, packaged units' commands, `/etc` and `/usr/lib` user folders | Code | Code | Code | n/a | Code |
 | Init scripts (`/etc/init.d`, content hash only) | n/a | n/a | n/a | Yes | Code |
 | SSH `authorized_keys` | Yes | Yes | Yes | Yes | Code |
 | Startup files and sudo rules | Yes | Yes | Yes | Yes | Code |

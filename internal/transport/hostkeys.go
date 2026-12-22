@@ -19,6 +19,23 @@ var ErrHostKeyChanged = errors.New("host key changed")
 type UnknownHostKeyError struct {
 	Host        string
 	Fingerprint string
+	// KeyFile is where sshd usually keeps this kind of key on the host, for
+	// comparing. A host has several keys and offers only one of them here.
+	KeyFile string
+}
+
+// hostKeyFile names sshd's usual public key file for a kind of key.
+func hostKeyFile(keyType string) string {
+	kind := "*"
+	switch keyType {
+	case ssh.KeyAlgoED25519:
+		kind = "ed25519"
+	case ssh.KeyAlgoRSA:
+		kind = "rsa"
+	case ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521:
+		kind = "ecdsa"
+	}
+	return "/etc/ssh/ssh_host_" + kind + "_key.pub"
 }
 
 func (e *UnknownHostKeyError) Error() string {
@@ -57,7 +74,7 @@ func pinnedHostKeyCallback(path string, approve func(string, ssh.PublicKey) bool
 				return fmt.Errorf("cannot pin a host key for %q: the name has characters a host name cannot", hostname)
 			}
 			if approve != nil && !approve(hostname, key) {
-				return &UnknownHostKeyError{Host: hostname, Fingerprint: ssh.FingerprintSHA256(key)}
+				return &UnknownHostKeyError{Host: hostname, Fingerprint: ssh.FingerprintSHA256(key), KeyFile: hostKeyFile(key.Type())}
 			}
 			line := knownhosts.Line([]string{knownhosts.Normalize(hostname)}, key)
 			af, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)

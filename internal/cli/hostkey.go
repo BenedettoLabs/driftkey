@@ -76,7 +76,7 @@ func (a hostKeyAsker) confirm(unknown *transport.UnknownHostKeyError) (yes, answ
 		a.mu.Lock()
 		defer a.mu.Unlock()
 	}
-	fmt.Fprintf(a.out, "%s has not been seen before. Its key fingerprint is\n  %s\nTrust it and connect? (yes/no): ", unknown.Host, unknown.Fingerprint)
+	fmt.Fprintf(a.out, "%s has not been seen before. Its key fingerprint is\n  %s\nTo compare, run on the host: ssh-keygen -lf %s\nTrust it and connect? (yes/no): ", unknown.Host, unknown.Fingerprint, unknown.KeyFile)
 	answer, err := bufio.NewReader(a.in).ReadString('\n')
 	return strings.ToLower(strings.TrimSpace(answer)) == "yes", err == nil || answer != ""
 }
