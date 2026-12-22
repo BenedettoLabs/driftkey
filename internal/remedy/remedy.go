@@ -220,6 +220,8 @@ func For(f checks.Finding) *Guide {
 		if f.CheckID == "A2" {
 			g.Note = "Edit sudo rules with visudo, which checks the syntax: a broken sudoers file can lock everyone out of sudo."
 		}
+	case "L3":
+		g = erasedLoginsGuide(e)
 	case "L2":
 		g = loggingOffGuide(e)
 	case "L1":

@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,5 +58,93 @@ esac
 		"unit\tsystemd-journald.service\tloaded\tactive\tstatic\t\nunit\trsyslog.service\tloaded\tinactive\tdisabled\tran\n#END\n"
 	if err != nil || string(out) != want {
 		t.Errorf("%v\ngot\n%swant\n%s", err, out, want)
+	}
+}
+
+// record is one login record as glibc lays it out.
+func record(size int, kind byte, pid uint32, user, from string, at uint32) string {
+	b := make([]byte, size)
+	b[0] = kind
+	binary.LittleEndian.PutUint32(b[4:], pid)
+	copy(b[8:40], "pts/0")
+	copy(b[44:76], user)
+	copy(b[76:332], from)
+	when := 340
+	if size == 400 {
+		when = 344
+	}
+	binary.LittleEndian.PutUint32(b[when:], at)
+	return string(b)
+}
+
+func TestErasedLoginRecords(t *testing.T) {
+	if exec.Command("sh", "-c", "head -c 4 /dev/zero | od -An -v -tx1 -w4").Run() != nil {
+		t.Skip("od has no -w here")
+	}
+	for machine, size := range map[string]int{"x86_64": 384, "aarch64": 400} {
+		rec := func(kind byte, pid uint32, user string, at uint32) string {
+			return record(size, kind, pid, user, "203.0.113.9", at)
+		}
+		boot, ann, eve := record(size, 2, 0, "reboot", "6.1", 1000), rec(7, 50, "ann", 2000), rec(7, 60, "eve", 3000)
+		blank := string(make([]byte, size))
+		found := "session\teve\t203.0.113.9\t3000\t60\n"
+		for name, c := range map[string]struct{ utmp, wtmp, old, want string }{
+			"all there":         {ann + eve, boot + ann + eve, "-", ""},
+			"one removed":       {ann + eve, boot + ann, "-", found},
+			"emptied":           {eve, "", "-", found},
+			"zeros":             {ann + eve, boot + ann + blank, "-", "blank\t/var/log/wtmp\t1\n" + found},
+			"moved to old":      {ann + eve, "", boot + ann + eve, ""},
+			"older than kept":   {eve, rec(7, 70, "bob", 4000), "gone", ""},
+			"removed, with old": {eve, "", boot + ann, found},
+			"not sshd":          {rec(7, 80, "eve", 3000), boot, "-", ""},
+			"session over":      {rec(7, 90, "eve", 3000), boot, "-", ""},
+			"just now":          {rec(7, 60, "eve", 4294967295), boot, "-", ""},
+			"odd size":          {eve, boot + "x", "-", ""},
+			"no records kept":   {eve, "none", "-", ""},
+			"control bytes":     {rec(7, 60, "e\tv\n", 3000), boot, "-", "session\te?v?\t203.0.113.9\t3000\t60\n"},
+		} {
+			root := t.TempDir()
+			write := func(p, s string) {
+				if err := os.MkdirAll(filepath.Dir(root+p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(root+p, []byte(s), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("/etc/passwd", "")
+			write("/run/utmp", c.utmp)
+			if c.wtmp != "none" {
+				write("/var/log/wtmp", c.wtmp)
+			}
+			switch c.old {
+			case "-":
+			case "gone":
+				write("/var/log/wtmp.2.gz", "x")
+			default:
+				write("/var/log/wtmp.1", c.old)
+			}
+			write("/proc/50/comm", "sshd\n")
+			write("/proc/60/comm", "bash\n")
+			write("/proc/60/status", "Name:\tbash\nPPid:\t61\n")
+			write("/proc/61/comm", "sshd-session\n")
+			write("/proc/80/comm", "tmux\n")
+			write("/proc/80/status", "PPid:\t1\n")
+			write("/proc/1/comm", "systemd\n")
+			script := strings.Replace(strings.Replace(tracksScript, "\nH=\n", "\nH="+root+"\n", 1), "$(uname -m)", machine, 1)
+			for _, sh := range []string{"sh", "dash", "busybox"} {
+				args := []string{"-c", script}
+				if sh == "busybox" {
+					args = append([]string{"ash"}, args...)
+				}
+				if _, err := exec.LookPath(sh); err != nil {
+					continue
+				}
+				out, err := exec.Command(sh, args...).CombinedOutput()
+				if err != nil || string(out) != c.want+"#END\n" {
+					t.Errorf("%s, %s, %s: %v\ngot %q\nwant %q", machine, name, sh, err, out, c.want)
+				}
+			}
+		}
 	}
 }

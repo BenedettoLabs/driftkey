@@ -128,10 +128,14 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   logins that keep coming from an address that mostly tries other accounts, are one finding a month; once
   you accept it, a similar attack from that address is not raised again until the next month. Without root the log can usually not be read; the incident then says so.
 - Logging turned off (L2): the usual history files of accounts that can log in, the usual files
-  in `/var/log`, and four logging services under systemd. Not noticed: a log that was emptied or
-  edited, history turned off by a variable such as `HISTFILE`, changed audit rules, a changed
+  in `/var/log`, and four logging services under systemd. Not noticed: a text log
+  that was emptied or edited, history turned off by a variable such as `HISTFILE`, changed audit rules, a changed
   `rsyslog` or journal setting, a service that was disabled before the last restart of the host or
   whose package was removed, and services on hosts without systemd.
+- Erased login records (L3): an erased login is only noticed while its session is open, and only
+  on hosts that keep `/run/utmp` (newer Ubuntu and Alpine do not). Sessions without a terminal,
+  such as `ssh host command`, are never in these records, and an intruder who erases both files
+  is not noticed. Records overwritten with zeros are noticed until the file is rotated.
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
   A program that overwrites its own environment, as Redis and some other servers do,
   hides its `LD_PRELOAD` setting from P8.

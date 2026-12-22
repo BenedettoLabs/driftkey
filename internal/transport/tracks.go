@@ -6,6 +6,10 @@ package transport
 //	history  account  path  target   shell history that is a link
 //	log      -        path  target   a login or system log that is a link
 //	unit     name  load  active  enabled  ran   a logging service
+//	session  account  from  epoch  pid             a live SSH session the login
+//	                                            records know nothing of
+//	blank    path  records                      login records overwritten
+//	                                            with zeros
 //
 // ran says it stopped since the last boot. Only links that end at /dev/null or /dev/zero are listed. Units that are not
 // installed, or that systemd leaves off on this machine by a condition of
@@ -51,9 +55,62 @@ if [ -d "$H/run/systemd/system" ] && command -v systemctl >/dev/null 2>&1; then
     }
   done
 fi
+# Login records have a fixed size: 400 bytes on newer 64-bit machines, 384 on
+# all others.
+R=384
+case $(uname -m) in aarch64*|riscv64|loongarch64) R=400;; esac
+# recs prints the last records of a file as one line of hex each.
+recs() {
+  if ! [ -f "$2" ] || ! [ -r "$2" ]; then return; fi
+  s=$(wc -c < "$2")
+  if [ $((s % R)) != 0 ]; then echo "$1 odd"; return; fi
+  # Where od cannot do this, nothing is said about the file.
+  if [ "$s" -gt 0 ] && [ -z "$(head -c "$R" "$2" | od -An -v -tx1 -w"$R" 2>/dev/null)" ]; then echo "$1 odd"; return; fi
+  tail -c $((R * 4000)) "$2" | od -An -v -tx1 -w"$R" 2>/dev/null | sed "s/^/$1 /"
+}
+P=$(cat <<"AWK"
+function num(i,  v, k) { v = 0; for (k = 3; k >= 0; k--) v = v * 256 + hex($(i + k)); return v }
+function hex(h) { return (index("0123456789abcdef", substr(h, 1, 1)) - 1) * 16 + index("0123456789abcdef", substr(h, 2, 1)) - 1 }
+function str(i, n,  s, k, c) { s = ""; for (k = 0; k < n; k++) { c = hex($(i + k)); if (c == 0) break; s = s (c > 32 && c < 127 ? sprintf("%c", c) : "?") } return s }
+$2 == "odd" { odd[$1] = 1; next }
+NF != R + 1 { odd[$1] = 1; next }
+/^[a-z] ( *00)+ *$/ { zero[$1]++; next }
+$2 != "07" { if ($1 == "w" || $1 == "o") { t = num(at); if (t && (!first || t < first)) first = t } next }
+{ t = num(at); p = num(6) }
+$1 == "u" { n++; pid[n] = p; when[n] = t; user[n] = str(46, 32); from[n] = str(78, 256); next }
+$1 == "w" || $1 == "o" { seen[p] = 1; if (t && (!first || t < first)) first = t }
+END {
+  if (zero["w"] && !odd["w"]) print "blank\t/var/log/wtmp\t" zero["w"]
+  if (zero["b"] && !odd["b"]) print "blank\t/var/log/btmp\t" zero["b"]
+  if (odd["u"] || odd["w"] || odd["o"] || !have) exit
+  for (i = 1; i <= n && i <= 500; i++)
+    if (from[i] != "" && user[i] != "" && !(pid[i] in seen) && when[i] < now - 60 && (!old || first && when[i] > first))
+      print "session\t" user[i] "\t" from[i] "\t" when[i] "\t" pid[i]
+}
+AWK
+)
+# Older records may have been moved to another file. A log that is a link was
+# reported above.
+old=0; have=0
+for f in "$H/var/log/wtmp"?*; do if [ -e "$f" ]; then old=1; fi; done
+if [ -f "$H/var/log/wtmp" ] && [ -r "$H/var/log/wtmp" ]; then have=1; fi
+# The list of sessions is read first: a login is added to it before it is added
+# to the records.
+{
+  recs u "$H/run/utmp"
+  recs w "$H/var/log/wtmp"
+  recs b "$H/var/log/btmp"
+  for f in "$H/var/log/wtmp.1" "$H/var/log/wtmp-"*[0-9]; do recs o "$f"; done
+} | LC_ALL=C awk -v R="$R" -v at="$((R == 400 ? 346 : 342))" -v now="$(date +%s)" -v old="$old" -v have="$have" "$P" 2>/dev/null | while IFS="$(printf "\t")" read -r k a b c p; do
+  if [ "$k" = blank ]; then printf "blank\t%s\t%s\n" "$a" "$b"; continue; fi
+  # Only what sshd wrote down: others may keep no records on purpose.
+  # The records name either its process or the shell it started.
+  up=$(sed -n "s/^PPid:[^0-9]*//p" "$H/proc/$p/status" 2>/dev/null)
+  case $(cat "$H/proc/$p/comm" "$H/proc/${up:-0}/comm" 2>/dev/null) in *sshd*) printf "session\t%s\t%s\t%s\t%s\n" "$a" "$b" "$c" "$p";; esac
+done
 echo "#END"
 `
 
 // Tracks looks for shell history, logs and logging services that were turned
-// off.
+// off, and for login records that were erased.
 func Tracks() Command { return script("tracks", tracksScript, true) }
