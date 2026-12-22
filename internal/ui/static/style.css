@@ -724,3 +724,6 @@ body[data-level="1"] .need-admin,
 body[data-level="2"] .need-admin,
 body[data-level="1"] .settings-link,
 body[data-level="2"] .settings-link { display: none !important; }
+.login-host { margin: 8px 0 12px; }
+.login-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.login-list li { padding: 6px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }

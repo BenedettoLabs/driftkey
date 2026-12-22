@@ -185,6 +185,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	s.route(mux, "POST /api/review/decisions", LevelRespond, s.handleFleetDecision)
 	s.route(mux, "GET /api/incidents", LevelRead, s.handleIncidents)
 	s.route(mux, "POST /api/incidents/{id}/story", LevelRespond, s.handleTellIncident)
+	s.route(mux, "GET /api/incidents/{id}/logins", LevelRead, s.handleIncidentLogins)
 	s.route(mux, "GET /api/incidents/{id}/report", LevelRead, s.handleIncidentReport)
 	s.route(mux, "POST /api/incidents/{id}/done", LevelRespond, s.handleStepDone)
 	s.route(mux, "POST /api/incidents/{id}/normal", LevelRespond, s.handleStepNormal)

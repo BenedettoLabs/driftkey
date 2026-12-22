@@ -126,7 +126,11 @@ func Incidents(ctx context.Context, st *store.Store) ([]incident.Incident, []inc
 
 // TellIncident asks the AI for the story of an incident, and saves it.
 func TellIncident(ctx context.Context, st *store.Store, p ai.Provider, inc incident.Incident, redact bool) (*agent.Story, error) {
-	story, err := agent.TellIncident(ctx, p, agent.StoryInput{Incident: inc, Roles: hostRoles(ctx, st, inc.Hosts), Redact: redact})
+	logins, err := IncidentLogins(ctx, st, inc)
+	if err != nil {
+		return nil, err
+	}
+	story, err := agent.TellIncident(ctx, p, agent.StoryInput{Incident: inc, Roles: hostRoles(ctx, st, inc.Hosts), Logins: logins, Redact: redact})
 	if err != nil {
 		return nil, err
 	}
@@ -208,6 +212,9 @@ func caseReport(ctx context.Context, st *store.Store, inc incident.Incident, sco
 	in := report.IncidentInput{
 		Incident: inc, Story: story, Roles: hostRoles(ctx, st, inc.Hosts),
 		Generated: at, Version: version, Redact: redact, Status: status, Note: note, HostCase: host,
+	}
+	if in.Logins, err = IncidentLogins(ctx, st, inc); err != nil {
+		return "", err
 	}
 	inv, err := LoadInvestigation(ctx, st, "", scope)
 	if err != nil {

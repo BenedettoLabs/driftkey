@@ -158,3 +158,24 @@ func (s *Server) handleIncidentReport(r *http.Request) (int, any) {
 	}
 	return http.StatusOK, map[string]any{"markdown": md, "filename": "incident-" + inc.ID[:12] + ".md"}
 }
+
+// handleIncidentLogins lists the SSH logins around an incident. It is apart
+// from the list of incidents because it reads whole scans.
+func (s *Server) handleIncidentLogins(r *http.Request) (int, any) {
+	if s.opts.Store == nil {
+		return http.StatusServiceUnavailable, apiError("the store is disabled")
+	}
+	id := r.PathValue("id")
+	inc, err := scan.FindIncident(r.Context(), s.opts.Store, id)
+	if errors.Is(err, scan.ErrNoIncident) || (err == nil && inc.ID != id) {
+		return http.StatusNotFound, apiError("that incident has changed since the page loaded; reload it")
+	}
+	if err != nil {
+		return storeError(err)
+	}
+	hosts, err := scan.IncidentLogins(r.Context(), s.opts.Store, inc)
+	if err != nil {
+		return storeError(err)
+	}
+	return http.StatusOK, map[string]any{"hosts": hosts, "reasons": incident.LoginReasons}
+}

@@ -3297,6 +3297,46 @@
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     }
 
+    // loginBox shows who logged in around the incident: the likeliest way in.
+    var logins = {};
+    function loginBox(inc) {
+      var got = logins[inc.id];
+      if (!got) {
+        got = logins[inc.id] = { busy: true };
+        api('/api/incidents/' + encodeURIComponent(inc.id) + '/logins').then(function (d) {
+          logins[inc.id] = d;
+          if (cur()) draw();
+        }, function (err) {
+          logins[inc.id] = { error: err.message };
+          if (cur()) draw();
+        });
+      }
+      var head = el('h3', { text: 'SSH logins around this time' });
+      if (got.busy) return el('div', null, head, el('p', { class: 'muted small', text: 'Loading…' }));
+      if (got.error) return el('div', null, head, el('p', { class: 'muted small', text: got.error }));
+      var hosts = got.hosts || [];
+      if (!hosts.length) return el('div', null, head, el('p', { class: 'muted small', text: 'These scans have no login data. Scan the hosts again to collect it.' }));
+      return el('div', { class: 'incident-logins' }, head,
+        el('p', { class: 'muted small', text: 'Who logged in before this was first seen. Ordinary logins are listed too. The times are from the host’s own log, which an intruder with root can change.' }),
+        hosts.map(function (h) {
+          var rows = h.logins || [];
+          var span = h.after ? 'between the scans of ' + fmtTime(h.after) + ' and ' + fmtTime(h.before) : 'before the first scan, ' + fmtTime(h.before);
+          return el('div', { class: 'login-host' },
+            el('div', { class: 'small' }, el('a', { class: 'mono', href: hostHref(h.target), text: String(h.target) }),
+              el('span', { class: 'muted', text: ' · ' + span + (h.log_from ? ' · log starts ' + fmtTime(h.log_from) : '') })),
+            h.note ? el('p', { class: 'muted small', text: 'Note: ' + String(h.note) + '.' }) : null,
+            rows.length ? el('ul', { class: 'login-list' }, rows.map(function (l) {
+              return el('li', { class: 'small' },
+                el('span', { class: 'mono', text: String(l.user) + ' from ' + String(l.address) }), ' ',
+                (l.why || []).map(function (w) { return [el('span', { class: 'chip', text: String((got.reasons || {})[w] || w) }), ' ']; }),
+                el('div', { class: 'muted', text: (l.method === 'publickey' ? 'SSH key' : String(l.method)) + ' · ' + plural(l.count, 'login') +
+                  (l.count > 1 ? ', ' + fmtTime(l.first) + ' to ' + fmtTime(l.last) : ', ' + fmtTime(l.last)) }),
+                l.key ? el('div', { class: 'muted mono', text: String(l.key) }) : null);
+            })) : el('p', { class: 'muted small', text: 'No SSH logins in that time.' }),
+            h.omitted ? el('p', { class: 'muted small', text: 'And ' + h.omitted + ' more.' }) : null);
+        }));
+    }
+
     function timeline(inc) {
       var story = (data.stories || {})[inc.id] || {};
       var meaning = {};
@@ -3503,6 +3543,7 @@
           el('h3', { text: 'Timeline' }),
           el('p', { class: 'muted small', text: 'Times are when a scan first saw each event, not when it happened.' }),
           timeline(inc),
+          loginBox(inc),
           investigationBox('incident:' + inc.id, { incident: inc.id }),
           respondBox(inc),
           reportBar(inc),

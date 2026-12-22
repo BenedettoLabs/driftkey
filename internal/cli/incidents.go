@@ -120,6 +120,11 @@ func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out 
 			return json.NewEncoder(out).Encode(story)
 		}
 		printIncident(out, inc, story)
+		logins, err := scan.IncidentLogins(ctx, st, inc)
+		if err != nil {
+			return err
+		}
+		printLogins(out, logins)
 		return nil
 	}
 	if o.json {
@@ -138,6 +143,11 @@ func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out 
 		}
 		story, _ := scan.LoadStory(ctx, st, inc.ID)
 		printIncident(out, inc, story)
+		logins, err := scan.IncidentLogins(ctx, st, inc)
+		if err != nil {
+			return err
+		}
+		printLogins(out, logins)
 	}
 	if len(common) > 0 {
 		fmt.Fprintln(out, "\nNot used to link incidents (new on most of your hosts, usually a planned rollout):")
@@ -199,6 +209,26 @@ func runExport(ctx context.Context, st *store.Store, out io.Writer, o incidentsO
 		fmt.Fprintln(out, "Some content was cut to stay under the size limit. See README.txt inside.")
 	}
 	return nil
+}
+
+// printLogins lists the logins that stand out around an incident.
+func printLogins(out io.Writer, hosts []incident.HostLogins) {
+	n := 0
+	for _, h := range hosts {
+		for _, l := range h.Logins {
+			if len(l.Why) == 0 || n >= 10 {
+				continue
+			}
+			if n++; n == 1 {
+				fmt.Fprintln(out, "\n  SSH logins around this time that stand out:")
+			}
+			var why []string
+			for _, w := range l.Why {
+				why = append(why, incident.LoginReasons[w])
+			}
+			fmt.Fprintf(out, "    %s  %s: %s from %s (%s), %s\n", l.Last.Local().Format(time.DateTime), oneLine(h.Target), oneLine(l.User), oneLine(l.Address), oneLine(l.Method), strings.Join(why, "; "))
+		}
+	}
 }
 
 func printIncident(out io.Writer, inc incident.Incident, story *agent.Story) {

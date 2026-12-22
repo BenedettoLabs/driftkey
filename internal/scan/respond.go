@@ -51,7 +51,7 @@ func responseOrder(check string) int {
 		return 0
 	case "S1", "S2", "S4", "S5", "S6", "S7", "S8", "S9":
 		return 1
-	case "S3", "A1", "A2", "A3":
+	case "S3", "A1", "A2", "A3", "L1":
 		return 2
 	}
 	return 3

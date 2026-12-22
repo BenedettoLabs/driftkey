@@ -116,8 +116,9 @@ For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
 | P7 | T1055.001 | high (medium or low for runtimes, venvs and deploys) | process with a library loaded from a deleted file, a temporary or hidden folder, or memory |
 | P8 | T1574.006 | high (low for jemalloc and similar) | process started with `LD_PRELOAD` or `LD_AUDIT` in its own environment |
 | P9 | T1564, T1564.013 | critical | process hidden by a mount over its `/proc` entry, or in a cgroup but missing from the `/proc` listing (needs root and the host's PID namespace; a kernel rootkit that also blocks opening it by number is not detected) |
+| L1 | T1110 | critical for 20 or more wrong passwords over 3 or more account names, or 50 or more from a public address; high; medium for fewer than 20 on one name | SSH login with a password after at least 10 wrong ones from the same address (last 7 days of the log) |
 
-P1-P9, S5, S8, S9 and A3's folder rule look at one scan. N1, S1-S4, S6, S7, A1, A2, X1 and new
+L1, P1-P9, S5, S8, S9 and A3's folder rule look at one scan. N1, S1-S4, S6, S7, A1, A2, X1 and new
 set-user-id programs compare the scan with the host's baseline, so they only appear once a
 baseline exists.
 
@@ -253,6 +254,13 @@ and the reverse shell started on one of them an hour later become one incident w
 timeline. Driftkey does the linking itself, without AI. It leaves out what was already on a
 host at its first scan unless it is serious, and a change that appears on most of a fleet of
 10 or more hosts at once (usually a planned rollout) is listed instead of linked.
+Each incident also lists the **SSH logins around that time**: who logged in between the last scan
+that did not see it and the first that did, from the host's own log. Logins stand out when they
+came after many wrong passwords, used a key or an address that is part of the incident, or were
+the first from their address in the log. The report, the AI story and `get_incident` have them
+too, and a sweep for an address, account or key also searches the logins. Driftkey stores account
+names, addresses and key fingerprints of logins with each scan for this.
+
 With AI set up, `driftkey incidents --story <id>` or **Tell the story with AI** explains what
 most likely happened, how it spread and what to check first.
 `driftkey incidents --report <id> > report.md` (or **Download report draft**) writes a draft

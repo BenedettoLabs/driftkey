@@ -30,7 +30,7 @@ func runCheck(t *testing.T, id string, f collect.Facts) []Finding {
 }
 
 func TestChecksMetadata(t *testing.T) {
-	want := map[string]string{"P1": "T1070.004", "P2": "T1105", "P3": "T1505.003", "P4": "T1036.004", "P5": "T1059.004", "P6": "T1055.008", "P7": "T1055.001", "P8": "T1574.006", "P9": "T1564", "S5": "T1574.006", "S8": "T1554", "S9": "T1036.005", "A3": "T1548.001"}
+	want := map[string]string{"L1": "T1110", "P1": "T1070.004", "P2": "T1105", "P3": "T1505.003", "P4": "T1036.004", "P5": "T1059.004", "P6": "T1055.008", "P7": "T1055.001", "P8": "T1574.006", "P9": "T1564", "S5": "T1574.006", "S8": "T1554", "S9": "T1036.005", "A3": "T1548.001"}
 	got := map[string]string{}
 	for _, c := range All() {
 		got[c.ID()] = c.Technique()

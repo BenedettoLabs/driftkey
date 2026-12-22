@@ -283,6 +283,9 @@ func Clues(s Signal) []Clue {
 				}
 			}
 		}
+		if s.Kind == "L1" {
+			addAddr(ev["address"])
+		}
 		text(ev["cmdline"])
 		text(ev["parent_cmdline"])
 		text(ev["entries"])

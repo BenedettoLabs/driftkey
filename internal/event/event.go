@@ -196,6 +196,7 @@ var techniques = map[string]string{
 	"T1036.005": "Match Legitimate Resource Name or Location",
 	"T1554":     "Compromise Host Software Binary",
 	"T1556.003": "Pluggable Authentication Modules",
+	"T1110":     "Brute Force",
 	"T1105":     "Ingress Tool Transfer",
 	"T1136.001": "Local Account",
 	"T1505.003": "Web Shell",

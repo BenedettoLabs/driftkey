@@ -118,6 +118,13 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   shared libraries and other folders. A program that an administrator or an installer script put
   in `/usr/bin` is reported too, once, until you mark it as expected. A link to a packaged settings file is not noticed. It uses the same package
   records as S8, with the same limits.
+- Logins (L1, and the logins shown with an incident): read from the systemd journal, or from
+  `auth.log`, `secure` or `messages` and the newest rotated copy that is not compressed, for the
+  last 7 days. Only OpenSSH is read, not Dropbear, nor console logins, `su` or other services.
+  Someone with root can change the log. In the plain files (not the journal) other accounts on
+  the host may be able to write made-up lines. Guessing from many addresses at once, or with
+  more than 6 hours between tries, is not noticed, nor is a guessed password used later from
+  another address. Without root the log can usually not be read; the incident then says so.
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
   A program that overwrites its own environment, as Redis and some other servers do,
   hides its `LD_PRELOAD` setting from P8.

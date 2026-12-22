@@ -19,6 +19,7 @@ const (
 	KindHidden     = "hidden_process"
 	KindChanged    = "changed_program"
 	KindStray      = "stray_program"
+	KindLogin      = "ssh_login"
 )
 
 // found is one indicator in one record.
@@ -208,6 +209,14 @@ func matchFacts(m *matcher, f *collect.Facts) []found {
 		m.path(h.Source, hit)
 		m.path(h.Root, hit)
 		m.path(h.MountPoint, hit)
+	}
+	if f.Logins != nil {
+		for _, l := range f.Logins.Logins {
+			c.record(KindLogin, func() string { return l.User + " from " + l.Address + " (" + l.Method + ")" })
+			m.address(l.Address, hit)
+			m.name(l.User, hit)
+			m.key(l.Key, hit)
+		}
 	}
 	for _, p := range f.Stray {
 		c.record(KindStray, func() string { return p.Path + " (belongs to no package)" })

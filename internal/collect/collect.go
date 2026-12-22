@@ -53,6 +53,9 @@ type Facts struct {
 	Changed []ChangedProgram `json:"changed_programs,omitempty"`
 	// Stray lists programs in the system's folders that no package installed.
 	Stray []StrayProgram `json:"stray_programs,omitempty"`
+	// Logins sums up the SSH server's log; nil in scans made before
+	// Driftkey read it.
+	Logins *LoginLog `json:"logins,omitempty"`
 }
 
 // Options turns off the collectors that take the most time and work on a big
@@ -107,6 +110,7 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 	step("authorized_keys", func() (err error) { f.Keys, err = AuthorizedKeys(ctx, t); return })
 	step("files", func() (err error) { f.Files, err = WatchedFiles(ctx, t); return })
 	step("autorun", func() error { files, err := AutorunFiles(ctx, t); f.Files = append(f.Files, files...); return err })
+	step("logins", func() (err error) { f.Logins, err = SSHLogins(ctx, t); return })
 	step("modules", func() (err error) { f.Modules, err = Modules(ctx, t); return })
 	step("process_memory", func() (err error) {
 		if o.SkipProcessMemory {

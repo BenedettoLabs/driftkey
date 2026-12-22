@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/incident"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
@@ -120,7 +121,8 @@ func CloseIncident(ctx context.Context, st *store.Store, inc incident.Incident, 
 			continue
 		}
 		it := store.ItemRef{HostID: hosts[e.Target], Kind: e.ItemKind, Key: e.ItemKey}
-		if status == store.CaseFalseAlarm {
+		// What is over but still in the log must not come back as new.
+		if status == store.CaseFalseAlarm || checks.Past(e.Kind) {
 			c.Accept = append(c.Accept, it)
 		} else {
 			c.Drop = append(c.Drop, it)
@@ -149,6 +151,9 @@ func gone(ctx context.Context, st *store.Store, inc incident.Incident) error {
 				return fmt.Errorf("%w: Driftkey cannot tell what is on %s now. Its latest scan could not read everything, or had less access than before; fix that, scan again, then resolve", ErrStillThere, e.Target)
 			}
 			seen[e.Target] = ids
+		}
+		if checks.Past(e.Kind) {
+			continue // it happened; the log goes on saying so
 		}
 		if e.ItemKind != "" && ids[e.ItemKind+"\x00"+e.ItemKey] {
 			left = append(left, e.Title+" on "+e.Target)

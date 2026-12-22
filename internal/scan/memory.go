@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"sync"
 
+	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/incident"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
@@ -112,7 +113,7 @@ func recall(ctx context.Context, st *store.Store, live []incident.Signal, hosts 
 	seen := map[string]map[string]bool{}
 	for i := range live {
 		s := &live[i]
-		if s.Source == "finding" && !remembered[i] {
+		if checks.Past(s.Kind) || s.Source == "finding" && !remembered[i] {
 			continue
 		}
 		if s.ItemKind == "" {

@@ -118,7 +118,7 @@ func New(o Options) *mcp.Server {
 	add(h, s, &mcp.Tool{Name: "list_incidents", Title: "List incidents", Annotations: read,
 		Description: "Incidents: alerts and new changes Driftkey linked across hosts by a shared clue (same SSH key, file hash, address, program or account) or by time on one host. Most serious first."}, h.listIncidents)
 	add(h, s, &mcp.Tool{Name: "get_incident", Title: "Incident details", Annotations: read,
-		Description: "One incident by ID (or the start of it): hosts, the clues that link them, the timeline of events, and the saved AI story if there is one."}, h.getIncident)
+		Description: "One incident by ID (or the start of it): hosts, the clues that link them, the timeline of events, the SSH logins on each host around that time (why says what makes one stand out; ordinary logins are listed too), and the saved AI story if there is one."}, h.getIncident)
 	add(h, s, &mcp.Tool{Name: "incident_report", Title: "Incident report draft", Annotations: read,
 		Description: "A draft incident report in Markdown for one incident: summary, hosts, timeline, defanged indicators, next steps and open questions. For a person to complete and share."}, h.incidentReport)
 	add(h, s, &mcp.Tool{Name: "case_indicators", Title: "Case summary and indicators", Annotations: read,
@@ -712,8 +712,12 @@ func (h *handlers) getIncident(ctx context.Context, in incidentInput) (outcome, 
 	}
 	out := struct {
 		incident.Incident
-		Story any `json:"ai_story,omitempty"`
+		Story  any                   `json:"ai_story,omitempty"`
+		Logins []incident.HostLogins `json:"ssh_logins,omitempty"`
 	}{Incident: inc}
+	if out.Logins, err = scan.IncidentLogins(ctx, h.o.Store, inc); err != nil {
+		return outcome{}, err
+	}
 	if story != nil {
 		out.Story = story
 	}
