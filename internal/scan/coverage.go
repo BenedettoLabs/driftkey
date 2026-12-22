@@ -3,7 +3,6 @@ package scan
 import (
 	"encoding/json"
 	"sort"
-	"strings"
 
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/store"
@@ -72,11 +71,7 @@ func coveredBefore(last json.RawMessage, base []store.Item) map[string]bool {
 // coveredNow adds the kinds this scan collected: those whose collector did
 // not fail, and any that returned items anyway.
 func coveredNow(before map[string]bool, current []baseline.Item, errs []error) []string {
-	failed := map[string]bool{}
-	for _, err := range errs {
-		name, _, _ := strings.Cut(err.Error(), ":")
-		failed[name] = true
-	}
+	failed := failedCollectors(errs)
 	all := map[string]bool{baseline.KindFinding: true}
 	for k := range before {
 		all[k] = true

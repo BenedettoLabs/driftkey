@@ -32,7 +32,8 @@ type Meta struct {
 	NewHostKey string
 	StartedAt  time.Time
 	// ReviewAll makes a deep first scan leave every item for review
-	// instead of accepting the low-risk ones itself.
+	// instead of accepting the low-risk ones itself. Later scans do the
+	// same until a person has decided the waiting items.
 	ReviewAll bool
 }
 
@@ -48,6 +49,12 @@ type summary struct {
 	Covered []string `json:"covered,omitempty"`
 	// Root says whether the scan had root.
 	Root bool `json:"root,omitempty"`
+	// HadRoot says whether an earlier scan had root.
+	HadRoot bool `json:"had_root,omitempty"`
+	// ReviewAll says a full review was asked for and is not finished.
+	ReviewAll bool `json:"review_all,omitempty"`
+	// Unfinished lists covered kinds no scan has yet read completely.
+	Unfinished []string `json:"unfinished,omitempty"`
 }
 
 // Process turns collected facts into a Result. Without a store it only runs
@@ -88,6 +95,10 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 	if err := remember(ctx, st); err != nil {
 		return nil, err
 	}
+	rootBefore := false
+	if h, err := st.HostByTarget(ctx, m.Target); err == nil {
+		rootBefore = hadRoot(ctx, st, h.ID)
+	}
 	saved, err := st.ApplyScan(ctx, store.ScanInput{
 		Target: m.Target, Hostname: facts.Host.Hostname, Addr: m.Addr, User: m.User,
 		Kernel: facts.Host.Kernel, Release: facts.Host.Release,
@@ -95,10 +106,20 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 		Counts: countsJSON, Errors: out.Errors, Facts: factsJSON,
 	}, func(last json.RawMessage, base []store.Item) (store.Plan, error) {
 		covered := coveredBefore(last, base)
-		p := planScan(base, current, pf, !m.ReviewAll, covered)
+		var prev summary
+		_ = json.Unmarshal(last, &prev)
+		reviewAll := m.ReviewAll || prev.ReviewAll && awaitingDecision(base)
+		rootSeen := rootBefore || prev.Root || prev.HadRoot
+		view := scanView{failed: failedCollectors(errs), unfinished: map[string]bool{}, lostRoot: rootSeen && !facts.Host.Root}
+		for _, label := range prev.Unfinished {
+			view.unfinished[label] = true
+		}
+		p := planScan(base, current, pf, !reviewAll, covered, view)
+		now := coveredNow(covered, current, errs)
 		all, sf, removed, added, auto, mode = p.findings, p.stored, p.removed, p.added, p.autoAccepted, p.mode
 		sum, _ := json.Marshal(summary{ItemsAdded: added, AutoAccepted: auto, Removed: removed, NewHostKey: m.NewHostKey, User: m.User, Addr: m.Addr,
-			Covered: coveredNow(covered, current, errs), Root: facts.Host.Root})
+			Covered: now, Root: facts.Host.Root, HadRoot: rootSeen,
+			ReviewAll: reviewAll, Unfinished: unfinishedNow(view, covered, now)})
 		return store.Plan{Mode: p.mode, Findings: sf, Items: p.ops, Summary: sum}, nil
 	})
 	if err != nil {
@@ -140,7 +161,7 @@ type planned struct {
 // kinds whose disappearance is not worth reporting.
 var quietKinds = map[string]bool{baseline.KindFinding: true, baseline.KindProcessExe: true}
 
-func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, autoAccept bool, covered map[string]bool) planned {
+func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, autoAccept bool, covered map[string]bool, view scanView) planned {
 	p := planned{mode: ModeNormal}
 	status := map[string]string{}
 	baseMap := map[string]baseline.Item{}
@@ -177,17 +198,23 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	delta := baseline.Diff(baseMap, current)
 	var drift []checks.Finding
 	var driftItems []baseline.Item
-	addDrift := func(it baseline.Item, old *baseline.Item, st string) {
+	// addDrift reports false for an item no drift check covers, such as the
+	// preload list, which a direct check reports.
+	addDrift := func(it baseline.Item, old *baseline.Item, st string) bool {
 		f, ok := baseline.DriftFinding(it, old)
 		if !ok {
-			return
+			return false
 		}
 		f.BaselineStatus = findingStatus(st)
 		drift = append(drift, f)
 		driftItems = append(driftItems, it)
+		return true
 	}
 
 	for _, it := range delta.Added {
+		if view.hiddenName(it, baseMap) {
+			continue
+		}
 		st := initial(it)
 		// The first time a kind of item is collected, nothing in it can be
 		// called new: treat it as on a first scan.
@@ -210,20 +237,36 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		status[it.ID()] = st
 		p.ops = append(p.ops, store.ItemOp{Op: store.OpInsert, Kind: it.Kind, Key: it.Key, Label: it.Label, Data: mustJSON(it.Data), Status: st})
 		p.added++
-		if report {
-			addDrift(it, nil, st)
-			if first {
+		if report && addDrift(it, nil, st) {
+			switch {
+			case first:
 				seenOnFirstLook(&drift[len(drift)-1])
+			case view.unfinished[coverageLabel(it)]:
+				seenAfterPartial(&drift[len(drift)-1])
 			}
 		}
 	}
 	// moved marks the items reported as changed below. A unit whose data
 	// only gained fields is not one of them.
 	moved := map[string]bool{}
+	// raised holds the severity an accepted detection had before it got worse.
+	raised := map[string]checks.Severity{}
+	partial := len(view.failed) > 0 || view.lostRoot
 	for _, ch := range delta.Changed {
 		id := ch.New.ID()
-		moved[id] = ch.New.Kind != baseline.KindUnit
+		if partial && onlyLost(ch.Old, ch.New) {
+			continue
+		}
 		op := store.OpUpdate
+		if ch.New.Kind == baseline.KindFinding && status[id] == store.StatusAccepted {
+			was := checks.Severity(ch.Old.Data["severity"])
+			if was.Rank() > sev[id].Rank() {
+				continue // keep the severity it was accepted at
+			}
+			if was.Rank() > 0 && sev[id].Rank() > was.Rank() {
+				op, status[id], raised[id] = store.OpRepend, initial(ch.New), was
+			}
+		}
 		if !deep && contentMoved(ch.Old, ch.New) {
 			if status[id] != store.StatusSuspicious {
 				op = store.OpRepend
@@ -236,21 +279,21 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 			old := ch.Old
 			addDrift(ch.New, &old, status[id])
 		}
-		p.ops = append(p.ops, store.ItemOp{Op: op, Kind: ch.New.Kind, Key: ch.New.Key, Label: ch.New.Label, Data: mustJSON(ch.New.Data)})
+		p.ops = append(p.ops, store.ItemOp{Op: op, Kind: ch.New.Kind, Key: ch.New.Key, Label: ch.New.Label, Data: mustJSON(ch.New.Data), Status: status[id]})
 	}
 	if !deep {
 		// Suspicious items that are still there keep being reported.
 		for _, it := range current {
 			id := it.ID()
-			if status[id] == store.StatusSuspicious && it.Kind != baseline.KindFinding && !moved[id] && baseMap[id].Key != "" {
-				addDrift(it, nil, store.StatusSuspicious)
+			if status[id] == store.StatusSuspicious && it.Kind != baseline.KindFinding && !moved[id] && baseMap[id].Key != "" &&
+				addDrift(it, nil, store.StatusSuspicious) {
 				f := &drift[len(drift)-1]
 				f.Title = stillPresentTitle(f.Title)
 				f.Detail += " It is held as suspicious (high-risk changes are held automatically, or you marked it), so Driftkey reports it on every scan until it is removed or you mark it as normal with driftkey triage."
 			}
 		}
 		for _, it := range delta.Removed {
-			if status[it.ID()] == store.StatusAccepted && !quietKinds[it.Kind] {
+			if status[it.ID()] == store.StatusAccepted && !quietKinds[it.Kind] && !view.cannotTell(it) {
 				p.removed = append(p.removed, it)
 				p.ops = append(p.ops, store.ItemOp{Op: store.OpDelete, Kind: it.Kind, Key: it.Key})
 			}
@@ -259,7 +302,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	// Undecided items that are gone from the host leave nothing to review.
 	// Suspicious ones stay so an analyst still sees what was detected.
 	for _, it := range delta.Removed {
-		if status[it.ID()] == store.StatusPending {
+		if status[it.ID()] == store.StatusPending && !view.cannotTell(it) {
 			p.ops = append(p.ops, store.ItemOp{Op: store.OpDelete, Kind: it.Kind, Key: it.Key})
 		}
 	}
@@ -274,7 +317,11 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		pr.f.BaselineStatus = store.FindingNew
 		if f.Key != "" {
 			pr.kind, pr.key = baseline.KindFinding, baseline.FindingItemKey(f)
-			pr.f.BaselineStatus = findingStatus(status[baseline.Item{Kind: pr.kind, Key: pr.key}.ID()])
+			id := baseline.Item{Kind: pr.kind, Key: pr.key}.ID()
+			pr.f.BaselineStatus = findingStatus(status[id])
+			if was, ok := raised[id]; ok {
+				pr.f.Detail += " You accepted this when it was rated " + string(was) + ". It is rated higher now, so it needs another look."
+			}
 		}
 		pairs = append(pairs, pr)
 	}
@@ -306,7 +353,8 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 // changed, or the symlink points elsewhere. A link recorded for the first
 // time (baselines taken before links were collected) is not a change.
 // contentMoved reports a change that matters: a unit that runs something
-// else, or a watched file whose content changed.
+// else, a watched file whose content changed, a set-user-id file with new
+// rights or an SSH key with other options.
 func contentMoved(old, cur baseline.Item) bool {
 	switch cur.Kind {
 	case baseline.KindUnit:
@@ -314,7 +362,7 @@ func contentMoved(old, cur baseline.Item) bool {
 	case baseline.KindFile:
 		return old.Data["sha256"] != cur.Data["sha256"]
 	}
-	return false
+	return baseline.Changed(old, cur)
 }
 
 func unitMoved(old, cur baseline.Item) bool {

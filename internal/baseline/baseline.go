@@ -168,7 +168,7 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 			Kind:  KindSSHKey,
 			Key:   fmt.Sprintf("%s:%s:%s", part(k.User), part(k.File), k.Fingerprint),
 			Label: fmt.Sprintf("%s key %s for %s (%s)", k.Type, k.Fingerprint, k.User, k.File),
-			Data:  map[string]string{"user": k.User, "file": k.File, "type": k.Type, "fingerprint": k.Fingerprint, "comment": k.Comment},
+			Data:  keyData(k),
 		})
 	}
 

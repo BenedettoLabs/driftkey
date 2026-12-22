@@ -36,7 +36,7 @@ func TestLaterSourcesAreCoveredApart(t *testing.T) {
 		unitItem("/etc/systemd/system/new.service", "commands", "ExecStart=/usr/bin/n"),
 	}
 	covered := coveredBefore(last, base)
-	p := planScan(base, current, nil, true, covered)
+	p := planScan(base, current, nil, true, covered, scanView{})
 	// Only the plain service is in a place that was looked at before.
 	if len(p.findings) != 1 || p.findings[0].Evidence["path"] != "/etc/systemd/system/new.service" {
 		t.Fatalf("findings = %+v", p.findings)
@@ -65,7 +65,7 @@ func TestRiskyItemRaisedOnFirstLook(t *testing.T) {
 		unitItem("/etc/systemd/system-generators/g", "exec_start", "generator sha256:ab"),
 		unitItem("/usr/lib/systemd/system/x11.service.d/ok.conf", "commands", "ExecStartPre=/bin/mkdir -p /tmp/.X11-unix"),
 	}
-	p := planScan(base, current, nil, true, coveredBefore(json.RawMessage(`{"covered":["unit"]}`), base))
+	p := planScan(base, current, nil, true, coveredBefore(json.RawMessage(`{"covered":["unit"]}`), base), scanView{})
 	if len(p.findings) != 2 {
 		t.Fatalf("findings = %+v", p.findings)
 	}
@@ -75,7 +75,7 @@ func TestRiskyItemRaisedOnFirstLook(t *testing.T) {
 		}
 	}
 	// On a new host the same items wait for review without drift alerts.
-	p = planScan(nil, current, nil, true, map[string]bool{})
+	p = planScan(nil, current, nil, true, map[string]bool{}, scanView{})
 	if len(p.findings) != 0 || p.added-p.autoAccepted != 2 || p.added != 4 {
 		t.Errorf("first scan: %d findings, %d of %d accepted", len(p.findings), p.autoAccepted, p.added)
 	}
@@ -86,7 +86,7 @@ func TestNewlyCollectedCommands(t *testing.T) {
 	etc := unitItem("/etc/systemd/system/b.service", "exec_start", "/usr/bin/b")
 	base := []store.Item{stored(old, store.StatusAccepted), stored(etc, store.StatusAccepted)}
 	scanOnce := func(base []store.Item, cur ...baseline.Item) planned {
-		return planScan(base, cur, nil, true, coveredBefore(nil, base))
+		return planScan(base, cur, nil, true, coveredBefore(nil, base), scanView{})
 	}
 	newOld := unitItem(old.Key, "commands", "ExecStart=/usr/bin/a", "commands_hash", "1")
 	newEtc := unitItem(etc.Key, "exec_start", "/usr/bin/b", "commands", "ExecStart=/usr/bin/b; ExecStop=/usr/bin/s", "commands_hash", "2")
@@ -123,7 +123,7 @@ func TestSuspiciousUnitStillReportedAfterUpgrade(t *testing.T) {
 	other := unitItem("/lib/systemd/system/a.service")
 	base := []store.Item{stored(bad, store.StatusSuspicious), stored(other, store.StatusAccepted)}
 	cur := unitItem(bad.Key, "exec_start", "/opt/b", "commands", "ExecStart=/opt/b", "commands_hash", "1")
-	p := planScan(base, []baseline.Item{other, cur}, nil, true, coveredBefore(nil, base))
+	p := planScan(base, []baseline.Item{other, cur}, nil, true, coveredBefore(nil, base), scanView{})
 	if len(p.findings) != 1 || !strings.HasPrefix(p.findings[0].Title, "Still present") {
 		t.Fatalf("findings = %+v", p.findings)
 	}
