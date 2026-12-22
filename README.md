@@ -8,10 +8,14 @@ compares the host with its own known-good baseline to catch drift, and explains 
 findings in plain English using Claude, any OpenAI-compatible API, or a local Ollama model.
 Nothing is installed on the target.
 
-It is built for incident response, threat hunting and day-to-day blue team work by people
-of any skill level: a solo admin checking a VPS, a homelab, a small IT team without a
-security operations center (SOC), or an analyst who wants a fast live-response first look
-before a full forensic collection.
+It is built for incident response, threat hunting and day-to-day blue team work: a solo
+admin checking a VPS, a homelab, a small IT team without a security operations center (SOC),
+or an analyst who wants a fast live-response first look before a full forensic collection.
+Findings are explained in plain English, but deciding what is normal on a host still takes
+someone who knows it.
+
+It is a first look, not proof that a host is clean. A host whose kernel or system programs an
+attacker controls can lie to any tool that asks it questions over SSH.
 
 > **Status:** early release. See [what it has been tested on](docs/COVERAGE.md) and what it misses.
 
@@ -203,8 +207,9 @@ login and root access work before you scan. The web interface asks before it
 trusts a new host key.
 
 To prepare a target, create a key for Driftkey and run the generated script on
-the host. It adds a key-only `driftkey` user with passwordless sudo, so protect
-that key as you would a root password.
+the host. It adds a key-only `driftkey` user that may run any command as root without a
+password (`NOPASSWD` sudo). Driftkey itself only runs read-only commands, but whoever holds
+the key can do anything on the host, so protect it as you would a root password.
 
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/driftkey_ed25519
@@ -269,7 +274,8 @@ To look closer at a host's alerts or an incident, use **Look closer** in the das
 read-only checks, such as who started a process, whether a package owns a program, a file's
 hash, or who logged in with a new key. The AI picks them, or fixed rules do without AI.
 You see each exact command and approve it before anything runs. The AI then reads the
-results, gives a verdict, and may suggest a further round (three at most).
+results, says what they seem to show, and may suggest a further round (three at most). That is
+advice, and it can be wrong: the decision stays with you.
 
 The checks come from a fixed catalog (`internal/transport/followup.go`). A check can only
 name a file, process, account or service that a scan saw on that host, or that an earlier
@@ -393,7 +399,7 @@ each item waiting for review. Run `driftkey init` to pick one and test it:
   models are fine for a first look but can be vague or get details wrong; treat their advice
   loosely. Driftkey uses Ollama's own API with a 16k-token context window (about 2 GB more
   memory than the default) and leaves out the least important items if a scan is too big for it.
-- **Claude**: the most reliable explanations. Sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`.
+- **Claude**: sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`.
 - **OpenAI** or any OpenAI-compatible server (LM Studio, vLLM, OpenRouter...).
 
 After that, `driftkey scan` adds an AI section to its output, `driftkey explain <host>` asks again,
@@ -421,7 +427,7 @@ lab/lab.sh destroy     # remove the lab VMs
 
 `lab/lab.sh test` uses a temporary database. It scans the clean VM (a deep first scan) and
 warns about any P findings (false positives), accepts that scan as the baseline, then runs
-every scenario in `lab/scenarios/` and prints PASS or FAIL for each. To try one by hand: `lab/lab.sh attack webshell`, `lab/lab.sh scan web`,
+every scenario in `lab/scenarios/` and prints PASS or FAIL for each, or SKIP for one the VM cannot run. To try one by hand: `lab/lab.sh attack webshell`, `lab/lab.sh scan web`,
 `lab/lab.sh cleanup webshell`. `lab/lab.sh scenarios` lists them.
 
 ## License

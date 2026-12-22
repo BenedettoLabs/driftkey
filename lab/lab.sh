@@ -139,6 +139,10 @@ finding_ids() {
 
 test_scenario() {
   local vm="$1" sc="$2" json missing="" id
+  # A scenario with a "needs-systemd" file cannot be planted without systemd.
+  if [[ -e "$SCENARIOS/$sc/needs-systemd" ]] && ! limactl shell "$vm" test -d /run/systemd/system; then
+    echo "SKIP  $sc (needs systemd, which $vm does not have)"; skipped=$((skipped + 1)); return 0
+  fi
   plant "$vm" "$sc" || { echo "FAIL  $sc (plant failed)"; cleanup "$vm" "$sc" || true; return 1; }
   sleep 2
   if ! json="$(driftkey_scan "$vm" --format json)"; then
@@ -275,14 +279,14 @@ case "$cmd" in
     echo "==> Accepting the clean $vm as its baseline"
     "$ROOT/bin/driftkey" baseline accept "$(driftkey_target "$vm")" || die "baseline accept failed"
 
-    failed=0
+    failed=0 skipped=0
     for sc in $(scenario_names); do
       echo "==> Scenario $sc"
       test_scenario "$vm" "$sc" || failed=$((failed + 1))
     done
     echo
     if (( failed > 0 )); then echo "$failed scenario(s) FAILED"; exit 1; fi
-    echo "All scenarios passed"
+    if (( skipped > 0 )); then echo "All scenarios passed, except $skipped skipped"; else echo "All scenarios passed"; fi
     ;;
   *)
     sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
