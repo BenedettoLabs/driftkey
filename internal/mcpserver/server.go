@@ -22,6 +22,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/BenedettoLabs/driftkey/internal/ai"
+	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/config"
 	"github.com/BenedettoLabs/driftkey/internal/fleet"
@@ -526,6 +527,7 @@ type alertRow struct {
 	Severity  string            `json:"severity"`
 	Title     string            `json:"title"`
 	Check     string            `json:"check"`
+	Basis     string            `json:"basis"`
 	Technique string            `json:"attack_technique,omitempty"`
 	FirstSeen time.Time         `json:"first_seen"`
 	Status    string            `json:"review_status,omitempty"`
@@ -576,7 +578,7 @@ func (h *handlers) getHost(ctx context.Context, in getHostInput) (outcome, error
 	for _, a := range alerts {
 		if a.Target == hs.Target {
 			out.Open = append(out.Open, alertRow{Key: a.Key, Severity: string(a.Severity), Title: a.Title, Check: a.CheckID, Technique: a.Technique,
-				FirstSeen: a.FirstSeen, Status: a.BaselineStatus, Evidence: a.Evidence})
+				Basis: baseline.Basis(checks.Finding{CheckID: a.CheckID, Evidence: a.Evidence}), FirstSeen: a.FirstSeen, Status: a.BaselineStatus, Evidence: a.Evidence})
 		}
 	}
 	sort.SliceStable(out.Open, func(i, j int) bool {

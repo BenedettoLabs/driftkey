@@ -299,6 +299,9 @@ func TestAskedOnce(t *testing.T) {
 		t.Fatalf("%d requests, %+v", len(p.reqs), rep)
 	}
 	first := p.reqs[0].User
+	if strings.Count(first, `"basis": "detection`) != 1 || strings.Count(first, `"basis": "change`) != 1 {
+		t.Errorf("basis missing:\n%s", first)
+	}
 	if strings.Contains(first, `"R2"`) || !strings.Contains(first, "/opt/only-in-item") || strings.Count(first, `"present": "no`) != 1 {
 		t.Errorf("first request:\n%s", first)
 	}

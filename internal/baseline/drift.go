@@ -24,6 +24,27 @@ const (
 	CheckSUID     = "A3"
 )
 
+// IsDrift reports a finding that only says something is new or changed, not that
+// it does what attackers do.
+func IsDrift(f checks.Finding) bool {
+	switch f.CheckID {
+	case CheckListener, CheckCron, CheckUnit, CheckSSHKey, CheckAccount, CheckProgram, CheckProfile, CheckModule, CheckSudoers, CheckAutorun:
+		return true
+	case CheckSUID:
+		// The same check also finds such programs in odd places.
+		return !checks.RiskySUIDDir(f.Evidence["path"])
+	}
+	return false
+}
+
+// Basis says in words, for an AI, what a finding rests on.
+func Basis(f checks.Finding) string {
+	if IsDrift(f) {
+		return "change: only new or different since the last review, which is not by itself a sign of attack"
+	}
+	return "detection: this is something attackers do"
+}
+
 // DriftCheckID returns the drift check that reports a new item of the kind,
 // or "" when the kind has none (findings have no drift check).
 func DriftCheckID(kind string) string {
