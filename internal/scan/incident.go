@@ -178,20 +178,30 @@ func IncidentReport(ctx context.Context, st *store.Store, inc incident.Incident,
 	if err != nil {
 		return "", err
 	}
-	return incidentReport(ctx, st, inc, version, redact, store.CaseOpen, notes[inc.ID])
+	return incidentReport(ctx, st, inc, version, redact, store.CaseOpen, notes[inc.ID], time.Now())
+}
+
+// IncidentReportAt is IncidentReport with a given time of writing, for a case
+// export that must come out the same each time.
+func IncidentReportAt(ctx context.Context, st *store.Store, inc incident.Incident, version string, redact bool, at time.Time) (string, error) {
+	notes, err := st.CaseNotes(ctx)
+	if err != nil {
+		return "", err
+	}
+	return incidentReport(ctx, st, inc, version, redact, store.CaseOpen, notes[inc.ID], at)
 }
 
 // maxReportOutput is how much of one check's output goes in a report.
 const maxReportOutput = 1500
 
-func incidentReport(ctx context.Context, st *store.Store, inc incident.Incident, version string, redact bool, status, note string) (string, error) {
+func incidentReport(ctx context.Context, st *store.Store, inc incident.Incident, version string, redact bool, status, note string, at time.Time) (string, error) {
 	story, err := LoadStory(ctx, st, inc.ID)
 	if err != nil {
 		return "", err
 	}
 	in := report.IncidentInput{
 		Incident: inc, Story: story, Roles: hostRoles(ctx, st, inc.Hosts),
-		Generated: time.Now(), Version: version, Redact: redact, Status: status, Note: note,
+		Generated: at, Version: version, Redact: redact, Status: status, Note: note,
 	}
 	inv, err := LoadInvestigation(ctx, st, "", IncidentScope(inc.ID))
 	if err != nil {
@@ -214,6 +224,10 @@ func incidentReport(ctx context.Context, st *store.Store, inc incident.Incident,
 				out := x.Output
 				if x.Error != "" {
 					out = "error: " + x.Error
+				}
+				// Masked before it is cut, so a cut cannot leave half a secret.
+				if redact {
+					out = ai.Redact(out)
 				}
 				if len(out) > maxReportOutput {
 					out = out[:maxReportOutput] + "\n[cut]"

@@ -90,7 +90,7 @@ func TestTools(t *testing.T) {
 			t.Errorf("%s does not take question and thread: %s", tl.Name, schema)
 		}
 	}
-	if strings.Join(names, ",") != "available_checks,fleet_overview,get_check_results,get_host,get_incident,incident_report,list_hosts,list_incidents,propose_checks,save_answer,save_check_review,save_host_profile,save_incident_story,save_triage,search_fleet,sweep_indicators" {
+	if strings.Join(names, ",") != "available_checks,case_indicators,fleet_overview,get_check_results,get_host,get_incident,incident_report,list_hosts,list_incidents,propose_checks,save_answer,save_check_review,save_host_profile,save_incident_story,save_triage,search_fleet,sweep_indicators" {
 		t.Errorf("tools: %v", names)
 	}
 

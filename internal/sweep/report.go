@@ -3,6 +3,7 @@ package sweep
 import (
 	"encoding/csv"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 )
@@ -56,12 +57,7 @@ func when(t time.Time) string {
 func (r *Result) CSV() string {
 	var b strings.Builder
 	w := csv.NewWriter(&b)
-	row := func(cells ...string) {
-		for i, c := range cells {
-			cells[i] = safeCell(c)
-		}
-		_ = w.Write(cells) // a Builder does not fail
-	}
+	row := func(cells ...string) { _ = WriteRow(w, cells...) } // a Builder does not fail
 	row("indicator", "type", "result", "host", "kind", "where", "first_seen", "last_seen", "in_latest_scan")
 	for _, m := range r.Indicators {
 		if len(m.Sightings) == 0 {
@@ -83,6 +79,46 @@ func (r *Result) CSV() string {
 	}
 	w.Flush()
 	return b.String()
+}
+
+// WriteRow writes one CSV row that a spreadsheet will not run.
+func WriteRow(w *csv.Writer, cells ...string) error {
+	safe := make([]string, len(cells))
+	for i, c := range cells {
+		safe[i] = safeCell(c)
+	}
+	return w.Write(safe)
+}
+
+// csvValues returns the first column of a table Driftkey wrote (a sweep
+// result or a case export's indicators.csv), and false for other text. The
+// other columns hold hosts, places and times, which are not indicators.
+func csvValues(text string) ([]string, bool) {
+	text = strings.TrimLeft(strings.TrimPrefix(strings.TrimLeft(text, " \t\r\n"), "\ufeff"), " \t\r\n")
+	if !strings.HasPrefix(text, "indicator,type,result,") {
+		return nil, false
+	}
+	r := csv.NewReader(strings.NewReader(text))
+	r.FieldsPerRecord = -1
+	r.LazyQuotes = true
+	var out []string
+	for first := true; ; first = false {
+		row, err := r.Read()
+		if err == io.EOF {
+			return out, true
+		}
+		if err != nil {
+			return nil, false
+		}
+		if first || len(row) == 0 {
+			continue
+		}
+		v := row[0]
+		if len(v) > 1 && v[0] == '\'' && strings.ContainsRune("=+-@\t\r\n", rune(v[1])) {
+			v = v[1:]
+		}
+		out = append(out, strings.TrimSpace(v))
+	}
 }
 
 // safeCell keeps a spreadsheet from running a value as a formula.

@@ -92,6 +92,10 @@ func (s *Server) api(need Level, fn func(*http.Request) (int, any)) http.Handler
 		}
 		ctx := context.WithValue(store.WithActor(r.Context(), who.Name), levelKey{}, who.Level)
 		code, body := fn(r.WithContext(ctx))
+		if d, ok := body.(download); ok {
+			d.send(w)
+			return
+		}
 		writeJSON(w, code, body)
 	}
 }

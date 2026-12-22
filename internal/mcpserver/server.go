@@ -121,6 +121,8 @@ func New(o Options) *mcp.Server {
 		Description: "One incident by ID (or the start of it): hosts, the clues that link them, the timeline of events, and the saved AI story if there is one."}, h.getIncident)
 	add(h, s, &mcp.Tool{Name: "incident_report", Title: "Incident report draft", Annotations: read,
 		Description: "A draft incident report in Markdown for one incident: summary, hosts, timeline, defanged indicators, next steps and open questions. For a person to complete and share."}, h.incidentReport)
+	add(h, s, &mcp.Tool{Name: "case_indicators", Title: "Case summary and indicators", Annotations: read,
+		Description: caseDescription}, h.caseIndicators)
 	add(h, s, &mcp.Tool{Name: "available_checks", Title: "Follow-up checks for a case", Annotations: read,
 		Description: "The read-only follow-up checks Driftkey can run on a host (file details, process details, account logins, service logs and more) and, per host of an incident or of one host's alerts, the arguments each may take. Use before propose_checks."}, h.availableChecks)
 	if !o.ReadOnly {

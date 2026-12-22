@@ -451,3 +451,28 @@ func TestUnitCommandsAndHiddenProcesses(t *testing.T) {
 		t.Errorf("the command is not shown: %q", w[0].Where)
 	}
 }
+
+func TestParseReadsOwnTables(t *testing.T) {
+	table := "indicator,type,result,host,where,first_seen,last_seen\n" +
+		"/tmp/a b,path,seen in this case,web-1,\"Process, odd: 10.9.9.9\",2026-03-01T10:00:00Z,\n" +
+		"'@reboot,name,seen in this case,web-1,x,,\n" +
+		"/tmp/a b,path,seen in this case,web-2,x,,\n"
+	in, err := Parse("\n" + table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.Indicators) != 2 || in.Indicators[0].Value != "/tmp/a b" || in.Indicators[1].Value != "@reboot" {
+		t.Fatalf("%+v %+v", in.Indicators, in.Unusable)
+	}
+	// A table may be longer than a typed list, but is not unlimited.
+	big := table + strings.Repeat("/x,path,seen in this case,h,w,,\n", MaxInput/20)
+	if _, err := Parse(big); err != nil {
+		t.Errorf("long table: %v", err)
+	}
+	for i := 0; i <= MaxTableIndicators; i++ {
+		big += fmt.Sprintf("/n/%d,path,seen in this case,h,w,,\n", i)
+	}
+	if _, err := Parse(big); err == nil {
+		t.Error("no limit on a table")
+	}
+}

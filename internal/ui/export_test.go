@@ -1,0 +1,77 @@
+package ui
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BenedettoLabs/driftkey/internal/collect"
+	"github.com/BenedettoLabs/driftkey/internal/scan"
+)
+
+func TestExportDownloadAndLevels(t *testing.T) {
+	s, h, st := storeServer(t)
+	ctx := context.Background()
+	clean := collect.Facts{Host: collect.Host{Hostname: "h", Kernel: "Linux"}}
+	bad := clean
+	bad.Processes = []collect.Process{{PID: 9, Exe: "/tmp/.x", Comm: ".x", User: "nobody", Cmdline: "/tmp/.x --password hunter2secret"}}
+	for _, host := range []string{"a", "b"} {
+		for i, f := range []collect.Facts{clean, bad} {
+			if _, err := scan.Process(ctx, st, scan.Meta{Target: host, StartedAt: time.Now().Add(time.Duration(i-2) * time.Hour)}, f, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	incs, _, err := scan.Incidents(ctx, st)
+	if err != nil || len(incs) != 1 {
+		t.Fatalf("%d incidents, %v", len(incs), err)
+	}
+	level := LevelRead
+	s.opts.Authenticate = func(*http.Request) (Person, bool) { return Person{Name: "sam", Level: level}, true }
+	get := func(path string) *httptest.ResponseRecorder { return do(t, h, "GET", path, "", testAddr, "") }
+	text := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/zip" || !strings.HasPrefix(rec.Header().Get("Content-Disposition"), `attachment; filename="case-`) {
+			t.Fatalf("%d %v %s", rec.Code, rec.Header(), rec.Body)
+		}
+		z, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var all strings.Builder
+		for _, f := range z.File {
+			r, err := f.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.Copy(&all, r); err != nil {
+				t.Fatal(err)
+			}
+			r.Close()
+		}
+		return all.String()
+	}
+	base := "/api/incidents/" + incs[0].ID
+	if strings.Contains(text(get(base+"/export")), "hunter2secret") {
+		t.Error("a secret in the masked download")
+	}
+	if c := get(base + "/export-full").Code; c != http.StatusForbidden {
+		t.Errorf("a reader gets the full export: %d", c)
+	}
+	if c := get("/api/incidents/" + incs[0].ID[:6] + "/export").Code; c != http.StatusNotFound {
+		t.Errorf("part of an ID = %d", c)
+	}
+	level = LevelRespond
+	if !strings.Contains(text(get(base+"/export-full")), "hunter2secret") {
+		t.Error("the full download is masked")
+	}
+	if c := get("/api/closed/99/export").Code; c != http.StatusNotFound {
+		t.Errorf("unknown closed case = %d", c)
+	}
+}

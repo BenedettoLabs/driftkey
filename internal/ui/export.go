@@ -1,0 +1,82 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+
+	"github.com/BenedettoLabs/driftkey/internal/export"
+	"github.com/BenedettoLabs/driftkey/internal/scan"
+)
+
+// download is a temporary file to send instead of JSON. It is removed once
+// sent.
+type download struct {
+	file *os.File
+	name string
+}
+
+func (d download) send(w http.ResponseWriter) {
+	defer os.Remove(d.file.Name())
+	defer d.file.Close()
+	h := w.Header()
+	h.Set("Content-Type", "application/zip")
+	h.Set("Content-Disposition", `attachment; filename="`+d.name+`"`)
+	h.Set("Cache-Control", "no-store")
+	if info, err := d.file.Stat(); err == nil {
+		h.Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, d.file)
+}
+
+// handleExport builds the zip of an open incident (by id) or a closed one
+// (by record number).
+func (s *Server) handleExport(full bool) func(*http.Request) (int, any) {
+	return func(r *http.Request) (int, any) {
+		if s.opts.Store == nil {
+			return http.StatusServiceUnavailable, apiError("the store is disabled")
+		}
+		c, err := s.exportCase(r.Context(), r)
+		if errors.Is(err, scan.ErrNoIncident) {
+			return http.StatusNotFound, apiError("that incident has changed since the page loaded; reload it")
+		}
+		if err != nil {
+			return storeError(err)
+		}
+		// CreateTemp makes the file readable by this user only.
+		f, err := os.CreateTemp("", "driftkey-case-*.zip")
+		if err != nil {
+			return storeError(err)
+		}
+		_, err = export.Write(r.Context(), s.opts.Store, f, c, export.Options{Version: s.opts.Version, Full: full})
+		if err == nil {
+			_, err = f.Seek(0, io.SeekStart)
+		}
+		if err != nil {
+			f.Close()
+			os.Remove(f.Name())
+			return storeError(err)
+		}
+		return http.StatusOK, download{file: f, name: c.Filename(full)}
+	}
+}
+
+func (s *Server) exportCase(ctx context.Context, r *http.Request) (export.Case, error) {
+	if v := r.PathValue("n"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return export.Case{}, scan.ErrNoIncident
+		}
+		return export.FindClosed(ctx, s.opts.Store, n)
+	}
+	id := r.PathValue("id")
+	inc, err := scan.FindIncident(ctx, s.opts.Store, id)
+	if err == nil && inc.ID != id {
+		err = scan.ErrNoIncident
+	}
+	return export.Case{Open: &inc}, err
+}

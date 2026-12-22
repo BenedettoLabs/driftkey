@@ -96,6 +96,24 @@ func (s *Store) Investigation(ctx context.Context, id string) (json.RawMessage, 
 	return s.oneReport(ctx, `SELECT report_json FROM investigations WHERE id = ?`, id)
 }
 
+// Investigations returns every saved investigation of a scope, oldest first.
+func (s *Store) Investigations(ctx context.Context, scope string) ([]json.RawMessage, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT report_json FROM investigations WHERE scope = ? ORDER BY updated_at, id`, scope)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		out = append(out, json.RawMessage(data))
+	}
+	return out, rows.Err()
+}
+
 // LatestInvestigation returns the newest investigation of a scope, or nil.
 func (s *Store) LatestInvestigation(ctx context.Context, scope string) (json.RawMessage, error) {
 	return s.oneReport(ctx, `SELECT report_json FROM investigations WHERE scope = ? ORDER BY updated_at DESC LIMIT 1`, scope)

@@ -109,7 +109,7 @@ func readIndicators(path string, stdin io.Reader) (string, error) {
 		r = f
 	}
 	// One byte over the limit is enough for Parse to refuse it.
-	data, err := io.ReadAll(io.LimitReader(r, sweep.MaxInput+1))
+	data, err := io.ReadAll(io.LimitReader(r, sweep.MaxTable+1))
 	return string(data), err
 }
 

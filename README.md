@@ -246,6 +246,13 @@ most likely happened, how it spread and what to check first.
 incident report in Markdown to complete and share: summary, affected hosts, timeline,
 defanged indicators, next steps, open questions and evidence, with secrets masked.
 
+`driftkey incidents --export <id>` (or **Download case**) writes one zip to hand to another
+team or attach to a ticket: the report, the incident as JSON, the output of each follow-up
+check, the stored facts of the involved hosts, `indicators.csv` (which `driftkey sweep
+--file` reads), an ATT&CK Navigator layer and `SHA256SUMS`. Passwords, tokens and keys are
+masked, by pattern, unless you add `--full` (or choose the full download). A closed incident
+keeps only its saved report and summary, so its zip holds less and says so.
+
 ### Follow-up checks
 
 To look closer at a host's alerts or an incident, use **Look closer** in the dashboard or
@@ -330,7 +337,7 @@ front ends. Run `driftkey mcp --setup` for the settings to paste into your clien
 
 The tools only read: `fleet_overview`, `list_hosts`, `get_host`, `search_fleet` (the same
 structured search the built-in AI uses), `sweep_indicators`, `list_incidents`, `get_incident`,
-`incident_report`, `available_checks` and `get_check_results`. Nothing runs on a host and nothing changes.
+`incident_report`, `case_indicators`, `available_checks` and `get_check_results`. Nothing runs on a host and nothing changes.
 
 An assistant can also **propose** follow-up checks with `propose_checks` (for example,
 details of a suspicious process, or an account's recent logins). It cannot run them: they

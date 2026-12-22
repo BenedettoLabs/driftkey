@@ -3,8 +3,11 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"strings"
 	"time"
 	"unicode"
@@ -13,6 +16,7 @@ import (
 
 	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/config"
+	"github.com/BenedettoLabs/driftkey/internal/export"
 	"github.com/BenedettoLabs/driftkey/internal/incident"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
@@ -22,6 +26,9 @@ type incidentsOpts struct {
 	json   bool
 	story  string
 	report string
+	export string
+	output string
+	full   bool
 }
 
 func newIncidentsCmd(g *globalOpts) *cobra.Command {
@@ -33,7 +40,10 @@ func newIncidentsCmd(g *globalOpts) *cobra.Command {
 			"remote address, program or account) or turned up on the same host at about the same\n" +
 			"time. Driftkey links them by itself. With --story <id>, the configured AI tells the\n" +
 			"story of one incident: what most likely happened, how it spread, what to check first.\n" +
-			"With --report <id>, it prints a draft incident report in Markdown to complete and share.",
+			"With --report <id>, it prints a draft incident report in Markdown to complete and share.\n" +
+			"With --export <id>, it writes the case (report, data, check outputs, host facts,\n" +
+			"indicators and an ATT&CK Navigator layer) to a zip file. Passwords, tokens and keys\n" +
+			"are masked unless you add --full.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := g.load()
@@ -50,11 +60,23 @@ func newIncidentsCmd(g *globalOpts) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&o.json, "json", false, "print the incidents as JSON")
 	cmd.Flags().StringVar(&o.report, "report", "", "print a draft incident report in Markdown for the incident with this ID (or the start of it)")
+	cmd.Flags().StringVar(&o.export, "export", "", "write the case with this ID (or the start of it) to a zip file")
+	cmd.Flags().StringVarP(&o.output, "output", "o", "", "with --export, the zip file to write (default case-<id>.zip); an existing file is never replaced")
+	cmd.Flags().BoolVar(&o.full, "full", false, "with --export, do not mask passwords, tokens and keys")
 	cmd.Flags().StringVar(&o.story, "story", "", "ask the AI for the story of the incident with this ID (or the start of it)")
 	return cmd
 }
 
 func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out io.Writer, o incidentsOpts) error {
+	if o.export != "" {
+		if o.report != "" || o.story != "" || o.json {
+			return errors.New("--export cannot be used with --report, --story or --json")
+		}
+		return runExport(ctx, st, out, o)
+	}
+	if o.full || o.output != "" {
+		return errors.New("--full and -o go with --export")
+	}
 	incs, common, err := scan.Incidents(ctx, st)
 	if err != nil {
 		return err
@@ -116,6 +138,50 @@ func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out 
 	if len(incs) > 0 {
 		fmt.Fprintln(out, "\nFor the AI's story of one: driftkey incidents --story <id>")
 		fmt.Fprintln(out, "For a draft report to share: driftkey incidents --report <id> > report.md")
+		fmt.Fprintln(out, "To hand the whole case on: driftkey incidents --export <id>")
+	}
+	return nil
+}
+
+// runExport writes a case to a new zip file that only the person can read.
+func runExport(ctx context.Context, st *store.Store, out io.Writer, o incidentsOpts) (err error) {
+	c, err := export.Find(ctx, st, o.export)
+	if err != nil {
+		return err
+	}
+	path := o.output
+	if path == "" {
+		path = c.Filename(o.full)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%s already exists; give another name with -o", path)
+	}
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			f.Close()
+			os.Remove(path)
+		}
+	}()
+	res, err := export.Write(ctx, st, f, c, export.Options{Version: version, Full: o.full})
+	if err != nil {
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Wrote %s\n", oneLine(path))
+	if o.full {
+		fmt.Fprintln(out, "It is NOT masked: it can hold passwords, tokens and private keys from the hosts.")
+	}
+	if res.Closed {
+		fmt.Fprintln(out, "This incident is closed, so only its saved report and summary are in it. See README.txt inside.")
+	}
+	if len(res.Cut) > 0 {
+		fmt.Fprintln(out, "Some content was cut to stay under the size limit. See README.txt inside.")
 	}
 	return nil
 }

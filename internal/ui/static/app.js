@@ -72,6 +72,33 @@
     });
   }
 
+  // download saves a file the API sends, such as a case zip.
+  function download(path) {
+    var headers = session ? { 'X-Driftkey-CSRF': String(session.csrf) } : { 'X-Driftkey-Token': token || '' };
+    return fetch(path, { headers: headers }).then(function (res) {
+      if (!res.ok) {
+        if (res.status === 401 && session) signIn(session.sign_in);
+        return res.json().catch(function () { return null; }).then(function (data) {
+          var err = new Error((data && data.error) || ('Request failed (HTTP ' + res.status + ')'));
+          err.status = res.status;
+          throw err;
+        });
+      }
+      var m = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+      return res.blob().then(function (blob) {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.download = m ? m[1] : 'case.zip';
+        a.href = url;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        return a.download;
+      });
+    });
+  }
+
   function showAuthScreen() {
     $('app').hidden = true;
     var msg = $('auth-message');
@@ -2826,7 +2853,7 @@
   // through `driftkey mcp`. Each topic shows its questions and answers, with
   // the lookups behind them folded away.
   var TOOL_NAMES = { fleet_overview: 'Fleet overview', list_hosts: 'Listed hosts', get_host: 'Looked at a host', search_fleet: 'Searched the fleet', sweep_indicators: 'Swept for indicators',
-    list_incidents: 'Listed incidents', get_incident: 'Looked at an incident', incident_report: 'Drafted an incident report', save_answer: 'Saved an answer',
+    list_incidents: 'Listed incidents', get_incident: 'Looked at an incident', incident_report: 'Drafted an incident report', case_indicators: 'Listed a case\'s indicators', save_answer: 'Saved an answer',
     ask: 'Asked the built-in AI', save_incident_story: 'Saved an incident story', save_check_review: 'Posted a verdict', save_host_profile: 'Described a host', save_triage: 'Posted triage advice', available_checks: 'Looked at follow-up checks', propose_checks: 'Proposed follow-up checks', get_check_results: 'Read check results' };
 
   // reviewLink points at the page where a person approves what an
@@ -3208,7 +3235,8 @@
       return el('div', { class: 'incident-report' },
         el('h3', { text: 'Report' }),
         el('p', { class: 'muted small', text: 'A draft incident report in Markdown: summary, affected hosts, timeline, indicators (defanged), follow-up checks and verdict, what you marked done, next steps, open questions and evidence. ' +
-          (story ? 'It includes the AI story above.' : ownOnly() ? '' : 'Ask for the AI story first to include it.') + ' Secrets are masked when ai.redact is on.' }),
+          (story ? 'It includes the AI story above.' : ownOnly() ? '' : 'Ask for the AI story first to include it.') + ' Secrets are masked in it when ai.redact is on.' }),
+        el('p', { class: 'muted small', text: 'Download case gives a zip to hand on or attach to a ticket: the report, the incident data, check outputs, host facts, indicators and an ATT&CK Navigator layer. Secrets are masked in it.' }),
         el('div', { class: 'item-actions' },
           el('button', { class: 'btn btn-small', type: 'button', text: 'Download report draft', onclick: function () {
             fetchReport().then(saveMarkdown).catch(function () {});
@@ -3218,7 +3246,37 @@
               return navigator.clipboard.writeText(String(d.markdown || '')).then(function () { note.textContent = 'Copied. Paste it into a ticket, wiki or email.'; });
             }).catch(function () {});
           } }) : null,
+          caseButtons('/api/incidents/' + encodeURIComponent(inc.id), 'export:' + inc.id, note),
           note));
+    }
+
+    // caseButtons download one case as a zip. The full one, with secrets as
+    // they are, asks for a second click and shows a warning.
+    function caseButtons(path, key, note) {
+      var warn = el('span', { class: 'warn-banner small', role: 'alert', hidden: true,
+        text: 'The full zip holds passwords, tokens and private keys found on the hosts, unmasked. Share it only with people who may see them.' });
+      var full = el('button', { class: 'btn btn-small need-respond', type: 'button', text: 'Download full case (unmasked)' });
+      function get(suffix) {
+        note.textContent = 'Building the zip…';
+        download(path + suffix).then(function (name) { note.textContent = 'Saved ' + name + '.'; }, function (err) {
+          if (err.status === 401) { showAuthScreen(); return; }
+          note.textContent = 'Could not build the zip: ' + err.message;
+        });
+      }
+      full.addEventListener('click', function () {
+        if (!confirming[key]) {
+          confirming[key] = true;
+          warn.hidden = false;
+          full.textContent = 'Confirm: download unmasked';
+          return;
+        }
+        delete confirming[key];
+        warn.hidden = true;
+        full.textContent = 'Download full case (unmasked)';
+        get('/export-full');
+      });
+      delete confirming[key];
+      return [el('button', { class: 'btn btn-small', type: 'button', text: 'Download case', title: 'A zip with secrets masked', onclick: function () { get('/export'); } }), full, warn];
     }
 
     function saveMarkdown(d) {
@@ -3385,7 +3443,8 @@
             c.note ? el('div', { class: 'small', text: String(c.note) }) : null,
             el('button', { class: 'btn btn-small', type: 'button', text: 'Download report', onclick: function () {
               api('/api/closed/' + encodeURIComponent(c.id) + '/report').then(saveMarkdown, function (err) { msg.textContent = err.message; });
-            } }), ' ', msg);
+            } }), ' ', caseButtons('/api/closed/' + encodeURIComponent(c.id), 'export:closed:' + c.id, msg), ' ', msg,
+            el('div', { class: 'muted small', text: 'A closed case zip has the saved report and summary only.' }));
         }))));
     }
 

@@ -191,6 +191,11 @@ func (s *Server) Handler(addr string) http.Handler {
 	s.route(mux, "POST /api/incidents/{id}/note", LevelRespond, s.handleCaseNote)
 	s.route(mux, "POST /api/incidents/{id}/close", LevelRespond, s.handleCloseIncident)
 	s.route(mux, "GET /api/closed/{n}/report", LevelRead, s.handleClosedReport)
+	// A full export holds secrets as they are, so reading is not enough.
+	s.route(mux, "GET /api/incidents/{id}/export", LevelRead, s.handleExport(false))
+	s.route(mux, "GET /api/incidents/{id}/export-full", LevelRespond, s.handleExport(true))
+	s.route(mux, "GET /api/closed/{n}/export", LevelRead, s.handleExport(false))
+	s.route(mux, "GET /api/closed/{n}/export-full", LevelRespond, s.handleExport(true))
 	s.route(mux, "GET /api/investigations", LevelRead, s.handleInvestigation)
 	s.route(mux, "POST /api/investigations", LevelRespond, s.handleStartInvestigation)
 	s.route(mux, "POST /api/investigations/{id}/run", LevelRespond, s.handleRunInvestigation)

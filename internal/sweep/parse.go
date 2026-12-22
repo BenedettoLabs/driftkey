@@ -30,7 +30,11 @@ const (
 const (
 	MaxIndicators = 200
 	MaxInput      = 64 << 10
-	maxToken      = 1024
+	// MaxTable and MaxTableIndicators are the limits for a table Driftkey
+	// wrote, which repeats each value once for every place it was seen.
+	MaxTable           = 8 << 20
+	MaxTableIndicators = 1000
+	maxToken           = 1024
 	// maxUnusable bounds the entries listed as not searched.
 	maxUnusable = 200
 )
@@ -69,12 +73,20 @@ var (
 // reason, apart from exact repeats.
 func Parse(text string) (Input, error) {
 	var in Input
-	if len(text) > MaxInput {
-		return in, fmt.Errorf("the list is larger than %d KiB; split it", MaxInput>>10)
+	values, table := csvValues(text)
+	limit, most := MaxInput, MaxIndicators
+	if table {
+		limit, most = MaxTable, MaxTableIndicators
+	}
+	if len(text) > limit {
+		return in, fmt.Errorf("the list is larger than %d KiB; split it", limit>>10)
+	}
+	if !table {
+		values = strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || r == ',' })
 	}
 	seen := map[string]bool{}
 	count := 0
-	for _, raw := range strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || r == ',' }) {
+	for _, raw := range values {
 		ind, reason := classify(raw)
 		if reason == "" {
 			if key := ind.Type + "\x00" + ind.Value; !seen[key] {
@@ -87,8 +99,8 @@ func Parse(text string) (Input, error) {
 			in.Unusable = append(in.Unusable, Unusable{Input: clean(raw), Reason: reason})
 			count++
 		}
-		if len(in.Indicators) > MaxIndicators || len(in.Unusable) > maxUnusable {
-			return Input{}, fmt.Errorf("give at most %d indicators at a time", MaxIndicators)
+		if len(in.Indicators) > most || len(in.Unusable) > maxUnusable {
+			return Input{}, fmt.Errorf("give at most %d indicators at a time", most)
 		}
 	}
 	if count == 0 {
@@ -259,4 +271,11 @@ func isHex(s string, n int) bool {
 	}
 	_, err := hex.DecodeString(s)
 	return err == nil
+}
+
+// One reads a single value, spaces and all, as the indicator a table cell
+// would give.
+func One(v string) (Indicator, bool) {
+	ind, reason := classify(v)
+	return ind, reason == ""
 }

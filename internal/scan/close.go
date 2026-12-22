@@ -104,7 +104,7 @@ func CloseIncident(ctx context.Context, st *store.Store, inc incident.Incident, 
 			return err
 		}
 	}
-	md, err := incidentReport(ctx, st, inc, version, redact, status, note)
+	md, err := incidentReport(ctx, st, inc, version, redact, status, note, time.Now())
 	if err != nil {
 		return err
 	}

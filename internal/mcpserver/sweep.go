@@ -96,7 +96,9 @@ func sweepResult(res *sweep.Result) sweepOutput {
 	return out
 }
 
-func fits(v any) bool {
+func fits(v any) bool { return fitsIn(v, maxSweepOutput) }
+
+func fitsIn(v any, n int) bool {
 	b, err := json.Marshal(v)
-	return err == nil && len(b) <= maxSweepOutput
+	return err == nil && len(b) <= n
 }
