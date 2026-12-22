@@ -180,7 +180,7 @@ func TestDialSSHRunsAllowlistedCommands(t *testing.T) {
 	found := false
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.Split(line, "\t")
-		if line == "#END" || line == "" {
+		if line == "" || strings.HasPrefix(line, "#") { // the network socket list and the end
 			continue
 		}
 		if len(f) != 10 {
