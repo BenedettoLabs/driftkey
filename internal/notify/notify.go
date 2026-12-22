@@ -1,5 +1,6 @@
 // Package notify sends word of new findings by email, chat or webhook. It
-// sends titles and AI summaries with secrets masked, never collected data.
+// sends titles and AI summaries with secrets masked. A webhook also gets the
+// masked evidence of each finding; nothing else that was collected is sent.
 package notify
 
 import (
@@ -24,11 +25,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/config"
+	"github.com/BenedettoLabs/driftkey/internal/event"
 )
 
 // Finding is one new finding.
@@ -36,6 +37,13 @@ type Finding struct {
 	Severity string `json:"severity"`
 	CheckID  string `json:"check_id"`
 	Title    string `json:"title"`
+	// The rest goes to webhooks only. Select fills the last two.
+	Technique     string            `json:"technique,omitempty"`
+	TechniqueName string            `json:"technique_name,omitempty"`
+	Evidence      map[string]string `json:"evidence,omitempty"`
+	ScanID        int64             `json:"scan_id,omitempty"`
+	Key           string            `json:"-"` // the check's own key
+	FindingKey    string            `json:"finding_key,omitempty"`
 }
 
 // Host is what is new on one host.
@@ -69,7 +77,10 @@ func Select(a config.Alerts, hosts []Host) []Host {
 		var keep []Finding
 		for _, f := range h.Findings {
 			if rank[f.Severity] >= min {
+				f.FindingKey = event.Key(h.Name, f.CheckID, f.Key, f.Title)
 				f.Title = clip(ai.Redact(f.Title), maxTitle)
+				f.TechniqueName = event.TechniqueName(f.Technique)
+				f.Evidence = event.Evidence(f.Evidence)
 				keep = append(keep, f)
 			}
 		}
@@ -87,21 +98,7 @@ func Select(a config.Alerts, hosts []Host) []Host {
 }
 
 // clip keeps text on one line, drops control characters and bounds it.
-func clip(s string, n int) string {
-	s = strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' {
-			return ' '
-		}
-		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
-			return -1
-		}
-		return r
-	}, s)
-	if len(s) > n {
-		s = strings.ToValidUTF8(s[:n], "") + "…"
-	}
-	return s
-}
+func clip(s string, n int) string { return event.Line(s, n) }
 
 func subject(hosts []Host) string {
 	n := 0
@@ -176,7 +173,7 @@ func Send(ctx context.Context, a config.Alerts, hosts []Host) error {
 				return errors.Join(errs...)
 			}
 		}
-		add("webhook", post(ctx, addr, map[string]any{"subject": sub, "hosts": hosts}, secret))
+		add("webhook", post(ctx, addr, map[string]any{"schema_version": event.SchemaVersion, "subject": sub, "hosts": hosts}, secret))
 	}
 	return errors.Join(errs...)
 }

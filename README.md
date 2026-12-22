@@ -81,6 +81,8 @@ programs, which is the slowest step on a big disk (`scan.memory_checks` and `sca
 in the config file do the same, for scheduled scans too). A scan that skipped something says so.
 It exits 0 when there
 are no findings, 2 when it reports findings, and 1 when the scan itself failed.
+For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
+[docs/AUTOMATION.md](docs/AUTOMATION.md).
 
 ## Checks
 

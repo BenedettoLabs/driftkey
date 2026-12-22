@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/BenedettoLabs/driftkey/internal/config"
+	"github.com/BenedettoLabs/driftkey/internal/event"
 )
 
 var sample = []Host{
@@ -159,5 +161,56 @@ func TestWrap(t *testing.T) {
 	}
 	if strings.Count(back.String(), "é") != 1000 || strings.Count(back.String(), "word") != 400 {
 		t.Error("wrap lost text")
+	}
+}
+
+// Receivers built before the schema version keep their fields, and get the
+// new ones masked.
+func TestWebhookFields(t *testing.T) {
+	var body []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+	}))
+	defer srv.Close()
+	a := config.Alerts{Webhook: &config.WebhookAlert{URL: srv.URL}}
+	hosts := Select(a, []Host{{Name: "db", Summary: "s", Findings: []Finding{{
+		Severity: "high", CheckID: "P5", Title: "t", Technique: "T1059.004", ScanID: 4, Key: "P5:x -pHunter2",
+		Evidence: map[string]string{"cmdline": "mysql -pHunter2\nx\x1b"},
+	}}}})
+	if err := Send(context.Background(), a, hosts); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Version int    `json:"schema_version"`
+		Subject string `json:"subject"`
+		Hosts   []struct {
+			Host     string           `json:"host"`
+			Summary  string           `json:"ai_summary"`
+			Findings []map[string]any `json:"findings"`
+		} `json:"hosts"`
+	}
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Version != 1 || got.Subject == "" || len(got.Hosts) != 1 || got.Hosts[0].Host != "db" || got.Hosts[0].Summary != "s" {
+		t.Fatalf("%s", body)
+	}
+	f := got.Hosts[0].Findings[0]
+	for k, want := range map[string]any{
+		"severity": "high", "check_id": "P5", "title": "t", "technique": "T1059.004",
+		"technique_name": "Unix Shell", "scan_id": 4.0, "finding_key": event.Key("db", "P5", "P5:x -pHunter2", "t"),
+	} {
+		if f[k] != want {
+			t.Errorf("%s = %v, want %v", k, f[k], want)
+		}
+	}
+	if cmd := f["evidence"].(map[string]any)["cmdline"]; cmd != "mysql -p[REDACTED] x" {
+		t.Errorf("evidence = %q", cmd)
+	}
+	if strings.Contains(string(body), "Hunter2") {
+		t.Errorf("secret sent: %s", body)
+	}
+	if msg := text(hosts); strings.Contains(msg, "cmdline") {
+		t.Errorf("evidence in the chat or mail message: %s", msg)
 	}
 }
