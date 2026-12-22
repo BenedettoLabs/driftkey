@@ -91,12 +91,26 @@ func (c strayProgram) one(p collect.StrayProgram) Finding {
 		if guard {
 			fd.Severity = Critical
 		}
+		if p.Real == "" {
+			fd.Title = p.Path + " is a file now, where its package installed a link"
+			fd.Detail = "Whoever runs the command now runs this file, which is not from the package. An administrator may have done this by hand, or an intruder who wants to be run in its place."
+			break
+		}
 		fd.Title = p.Path + " now leads to a file no package installed"
 		fd.Detail = "A package installed this command as a link. The link now ends at " + p.Real + ", which belongs to no package, so whoever runs the command runs that file instead."
-	case strings.Contains(p.Path, "/security/pam_"):
+	case strings.Contains(p.Path, "/security/"):
 		fd.Severity = High
 		fd.Title = p.Path + " is a login module no package installed"
 		fd.Detail = "Modules like this decide who may log in and see the passwords people type. A security product installed by hand may have put it here; it is also a well-known way to keep a way in."
+	case p.Kind == "folder":
+		fd.Title = p.Path + " is a folder no package installed"
+		fd.Detail = "System folders for programs rarely have folders in them. It may hold programs that this check does not list one by one."
+		if hidden(p.Path) {
+			fd.Severity = High
+		}
+	case p.Kind == "odd":
+		fd.Severity = High
+		fd.Detail = "It is a pipe, a socket or a device, not a program. Nothing normal puts one here. Do not open or copy it: that can hang or fill the disk."
 	case guard, hidden(p.Path), temporary(p.Real), hidden(p.Real):
 		fd.Severity = High
 		fd.Detail += " Its name or where it leads makes that more likely."

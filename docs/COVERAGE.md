@@ -100,7 +100,8 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   PAM modules, shared libraries, `/usr/libexec` and the programs of systemd, OpenSSH and sudo
   are compared with the hashes in the host's own dpkg, rpm or apk records. Someone with root
   can change those records too, or replace the tools that do the comparing, so a clean result
-  is not proof. Not noticed: a command that is a link pointed at another packaged program, packages without recorded hashes, settings files, kernel modules,
+  is not proof. Files elsewhere that a command is a link to are compared too. Not noticed: a
+  command that is a link pointed at another packaged program, packages without recorded hashes, settings files, kernel modules,
   helpers elsewhere in `/usr/lib` (such as `/usr/lib/apt/methods`), and scripts of Python, Perl
   and the like outside those folders. Without root, programs that only root can read are not
   compared. While root is installing packages, a file written in the last 15 minutes is left
@@ -112,7 +113,8 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   priority (up to 6 seconds on the test machines) and stops after about 35 seconds, with the
   programs and libraries that guard the host first; the scan says when it did not finish.
 - Programs no package installed (S9): the `bin` and `sbin` folders below `/` and `/usr`, and the
-  folders of PAM modules. `/usr/local` is meant for such programs and is not looked at, nor are
+  folders of PAM modules. A packaged link that was replaced by a file, or now leads to a file no
+  package installed, is reported as well. `/usr/local` is meant for such programs and is not looked at, nor are
   shared libraries and other folders. A program that an administrator or an installer script put
   in `/usr/bin` is reported too, once, until you mark it as expected. It uses the same package
   records as S8, with the same limits.

@@ -8,7 +8,7 @@ import (
 func TestParseStrayPrograms(t *testing.T) {
 	sha, set := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	line := "stray\t/usr/bin/python\t/opt/evil\t1\t12\t1700000000\t1700000001\t0\t755\t" + sha + "\telf\n"
-	got, err := ParseStrayPrograms([]byte("#OK 5\n#SET 1 " + set + "\n" + line + line + "stray\tno\n" + "stray\t/x\t/x\t0\t\t\t\t-1\tz\tzz\tweird\n#END\n"))
+	got, err := ParseStrayPrograms([]byte("#OK 5\n#SET 1 " + set + "\n" + line + line + "stray\tno\n" + "stray\t/x\t--help\t0\t\t\t\t-1\tz\tzz\tweird\n#END\n"))
 	if err != nil || len(got) != 2 {
 		t.Fatalf("%v %+v", err, got)
 	}

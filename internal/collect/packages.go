@@ -131,8 +131,11 @@ func parseChangedProgram(f []string) (ChangedProgram, bool) {
 		Path: clean(f[1]), Package: clean(f[3]), MovedTo: clean(f[4]),
 		Modified: unixTime(f[6]), Changed: unixTime(f[7]), UID: -1, Kind: "other",
 	}
-	if f[2] != f[1] {
+	if f[2] != f[1] && strings.HasPrefix(f[2], "/") {
 		p.Real = clean(f[2])
+	}
+	if !strings.HasPrefix(p.MovedTo, "/") {
+		p.MovedTo = ""
 	}
 	p.Size, _ = strconv.ParseInt(f[5], 10, 64)
 	if uid, err := strconv.Atoi(f[8]); err == nil && uid >= 0 {

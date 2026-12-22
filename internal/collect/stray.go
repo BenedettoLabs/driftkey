@@ -16,8 +16,8 @@ type StrayProgram struct {
 	Path string `json:"path"`
 	// Real is where the path ends when it is a link.
 	Real string `json:"real,omitempty"`
-	// Taken marks a name that a package did install, as a link that now ends
-	// at a file no package installed.
+	// Taken marks a name that a package did install as a link, but that now
+	// ends at a file no package installed or, without Real, is a file itself.
 	Taken    bool      `json:"taken,omitempty"`
 	Size     int64     `json:"size"`
 	Modified time.Time `json:"modified"`
@@ -25,7 +25,7 @@ type StrayProgram struct {
 	UID      int       `json:"uid"` // -1 when unknown
 	Mode     string    `json:"mode,omitempty"`
 	SHA256   string    `json:"sha256,omitempty"`
-	Kind     string    `json:"kind"` // "elf", "script", "other", or "big" when over 2 GB and not read
+	Kind     string    `json:"kind"` // "elf", "script", "other", "big" when over 2 GB, "folder", or "odd" for pipes and the like
 	// Set, on the first entry when not all could be listed, stands for the
 	// names of all.
 	Set string `json:"set,omitempty"`
@@ -82,7 +82,7 @@ func parseStrayProgram(f []string) (StrayProgram, bool) {
 		return StrayProgram{}, false
 	}
 	p := StrayProgram{Path: clean(f[1]), Taken: f[3] == "1", Modified: unixTime(f[5]), Changed: unixTime(f[6]), UID: -1, Kind: "other"}
-	if f[2] != f[1] {
+	if f[2] != f[1] && strings.HasPrefix(f[2], "/") {
 		p.Real = clean(f[2])
 	}
 	p.Size, _ = strconv.ParseInt(f[4], 10, 64)
@@ -95,7 +95,8 @@ func parseStrayProgram(f []string) (StrayProgram, bool) {
 	if isHex(f[9], 64) {
 		p.SHA256 = f[9]
 	}
-	if f[10] == "elf" || f[10] == "script" || f[10] == "big" {
+	switch f[10] {
+	case "elf", "script", "big", "folder", "odd":
 		p.Kind = f[10]
 	}
 	return p, true

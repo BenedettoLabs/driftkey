@@ -31,6 +31,10 @@ func changedProgramGuide(e map[string]string) *Guide {
 		Verify: "Rescan the host: the finding should be gone.",
 		Note:   "The host's own tools may lie if they were replaced too. Compare the file on another machine when you can.",
 	}
+	if e["kind"] == "odd" {
+		// Reading a pipe or a device can hang or fill the disk.
+		g.Contain = g.Contain[1:]
+	}
 	if pkg != "" && !strings.HasPrefix(pkg, "-") { // never an option
 		g.Contain = append(g.Contain, Step{Text: "If the cause was harmless, put the packaged file back.",
 			Command: "sudo apt-get install --reinstall " + q(pkg) + " || sudo dnf reinstall " + q(pkg) + " || sudo apk fix " + q(pkg)})
@@ -70,7 +74,12 @@ func strayProgramGuide(e map[string]string) *Guide {
 		},
 		Verify: "Rescan the host: the finding should be gone.",
 	}
-	if strings.Contains(path, "/security/pam_") {
+	if e["kind"] == "odd" || e["kind"] == "folder" {
+		// Reading a pipe or a device can hang or fill the disk.
+		g.Contain = g.Contain[1:]
+		g.Investigate = append([]Step{{Text: "See what it is.", Command: "sudo ls -la " + q(file)}}, g.Investigate...)
+	}
+	if strings.Contains(path, "/security/") {
 		g.Note = "Take a login module out of the files in /etc/pam.d before you remove it, and keep a second session open: a missing module can lock everyone out."
 	}
 	return g

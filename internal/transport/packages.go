@@ -40,6 +40,16 @@ busy() {
 }
 # spent reports that the 35 seconds are over.
 spent() { [ "$(($(date +%s) - D))" -gt 35 ]; }
+# hash sets x to the SHA-256 of file $1, unless the time is up, and k to its
+# kind. The tools open the file themselves, so that their time limit holds.
+hash() {
+  x=; if ! spent; then x=$(low sha256sum "$1" 2>/dev/null); x=${x#\\}; x=${x%% *}; fi
+  case $(low head -c 4 "$1" 2>/dev/null | od -An -tx1 | tr -d " \n") in
+    7f454c46) k=elf;;
+    2321*) k=script;;
+    *) k=other;;
+  esac
+}
 # low runs a command at low priority within what is left of 35 seconds.
 low() {
   t=$((35 - $(date +%s) + D))
@@ -69,7 +79,7 @@ low() {
 //
 // Compared are the files in the bin and sbin folders, also those below
 // /usr/lib, PAM modules, the programs of systemd, OpenSSH and sudo,
-// /usr/libexec, and shared libraries, the most important first in case the
+// /usr/libexec, shared libraries, and files that a command is a link to, the most important first in case the
 // time runs out. A path owned by two packages is fine when it matches either.
 // Missing files are not reported.
 //
@@ -89,7 +99,7 @@ function norm(p,  d) {
 function rank(p,  f, i, n, g) {
   if (p ~ /[\001-\040\042\047\\]/) return 0
   f = p; sub(/.*\//, "", f)
-  if (p ~ /\/security\/pam_[^\/]*\.so$/) return 1
+  if (p ~ /\/security\/[^\/]*\.so$/) return 1
   if (p ~ /^(\/usr)?\/s?bin\/[^\/]+$/ || p ~ /^(\/usr)?\/lib(exec)?\/(systemd|openssh|sudo)\/[^\/]+$/ || p ~ /^\/usr\/lib(64)?\/(.*\/)?s?bin\//)
     return index("|` + GuardPrograms + `|", "|" f "|") ? 1 : 2
   if (p ~ /^(\/usr)?\/lib\/systemd\/(system|user)-[a-z-]+\/[^\/]+$/) return 2
@@ -99,7 +109,8 @@ function rank(p,  f, i, n, g) {
     return 3
   }
   if (p ~ /^\/usr\/libexec\//) return index("|` + GuardPrograms + `|", "|" f "|") ? 1 : 3
-  return 0
+  if (!extras) { extras = split(ENVIRON["X"], g, "\n") + 1; for (i in g) extra[g[i]] = 1 }
+  return (p in extra) ? 2 : 0
 }
 function add(h, pkg, p,  r) {
   r = rank(p)
@@ -127,6 +138,7 @@ AWK
 )
 rpm=$(cat <<"AWK"
 BEGIN { FS = "\t" }
+$0 == "=FAIL" { print }
 # Left out: files the package says not to verify, settings files, and files it only claims.
 NF == 5 && int($2) % 2 && !(int($3) % 2) && !(int($3 / 64) % 2) { add($1, $4, norm($5)) }
 AWK
@@ -170,7 +182,7 @@ AWK
 
 # packaged reports that some package installed file $1 just as it is.
 packaged() {
-  m=$(low md5sum < "$1" 2>/dev/null); m=${m%% *}; q=${1#"$H"/}
+  m=$(low md5sum "$1" 2>/dev/null); m=${m%% *}; q=${1#"$H"/}
   for x in "$q" "${q#usr/}"; do
     if grep -qxF "$m  $x" "$H"/var/lib/dpkg/info/*.md5sums 2>/dev/null; then return 0; fi
   done
@@ -183,6 +195,11 @@ fi
 D=$(date +%s)
 S=$(stamp)
 K=; L=
+# Files elsewhere that a command is a link to are compared too.
+X=$(for f in "$H"/usr/bin/* "$H"/usr/sbin/* "$H"/bin/* "$H"/sbin/*; do
+  if [ -L "$f" ] && [ -f "$f" ]; then r=$(readlink -f "$f" 2>/dev/null); printf "%s\n" "${r#"$H"}"; fi
+done | grep -Ev "^(/usr)?/s?bin/[^/]*$" | sort -u | head -n 1000)
+export X
 if [ -d "$H/var/lib/dpkg/info" ] && [ -s "$H/var/lib/dpkg/status" ]; then
   K=dpkg
   set -- "$H"/var/lib/dpkg/info/*.md5sums
@@ -193,9 +210,10 @@ elif [ -f "$H/lib/apk/db/installed" ]; then
   L=$(awk -v m="$M" "$common$apk" "$H/lib/apk/db/installed" 2>/dev/null | sort -u)
 elif command -v rpm >/dev/null 2>&1; then
   K=rpm
-  L=$(low rpm -qa --qf "[%{FILEDIGESTS}\t%{FILEVERIFYFLAGS}\t%{FILEFLAGS}\t%{=NAME}\t%{FILENAMES}\n]" 2>/dev/null | awk -v m="$M" "$common$rpm" | sort -u)
+  L=$({ low rpm -qa --qf "[%{FILEDIGESTS}\t%{FILEVERIFYFLAGS}\t%{FILEFLAGS}\t%{=NAME}\t%{FILENAMES}\n]" 2>/dev/null || printf "=FAIL\n"; } | awk -v m="$M" "$common$rpm" | sort -u)
 fi
 if [ -z "$K" ]; then printf "#SKIP nodb\n#END\n"; exit 0; fi
+case $L in "=FAIL"*) printf "#CAP time\n"; L=$(printf "%s\n" "$L" | grep -v "^=FAIL");; esac
 if [ -z "$L" ]; then printf "#SKIP format\n#END\n"; exit 0; fi
 
 # Paths have no spaces or quotes (see rank), so xargs keeps them whole.
@@ -268,19 +286,13 @@ printf "%s\n" "$O" | {
       k=odd; x=
       if [ -f "$H$p" ]; then k=big; fi
     else
-      x=
-      if ! spent; then x=$(low sha256sum < "$H$p" 2>/dev/null); fi
-      case $(head -c 4 "$H$p" 2>/dev/null | od -An -tx1 | tr -d " \n") in
-        7f454c46) k=elf;;
-        2321*) k=script;;
-        *) k=other;;
-      esac
+      hash "$H$p"
     fi
     v=$r; c; r=$v
     v=$p; c; p=$v
     v=$pkg; c; pkg=$v
     v=$to; c
-    printf "changed\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" "$p" "$r" "$pkg" "$v" "$1" "$2" "$3" "$4" "$5" "${x%% *}" "$k"
+    printf "changed\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" "$p" "$r" "$pkg" "$v" "$1" "$2" "$3" "$4" "$5" "$x" "$k"
   done
   if [ -n "$Q" ]; then printf "#CAP busy\n"; fi
 }

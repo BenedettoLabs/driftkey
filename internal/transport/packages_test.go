@@ -294,7 +294,7 @@ func TestPackagesScriptPackagedWrapper(t *testing.T) {
 		t.Errorf("a packaged wrapper:\n%s", out)
 	}
 	r.write("lib/molly-guard/molly-guard", "#!/bin/evil")
-	if out := r.run(); changedPaths(out) != "/usr/sbin/halt" {
+	if out := r.run(); changedPaths(out) != "/lib/molly-guard/molly-guard /usr/sbin/halt" {
 		t.Errorf("an altered wrapper:\n%s", out)
 	}
 }

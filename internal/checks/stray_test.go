@@ -21,6 +21,10 @@ func TestStrayProgram(t *testing.T) {
 		{collect.StrayProgram{Path: "/usr/bin/x", Real: "/tmp/x"}, High},
 		{collect.StrayProgram{Path: "/usr/bin/x", Real: "/home/bob/.cache/x"}, High},
 		{collect.StrayProgram{Path: "/usr/bin/sshd"}, High},
+		{collect.StrayProgram{Path: "/usr/bin/python3", Taken: true}, High},
+		{collect.StrayProgram{Path: "/usr/bin/tools", Kind: "folder"}, Medium},
+		{collect.StrayProgram{Path: "/usr/bin/.cache", Kind: "folder"}, High},
+		{collect.StrayProgram{Path: "/usr/bin/pipe", Kind: "odd"}, High},
 	} {
 		got := strayProgram{}.Run(collect.Facts{Stray: []collect.StrayProgram{c.p}})
 		if len(got) != 1 || got[0].Severity != c.want {
