@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -44,21 +45,32 @@ func Processes(ctx context.Context, t transport.Transport, users []User) ([]Proc
 
 // ParseProcesses parses the output of the process script: one line per
 // process with ten tab-separated fields (pid, ppid, uid, comm, exe, cwd,
-// fd0, fd1, fd2, cmdline) and sometimes an eleventh, "replaced", then "#END". Lines that do not fit are skipped.
-// The result is returned with an error when the end marker is missing.
+// fd0, fd1, fd2, cmdline) and sometimes an eleventh, "replaced", then "#END".
+// "#INET" lines before the end name sockets that are network sockets even
+// though a row calls them "unix". Lines that do not fit are skipped. The
+// result is returned with an error when rows were skipped, when that lookup
+// did not finish, or when the end marker is missing.
 func ParseProcesses(out []byte) ([]Process, error) {
 	var (
 		procs   []Process
 		ended   bool
 		skipped int
+		checked bool
+		inet    = map[string]bool{}
 	)
-	eachLine(out, func(line string) bool {
+	cut := eachLine(out, func(line string) bool {
 		switch {
 		case line == "":
 			return true
 		case line == "#END":
 			ended = true
 			return false
+		case line == "#INETOK":
+			checked = true
+			return true
+		case strings.HasPrefix(line, "#INET "):
+			inet[strings.TrimPrefix(line, "#INET ")] = true
+			return true
 		case len(procs) >= maxRecords:
 			return false
 		}
@@ -83,10 +95,29 @@ func ParseProcesses(out []byte) ([]Process, error) {
 		})
 		return true
 	})
-	if !ended {
-		return procs, errors.New("process list incomplete: end marker missing")
+	local := false
+	for i := range procs {
+		for _, fd := range []*string{&procs[i].FD0, &procs[i].FD1, &procs[i].FD2} {
+			rest, ok := strings.CutPrefix(*fd, "unix:[")
+			if !ok {
+				continue
+			}
+			local = true
+			if inet[strings.TrimSuffix(rest, "]")] {
+				*fd = "socket:[" + rest
+			}
+		}
 	}
-	return procs, nil
+	var errs []error
+	if !ended {
+		errs = append(errs, errors.New("process list incomplete: end marker missing"))
+	} else if local && !checked {
+		errs = append(errs, errors.New("could not check which sockets are network connections"))
+	}
+	if skipped+cut > 0 {
+		errs = append(errs, fmt.Errorf("process list incomplete: %d rows could not be read", skipped+cut))
+	}
+	return procs, errors.Join(errs...)
 }
 
 // ResolveUsers fills in Process.User from the uid. Unknown uids show as the number.

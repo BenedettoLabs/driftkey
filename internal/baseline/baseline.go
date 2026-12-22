@@ -90,7 +90,7 @@ func label(s string) string {
 func Derive(f collect.Facts, findings []checks.Finding) []Item {
 	byID := map[string]Item{}
 	add := func(it Item) {
-		it.Label = label(it.Label)
+		it.Label = label(oddLabel(it))
 		if it.Key == "" {
 			return
 		}
@@ -142,6 +142,9 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 	}
 
 	for _, c := range f.Cron {
+		if c.StockEnvironment() {
+			continue // SHELL=/bin/sh and the like: nothing to decide
+		}
 		add(Item{
 			Kind:  KindCron,
 			Key:   fmt.Sprintf("%s:%s:%s:%s", part(c.Source), part(c.User), part(c.Schedule), part(c.Command)),

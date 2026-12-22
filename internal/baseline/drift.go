@@ -134,7 +134,7 @@ func LowRisk(it Item) bool {
 		return !checks.RiskySUIDDir(p) && (strings.HasPrefix(p, "/usr/") || strings.HasPrefix(p, "/bin/") || strings.HasPrefix(p, "/sbin/") || strings.HasPrefix(p, "/snap/"))
 	case KindUser:
 		uid, err := strconv.Atoi(d["uid"])
-		if err != nil {
+		if err != nil || uid < 0 {
 			return false
 		}
 		if d["name"] == "root" && uid == 0 {
@@ -178,7 +178,7 @@ func loopback(addr string) bool {
 
 func loginShell(sh string) bool {
 	if sh == "" {
-		return false
+		return true // the system then starts /bin/sh
 	}
 	for _, s := range []string{"nologin", "false", "/sync", "/halt", "/shutdown"} {
 		if strings.HasSuffix(sh, s) {
@@ -232,6 +232,9 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 		if v != "" {
 			f.Evidence[k] = v
 		}
+	}
+	if oddFinding(it, &f) {
+		return f, true
 	}
 	switch it.Kind {
 	case KindListener:
@@ -339,6 +342,9 @@ func orUnknown(s string) string {
 // Question phrases an item as a plain-English triage question.
 func Question(it Item) string {
 	d := it.Data
+	if q := oddQuestion(it); q != "" {
+		return q
+	}
 	switch it.Kind {
 	case KindListener:
 		return fmt.Sprintf("New listening port %s:%s (%s). Is this expected on this host?", d["addr"], d["port"], orUnknown(d["process"]))
