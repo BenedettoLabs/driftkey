@@ -207,6 +207,7 @@ var stockCronJobs = []struct {
 	{"/etc/cron.d/e2scrub_all", regexp.MustCompile(`^test -e /run/systemd/system \|\| SERVICE_MODE=1 (/usr/lib/[a-z0-9_-]+/e2fsprogs/e2scrub_all_cron|/usr/libexec/e2fsprogs/e2scrub_all_cron|/sbin/e2scrub_all -A -r)$`)},
 	{"/etc/cron.d/sysstat", regexp.MustCompile(`^command -v debian-sa1 > /dev/null && debian-sa1 (1 1|60 2)$`)},
 	{"/etc/cron.d/popularity-contest", regexp.MustCompile(`^test -x /etc/cron\.daily/popularity-contest && /etc/cron\.daily/popularity-contest --crond$`)},
+	{"/etc/cron.d/certbot", regexp.MustCompile(`^test -x /usr/bin/certbot -a \\! -d /run/systemd/system && perl -e 'sleep int\(rand\(43200\)\)' && certbot -q renew( --no-random-sleep-on-renew)?$`)},
 	{"/etc/cron.d/php", regexp.MustCompile(`^\[ -x /usr/lib/php/sessionclean \] && if \[ ! -d /run/systemd/system \]; then /usr/lib/php/sessionclean; fi$`)},
 }
 
@@ -307,6 +308,10 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 		f.Title = fmt.Sprintf("New scheduled job in %s: %s", d["source"], d["command"])
 		f.Detail = "A cron entry that was not in the baseline will run \"" + d["command"] + "\" as " + d["user"] + " on schedule \"" + d["schedule"] + "\". " +
 			"Attackers add cron jobs so their access survives a reboot or cleanup. If you or your tools added it, mark it as expected."
+		if d["user"] == "root" && stockCron(d["source"], d["command"]) {
+			f.Severity = checks.Low
+			f.Detail += " The line is word for word the one the distribution's own package installs."
+		}
 	case KindUnit:
 		unitFinding(&f, it, old)
 	case KindSSHKey:
@@ -327,6 +332,9 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 		if d["uid"] == "0" {
 			f.Severity = checks.Critical
 			f.Detail += " This account has user id 0, which means it has full administrator (root) powers."
+		} else if serviceAccount(d) {
+			f.Severity = checks.Low
+			f.Detail += " This one has no login shell and a system user id, as accounts have that software makes for its own service."
 		}
 	case KindFile:
 		delete(f.Evidence, "content")
@@ -354,10 +362,10 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 			f.Detail += " Its lines include a pattern attackers use (a download piped to a shell, a network redirection, a decoder, a temporary folder or a command hook)."
 		}
 	case KindModule:
-		f.Technique, f.Severity = "T1547.006", checks.Medium
+		f.Technique, f.Severity = "T1547.006", checks.Low
 		f.Title = "New kernel module loaded: " + d["name"]
 		f.Detail = "A kernel module that was not loaded in the baseline is running inside the kernel, with full control of the machine. " +
-			"New hardware, drivers and software updates load modules too; rootkits do the same to hide."
+			"New hardware, drivers, firewalls and containers load modules too; rootkits do the same to hide."
 		if strings.ContainsAny(d["taint"], "OE") {
 			f.Severity = checks.High
 			f.Detail += " The kernel marks this one as built outside the kernel tree or unsigned (" + d["taint"] + "), which ordinary distribution modules are not."

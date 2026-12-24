@@ -80,6 +80,11 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   activated script) looks like a bind shell and is reported as critical.
 - Busy machines can raise alerts for legitimate agents that run from `/tmp` or hand a
   script a network socket.
+- Ordinary changes are rated lower, not hidden: a new kernel module without the kernel's mark for
+  unsigned or outside modules, a service account with no login shell, and a second name for a
+  packaged service are low. A rootkit that clears its own mark would be rated low too. When an
+  installed program's accepted random port (UDP, or local TCP) is gone and it has another one, the new port is
+  accepted without an alert.
 - Driftkey does not scan process memory for malware. It reads what the system reports
   about each process: whether a debugger is attached (P6), which executable libraries are
   loaded from deleted files, temporary or hidden folders, or memory (P7), and whether

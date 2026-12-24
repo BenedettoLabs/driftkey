@@ -247,6 +247,13 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		return true
 	}
 
+	// Accepted items that are gone; each explains at most one moved port.
+	var gone []baseline.Item
+	for _, it := range delta.Removed {
+		if acceptedBefore[it.ID()] {
+			gone = append(gone, it)
+		}
+	}
 	for _, it := range delta.Added {
 		if view.hiddenName(it, baseMap) {
 			continue
@@ -270,6 +277,13 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		if autoAccept && st == store.StatusPending && baseline.StockCopy(it, stockFor(it)) {
 			st, report = store.StatusAccepted, false
 			p.autoAccepted++
+		}
+		if report && autoAccept && st == store.StatusPending {
+			if i := baseline.MovedPort(it, gone); i >= 0 {
+				gone = append(gone[:i], gone[i+1:]...)
+				st, report = store.StatusAccepted, false
+				p.autoAccepted++
+			}
 		}
 		if f, ok := baseline.DriftFinding(it, nil); ok && report && f.Severity.Rank() >= checks.High.Rank() {
 			st = store.StatusSuspicious

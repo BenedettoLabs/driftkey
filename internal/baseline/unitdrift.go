@@ -66,7 +66,9 @@ func unitSeverity(it Item, old *Item) checks.Severity {
 		return checks.High
 	case RiskyUnit(it, old):
 		return checks.High
-	case packaged(p) && old == nil:
+	case old == nil && unitAlias(d):
+		return checks.Low
+	case packaged(p) && old == nil, old == nil && snapUnit(d):
 		return checks.Medium
 	case packaged(p):
 		// Package updates edit these files all the time.

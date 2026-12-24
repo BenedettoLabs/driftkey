@@ -546,6 +546,24 @@ func TestP7OddLibraries(t *testing.T) {
 			}
 		})
 	}
+	t.Run("libffi memory file goes by the program file", func(t *testing.T) {
+		for _, tc := range []struct {
+			exe, path string
+			sev       Severity
+		}{
+			{"/usr/bin/python3.9", "/memfd:libffi (deleted)", Low}, // firewalld on Red Hat
+			{"/usr/bin/python3.9", "/memfd:x (deleted)", High},
+			{"/usr/bin/python3.9 (deleted)", "/memfd:libffi (deleted)", High},
+			{"/tmp/python3.9", "/memfd:libffi (deleted)", High},
+			{"/usr/sbin/sshd", "/memfd:libffi (deleted)", High},
+		} {
+			f := memFacts([]collect.Process{proc(10, 1, "firewalld", tc.exe, "firewalld")},
+				collect.ProcAnomaly{PID: 10, Kind: "library", Flags: "memfd,deleted", Value: tc.path})
+			if got := runCheck(t, "P7", f); len(got) != 1 || got[0].Severity != tc.sev {
+				t.Errorf("%s %s: got %+v, want %v", tc.exe, tc.path, got, tc.sev)
+			}
+		}
+	})
 	t.Run("one finding per process, worst library first, stable key", func(t *testing.T) {
 		mk := func(n string) collect.Facts {
 			return memFacts([]collect.Process{proc(10, 1, "nginx", "/usr/sbin/nginx", "nginx")},
