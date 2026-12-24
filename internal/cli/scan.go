@@ -269,7 +269,8 @@ func (r report) writeText(w io.Writer) error {
 	}
 	fmt.Fprintf(&b, "%d finding(s)\n", len(r.Findings))
 	var last checks.Severity
-	for _, g := range groupFindings(r.Findings) {
+	single, installs := splitInstalls(r.Findings)
+	for _, g := range groupFindings(single) {
 		f := g[0]
 		if f.Severity != last {
 			fmt.Fprintf(&b, "\n== %s ==\n", strings.ToUpper(string(f.Severity)))
@@ -285,9 +286,40 @@ func (r report) writeText(w io.Writer) error {
 			writeEvidence(&b, f.Evidence)
 		}
 	}
+	if len(installs) > 0 {
+		fmt.Fprintf(&b, "\n== CAME WITH INSTALLED SOFTWARE ==\n%s\n", baseline.InstallNote)
+		for _, g := range installs {
+			fmt.Fprintf(&b, "\n%s\n", g.Headline())
+			for _, i := range g.Members {
+				f := r.Findings[i]
+				fmt.Fprintf(&b, "  %-6s [%s] %s\n", f.Severity, f.CheckID, f.Title)
+			}
+		}
+	}
 	r.writeTail(&b)
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// splitInstalls takes the changes that came with installed software out of the
+// findings. Members of a group index into the full list.
+func splitInstalls(findings []checks.Finding) ([]checks.Finding, []baseline.InstallGroup) {
+	groups := baseline.InstallGroups(len(findings), func(i int) (string, string) {
+		return findings[i].Evidence[baseline.EvidenceGroup], findings[i].Evidence[baseline.EvidencePackage]
+	})
+	in := map[int]bool{}
+	for _, g := range groups {
+		for _, i := range g.Members {
+			in[i] = true
+		}
+	}
+	var single []checks.Finding
+	for i, f := range findings {
+		if !in[i] {
+			single = append(single, f)
+		}
+	}
+	return single, groups
 }
 
 // groupFindings puts findings that read the same into one group, in the order
@@ -329,7 +361,7 @@ func repeats(g []checks.Finding) string {
 func writeEvidence(b *strings.Builder, evidence map[string]string) {
 	keys := make([]string, 0, len(evidence))
 	for k, v := range evidence {
-		if v != "" {
+		if v != "" && k != baseline.EvidenceGroup {
 			keys = append(keys, k)
 		}
 	}

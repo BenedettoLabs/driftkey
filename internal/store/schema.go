@@ -197,4 +197,6 @@ var migrations = []string{
 	`ALTER TABLE baseline_items ADD COLUMN decided_by TEXT NOT NULL DEFAULT '';
 	ALTER TABLE incident_cases ADD COLUMN by_who TEXT NOT NULL DEFAULT '';
 	ALTER TABLE response_done ADD COLUMN by_who TEXT NOT NULL DEFAULT '';`,
+	// 16: the package that brought an item, as JSON; empty when not known.
+	`ALTER TABLE baseline_items ADD COLUMN install_json TEXT NOT NULL DEFAULT '';`,
 }

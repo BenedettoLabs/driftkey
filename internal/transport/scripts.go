@@ -207,7 +207,8 @@ exit 0
 
 // systemdScript prints each unit and drop-in file under a "<nonce> FILE
 // <path>" header, followed by a Link=<resolved target> line when it is a
-// symlink, a "Cmd=ExecX=<command>" line for each Exec line (continued lines
+// symlink, "Alias=yes" when that target asks for the link's name and no
+// installed unit has it, a "Cmd=ExecX=<command>" line for each Exec line (continued lines
 // joined, spaces around "=" removed) and, for service and timer files in admin
 // and user folders, the ExecStart= lines as written. Generators are listed with
 // a hash of their content. A "#CUT" header says that a folder had too many
@@ -276,6 +277,9 @@ for d in /etc/systemd/system /lib/systemd/system /usr/lib/systemd/system /run/sy
     if [ -L "$f" ]; then
       v=$(readlink -f "$f" 2>/dev/null); c
       printf "Link=%s\n" "$v"
+      b=${f##*/}
+      if [ "$d" = /etc/systemd/system ] && [ -f "$f" ] && ! [ -e "/usr/lib/systemd/system/$b" ] && ! [ -e "/lib/systemd/system/$b" ] &&
+        grep "^Alias=" "$f" 2>/dev/null | cut -c7- | tr " \t" "\n\n" | grep -Fxq -e "$b"; then printf "Alias=yes\n"; fi
     fi
     if [ -n "$cmds" ]; then printf "%s\n" "$cmds"; fi
     if [ -n "$ex" ] && [ -f "$f" ]; then

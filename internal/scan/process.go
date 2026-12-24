@@ -97,9 +97,16 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 		return nil, err
 	}
 	rootBefore := false
+	var since time.Duration // the scan before this one; 0 when there is none
 	if h, err := st.HostByTarget(ctx, m.Target); err == nil {
 		rootBefore = hadRoot(ctx, st, h.ID)
+		if id, err := st.LatestScanID(ctx, h.ID); err == nil {
+			if times, err := st.ScanTimes(ctx, h.ID); err == nil {
+				since = m.StartedAt.Sub(times[id])
+			}
+		}
 	}
+	installs := baseline.NewInstalls(facts.Owners, since)
 	saved, err := st.ApplyScan(ctx, store.ScanInput{
 		Target: m.Target, Hostname: facts.Host.Hostname, Addr: m.Addr, User: m.User,
 		Kernel: facts.Host.Kernel, Release: facts.Host.Release,
@@ -111,7 +118,7 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 		_ = json.Unmarshal(last, &prev)
 		reviewAll := m.ReviewAll || prev.ReviewAll && awaitingDecision(base)
 		rootSeen := rootBefore || prev.Root || prev.HadRoot
-		view := scanView{failed: failedCollectors(errs), unfinished: map[string]bool{}, lostRoot: rootSeen && !facts.Host.Root}
+		view := scanView{failed: failedCollectors(errs), unfinished: map[string]bool{}, lostRoot: rootSeen && !facts.Host.Root, installs: installs}
 		for _, label := range prev.Unfinished {
 			view.unfinished[label] = true
 		}
@@ -184,6 +191,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	p := planned{mode: ModeNormal}
 	status, decided := map[string]string{}, map[string]bool{}
 	baseMap := map[string]baseline.Item{}
+	installed := map[string]json.RawMessage{}
 	accepted := 0
 	for _, b := range base {
 		it := baseline.Item{Kind: b.Kind, Key: b.Key, Label: b.Label}
@@ -191,6 +199,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		baseMap[it.ID()] = it
 		status[it.ID()] = b.Status
 		decided[it.ID()] = !b.DecidedAt.IsZero()
+		installed[it.ID()] = b.Install
 		if b.Status == store.StatusAccepted {
 			accepted++
 		}
@@ -234,6 +243,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	}
 	var drift []checks.Finding
 	var driftItems []baseline.Item
+	brought := map[string]*baseline.Install{} // by item
 	// addDrift reports false for an item no drift check covers, such as the
 	// preload list, which a direct check reports.
 	addDrift := func(it baseline.Item, old *baseline.Item, st string) bool {
@@ -247,13 +257,14 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		return true
 	}
 
-	// Accepted items that are gone; each explains at most one moved port.
+	// Accepted items that are gone may have been replaced.
 	var gone []baseline.Item
 	for _, it := range delta.Removed {
-		if acceptedBefore[it.ID()] {
+		if acceptedBefore[it.ID()] && !view.cannotTell(it) {
 			gone = append(gone, it)
 		}
 	}
+	movedPorts := baseline.MovedPorts(delta.Added, gone)
 	for _, it := range delta.Added {
 		if view.hiddenName(it, baseMap) {
 			continue
@@ -278,12 +289,9 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 			st, report = store.StatusAccepted, false
 			p.autoAccepted++
 		}
-		if report && autoAccept && st == store.StatusPending {
-			if i := baseline.MovedPort(it, gone); i >= 0 {
-				gone = append(gone[:i], gone[i+1:]...)
-				st, report = store.StatusAccepted, false
-				p.autoAccepted++
-			}
+		if report && autoAccept && st == store.StatusPending && movedPorts[it.ID()] {
+			st, report = store.StatusAccepted, false
+			p.autoAccepted++
 		}
 		if f, ok := baseline.DriftFinding(it, nil); ok && report && f.Severity.Rank() >= checks.High.Rank() {
 			st = store.StatusSuspicious
@@ -297,6 +305,8 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 				seenOnFirstLook(&drift[len(drift)-1])
 			case view.unfinished[coverageLabel(it)]:
 				seenAfterPartial(&drift[len(drift)-1])
+			case st == store.StatusPending:
+				brought[it.ID()] = view.installs.Explain(it, drift[len(drift)-1])
 			}
 		}
 	}
@@ -330,7 +340,9 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 			}
 			moved[id] = true
 			old := ch.Old
-			addDrift(ch.New, &old, status[id])
+			if addDrift(ch.New, &old, status[id]) && status[id] == store.StatusPending {
+				brought[id] = view.installs.Explain(ch.New, drift[len(drift)-1])
+			}
 		}
 		p.ops = append(p.ops, store.ItemOp{Op: op, Kind: ch.New.Kind, Key: ch.New.Key, Label: ch.New.Label, Data: mustJSON(ch.New.Data), Status: status[id]})
 	}
@@ -357,6 +369,29 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	for _, it := range delta.Removed {
 		if status[it.ID()] == store.StatusPending && !view.cannotTell(it) {
 			p.ops = append(p.ops, store.ItemOp{Op: store.OpDelete, Kind: it.Kind, Key: it.Key})
+		}
+	}
+
+	// What waited already stays with its package only while it is still what
+	// the package holds.
+	for _, it := range current {
+		id := it.ID()
+		if from := baseline.ParseInstall(installed[id]); from != nil && brought[id] == nil && !view.installs.Still(it, from) {
+			p.ops = append(p.ops, store.ItemOp{Op: store.OpAlone, Kind: it.Kind, Key: it.Key})
+		}
+	}
+
+	group := make([]*baseline.Install, 0, len(brought))
+	for _, i := range brought {
+		group = append(group, i)
+	}
+	baseline.GroupInstalls(group)
+	for i := range drift {
+		brought[driftItems[i].ID()].Note(&drift[i])
+	}
+	for i, op := range p.ops {
+		if b := brought[baseline.Item{Kind: op.Kind, Key: op.Key}.ID()]; b != nil {
+			p.ops[i].Install = mustJSON(b)
 		}
 	}
 

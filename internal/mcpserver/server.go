@@ -111,7 +111,7 @@ func New(o Options) *mcp.Server {
 	add(h, s, &mcp.Tool{Name: "list_hosts", Title: "List hosts", Annotations: read,
 		Description: "Scanned hosts with their last scan time, open alerts, worst severity and items waiting for review. Filter by group, or to hosts with alerts."}, h.listHosts)
 	add(h, s, &mcp.Tool{Name: "get_host", Title: "Host details", Annotations: read,
-		Description: "One host: its details, open alerts with evidence, and the items waiting for review or held as suspicious."}, h.getHost)
+		Description: "One host: its details, open alerts with evidence, the items waiting for review or held as suspicious, and which of those came with installed software (same install_group)."}, h.getHost)
 	add(h, s, &mcp.Tool{Name: "search_fleet", Title: "Search the fleet", Annotations: read,
 		Description: searchDescription()}, h.search)
 	add(h, s, &mcp.Tool{Name: "sweep_indicators", Title: "Sweep for indicators", Annotations: read,
@@ -541,6 +541,9 @@ type itemRow struct {
 	Status    string            `json:"review_status"`
 	Data      map[string]string `json:"data,omitempty"`
 	FirstSeen time.Time         `json:"first_seen,omitzero"`
+	// FromPackage and InstallGroup are set when the item came with a package.
+	FromPackage  string `json:"from_package,omitempty"`
+	InstallGroup string `json:"install_group,omitempty"`
 }
 
 const maxHostItems = 300
@@ -573,6 +576,9 @@ func (h *handlers) getHost(ctx context.Context, in getHostInput) (outcome, error
 		Open   []alertRow `json:"open_alerts"`
 		Review []itemRow  `json:"waiting_for_review_or_suspicious"`
 		More   int        `json:"items_not_shown,omitempty"`
+		// Installs sums up what came with installed software.
+		Installs    []baseline.InstallGroup `json:"came_with_installed_software,omitempty"`
+		InstallNote string                  `json:"about_installed_software,omitempty"`
 	}{hostRow: hostRow{Host: hs.Target, Hostname: hs.Hostname, Release: hs.Release, LastScan: hs.LastScanAt, Alerts: hs.ActiveFindings,
 		Worst: hs.MaxSeverity, NeedsReview: hs.NeedsReview, Groups: memberOf[hs.Target]}, Kernel: hs.Kernel, Open: []alertRow{}, Review: []itemRow{}}
 	for _, a := range alerts {
@@ -602,10 +608,23 @@ func (h *handlers) getHost(ctx context.Context, in getHostInput) (outcome, error
 		}
 		r := itemRow{Kind: it.Kind, Key: it.Key, What: it.Label, Status: it.Status, FirstSeen: times[it.FirstSeenScan]}
 		_ = json.Unmarshal(it.Data, &r.Data)
+		if in := baseline.ParseInstall(it.Install); in != nil && it.Status == store.StatusPending {
+			r.FromPackage, r.InstallGroup = in.Package, in.Group
+		}
 		if c := r.Data["content"]; len(c) > 2000 {
 			r.Data["content"] = c[:2000] + "…"
 		}
 		out.Review = append(out.Review, r)
+	}
+	out.Installs = baseline.InstallGroups(len(items), func(i int) (string, string) {
+		in := baseline.ParseInstall(items[i].Install)
+		if in == nil || items[i].Status != store.StatusPending {
+			return "", ""
+		}
+		return in.Group, in.Package
+	})
+	if len(out.Installs) > 0 {
+		out.InstallNote = baseline.InstallNote
 	}
 	sum := fmt.Sprintf("%s: %s, %s to review", hs.Target, plural(len(out.Open), "open alert"), plural(len(out.Review)+out.More, "item"))
 	return outcome{data: out, summary: sum, logged: map[string]any{"host": hs.Target}}, nil

@@ -112,7 +112,7 @@ func (s *Server) handleFleetReview(r *http.Request) (int, any) {
 	if s.opts.Store == nil {
 		return http.StatusServiceUnavailable, apiError("the store is disabled")
 	}
-	groups, _, waiting, err := s.fleetReview(r.Context())
+	groups, members, waiting, err := s.fleetReview(r.Context())
 	if err != nil {
 		return storeError(err)
 	}
@@ -121,14 +121,31 @@ func (s *Server) handleFleetReview(r *http.Request) (int, any) {
 		return storeError(err)
 	}
 	// Drop what Incidents and Alerts handle; it is decided there.
+	hosts, err := s.opts.Store.Hosts(r.Context())
+	if err != nil {
+		return storeError(err)
+	}
+	names := map[int64]string{}
+	for _, h := range hosts {
+		names[h.ID] = h.Target
+	}
 	elsewhere := 0
 	hostsLeft := map[string]bool{}
+	came := fleetInstalls(groups, members, names, claims)
+	installed := 0
+	for _, i := range came.list {
+		installed += i.Changes
+		hostsLeft[i.Target] = true
+	}
 	kept := groups[:0]
 	for _, g := range groups {
 		var targets []string
 		for _, t := range g.Targets {
 			if claims.Taken(t, g.Kind, g.Key) {
 				elsewhere++
+				continue
+			}
+			if came.in[[2]string{t, g.ID}] {
 				continue
 			}
 			targets = append(targets, t)
@@ -139,7 +156,7 @@ func (s *Server) handleFleetReview(r *http.Request) (int, any) {
 		}
 	}
 	groups, waiting = kept, len(hostsLeft)
-	items := 0
+	items := installed
 	for _, g := range groups {
 		items += len(g.Targets)
 	}
@@ -147,7 +164,7 @@ func (s *Server) handleFleetReview(r *http.Request) (int, any) {
 	if len(groups) > maxReviewGroups {
 		groups = groups[:maxReviewGroups]
 	}
-	return http.StatusOK, map[string]any{"groups": groups, "total_groups": total, "items": items, "hosts": waiting, "elsewhere": elsewhere}
+	return http.StatusOK, map[string]any{"groups": groups, "total_groups": total, "items": items, "hosts": waiting, "elsewhere": elsewhere, "installs": came.list}
 }
 
 // handleFleetDecision decides one review group on the named hosts:
@@ -197,7 +214,7 @@ func (s *Server) handleFleetDecision(r *http.Request) (int, any) {
 		}
 		ds := make([]store.Decision, 0, len(items))
 		for _, it := range items {
-			ds = append(ds, store.Decision{Kind: it.Kind, Key: it.Key, Status: req.Status})
+			ds = append(ds, store.Decision{Kind: it.Kind, Key: it.Key, Status: req.Status, Seen: it.Fingerprint()})
 		}
 		if err := s.opts.Store.Decide(r.Context(), h.ID, ds); err != nil {
 			skipped = append(skipped, target)
@@ -208,4 +225,49 @@ func (s *Server) handleFleetDecision(r *http.Request) (int, any) {
 	sort.Strings(updated)
 	sort.Strings(skipped)
 	return http.StatusOK, map[string]any{"updated": updated, "skipped": skipped}
+}
+
+// hostInstall is what one installation left to review on one host.
+type hostInstall struct {
+	Target string `json:"target"`
+	baseline.InstallGroup
+}
+
+type installs struct {
+	list []hostInstall
+	in   map[[2]string]bool // by host and review group
+}
+
+// fleetInstalls finds the items that came with installed software. They are
+// decided together on their host's page.
+func fleetInstalls(groups []*reviewGroup, members map[string]map[int64][]store.Item, names map[int64]string, claims scan.Claims) installs {
+	type row struct {
+		group string
+		from  *baseline.Install
+	}
+	rows := map[string][]row{}
+	for _, g := range groups {
+		for id, items := range members[g.ID] {
+			target := names[id]
+			for _, it := range items {
+				if from := baseline.ParseInstall(it.Install); from != nil && it.Status == store.StatusPending && !claims.Taken(target, it.Kind, it.Key) {
+					rows[target] = append(rows[target], row{g.ID, from})
+				}
+			}
+		}
+	}
+	out := installs{list: []hostInstall{}, in: map[[2]string]bool{}}
+	for target, rs := range rows {
+		for _, g := range baseline.InstallGroups(len(rs), func(i int) (string, string) { return rs[i].from.Group, rs[i].from.Package }) {
+			out.list = append(out.list, hostInstall{Target: target, InstallGroup: g})
+			for _, i := range g.Members {
+				out.in[[2]string{target, rs[i].group}] = true
+			}
+		}
+	}
+	sort.Slice(out.list, func(i, j int) bool {
+		a, b := out.list[i], out.list[j]
+		return a.Target < b.Target || a.Target == b.Target && a.Group < b.Group
+	})
+	return out
 }

@@ -53,6 +53,8 @@ type Facts struct {
 	Changed []ChangedProgram `json:"changed_programs,omitempty"`
 	// Stray lists programs in the system's folders that no package installed.
 	Stray []StrayProgram `json:"stray_programs,omitempty"`
+	// Owners says which packages put files there; nil when not known.
+	Owners *Owners `json:"owners,omitempty"`
 	// Logins sums up the SSH server's log; nil in scans made before
 	// Driftkey read it.
 	Logins *LoginLog `json:"logins,omitempty"`
@@ -137,13 +139,21 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 		f.Stray, err = StrayPrograms(ctx, t)
 		return
 	})
-	// Last: searching the file systems is the slowest step on a big disk, and
-	// must not use up the time the others need.
+	// Late: searching the file systems is the slowest step on a big disk, and
+	// must not use up the time the checks before it need.
 	step("suid", func() (err error) {
 		if o.SkipSUID {
 			return errSkipped
 		}
 		f.SUID, err = SUID(ctx, t)
+		return
+	})
+	// This only sorts alerts, so it may go without when time is short.
+	step("owners", func() (err error) {
+		if o.SkipPackages {
+			return errSkipped
+		}
+		f.Owners, err = FileOwners(ctx, t)
 		return
 	})
 	return f, errs

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/ai"
@@ -131,7 +133,7 @@ func SeenInLatest(ctx context.Context, st *store.Store, hostID int64) map[string
 		return nil
 	}
 	res, _, facts, err := load(ctx, st, id)
-	if err != nil || res == nil || len(res.Errors) > 0 || !facts.Host.Root && hadRoot(ctx, st, hostID) {
+	if err != nil || res == nil || slices.ContainsFunc(res.Errors, func(e string) bool { return !strings.HasPrefix(e, sortsOnly+":") }) || !facts.Host.Root && hadRoot(ctx, st, hostID) {
 		return nil
 	}
 	return seenIn(res, facts)

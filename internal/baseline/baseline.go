@@ -321,5 +321,8 @@ func unitData(u collect.Unit) map[string]string {
 	if u.Link != "" {
 		d["link"] = u.Link
 	}
+	if u.Alias {
+		d["alias"] = "yes"
+	}
 	return d
 }

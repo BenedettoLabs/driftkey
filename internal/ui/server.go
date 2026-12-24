@@ -181,6 +181,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	s.route(mux, "GET /api/hosts", LevelRead, s.handleHosts)
 	s.route(mux, "GET /api/alerts", LevelRead, s.handleAlerts)
 	s.route(mux, "POST /api/alerts/decisions", LevelRespond, s.handleGroupDecision)
+	s.route(mux, "POST /api/alerts/install", LevelRespond, s.handleInstallDecision)
 	s.route(mux, "GET /api/review", LevelRead, s.handleFleetReview)
 	s.route(mux, "POST /api/review/decisions", LevelRespond, s.handleFleetDecision)
 	s.route(mux, "GET /api/incidents", LevelRead, s.handleIncidents)
@@ -646,6 +647,8 @@ type baselineItem struct {
 	// OtherHosts counts the other hosts with this exact item also waiting
 	// for review.
 	OtherHosts int `json:"other_hosts,omitempty"`
+	// Seen goes back with a decision, to show what it was made on.
+	Seen string `json:"seen"`
 }
 
 func (s *Server) hostFor(r *http.Request) (store.Host, int, any) {
@@ -744,7 +747,7 @@ func (s *Server) handleBaseline(r *http.Request) (int, any) {
 	for _, it := range items {
 		bi := baseline.Item{Kind: it.Kind, Key: it.Key, Label: it.Label}
 		_ = json.Unmarshal(it.Data, &bi.Data)
-		row := baselineItem{Item: it, Question: baseline.Question(bi), OtherHosts: others[reviewGroupID(it)]}
+		row := baselineItem{Item: it, Question: baseline.Question(bi), OtherHosts: others[reviewGroupID(it)], Seen: it.Fingerprint()}
 		if n, ok := hints[it.Kind+"\x00"+it.Key]; ok {
 			row.AI = &n
 		}
@@ -772,6 +775,7 @@ func (s *Server) handleDecisions(r *http.Request) (int, any) {
 		Kind   string `json:"kind"`
 		Key    string `json:"key"`
 		Status string `json:"status"`
+		Seen   string `json:"seen"`
 	}
 	if err := dec.Decode(&req); err != nil {
 		var mbe *http.MaxBytesError
@@ -796,12 +800,16 @@ func (s *Server) handleDecisions(r *http.Request) (int, any) {
 		case d.Key == "" || len(d.Key) > 4096:
 			return http.StatusBadRequest, apiError(fmt.Sprintf("decision %d: missing or too long key", i))
 		}
-		ds = append(ds, store.Decision{Kind: d.Kind, Key: d.Key, Status: d.Status})
+		ds = append(ds, store.Decision{Kind: d.Kind, Key: d.Key, Status: d.Status, Seen: d.Seen})
 	}
 	if err := s.opts.Store.Decide(r.Context(), h.ID, ds); err != nil {
 		var unk store.ErrUnknownItem
 		if errors.As(err, &unk) {
 			return http.StatusBadRequest, apiError(err.Error())
+		}
+		var changed store.ErrItemChanged
+		if errors.As(err, &changed) {
+			return http.StatusBadRequest, apiError(err.Error() + ".")
 		}
 		return http.StatusInternalServerError, apiError(err.Error())
 	}

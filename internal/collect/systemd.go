@@ -31,6 +31,9 @@ type Unit struct {
 	Commands []string `json:"commands"`
 	// Link is where the unit file points when it is a symlink, resolved.
 	Link string `json:"link,omitempty"`
+	// Alias says that the unit it points to asks for this name in its Alias=
+	// lines, and that no installed unit has the name.
+	Alias bool `json:"alias,omitempty"`
 }
 
 // Units lists systemd unit files, drop-ins and generators.
@@ -74,10 +77,15 @@ func parseUnits(out []byte) ([]Unit, error) {
 		}
 		var execs []string
 		var link string
+		alias := false
 		commands := []string{}
 		for _, line := range sec.Lines {
 			if v, ok := strings.CutPrefix(line, "Link="); ok && link == "" {
 				link = clean(v)
+				continue
+			}
+			if line == "Alias=yes" {
+				alias = true
 				continue
 			}
 			if v, ok := strings.CutPrefix(line, "Cmd="); ok {
@@ -109,7 +117,7 @@ func parseUnits(out []byte) ([]Unit, error) {
 		if dir := path.Base(path.Dir(name)); strings.HasSuffix(name, ".conf") && strings.HasSuffix(dir, ".d") {
 			unit = strings.TrimSuffix(dir, ".d")
 		}
-		units = append(units, Unit{Name: unit, Path: name, ExecStart: strings.Join(execs, "; "), Commands: commands, Link: link})
+		units = append(units, Unit{Name: unit, Path: name, ExecStart: strings.Join(execs, "; "), Commands: commands, Link: link, Alias: alias && link != ""})
 	}
 	return units, cut
 }

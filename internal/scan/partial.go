@@ -17,13 +17,20 @@ type scanView struct {
 	failed     map[string]bool // collectors that reported an error
 	lostRoot   bool            // no root now, though an earlier scan had it
 	unfinished map[string]bool // coverage labels never yet read completely
+	installs   *baseline.Installs
 }
+
+// sortsOnly is the collector that finds which package a change came with. A
+// scan without it has still seen everything.
+const sortsOnly = "owners"
 
 func failedCollectors(errs []error) map[string]bool {
 	failed := map[string]bool{}
 	for _, err := range errs {
 		name, _, _ := strings.Cut(err.Error(), ":")
-		failed[name] = true
+		if name != sortsOnly {
+			failed[name] = true
+		}
 	}
 	return failed
 }

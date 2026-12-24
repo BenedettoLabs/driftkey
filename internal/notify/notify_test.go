@@ -227,3 +227,15 @@ func TestEvidenceIsOffByDefault(t *testing.T) {
 		t.Errorf("evidence kept without a webhook: %v", got[0].Findings[0].Evidence)
 	}
 }
+
+func TestTextInstall(t *testing.T) {
+	var fs []Finding
+	for i := range 30 {
+		fs = append(fs, Finding{Severity: "medium", CheckID: "S2", Title: "unit " + strings.Repeat("x", i), FromPackage: "docker-ce", InstallGroup: "install-1"})
+	}
+	fs = append(fs, Finding{Severity: "high", CheckID: "S3", Title: "New SSH key"})
+	msg := text(Select(config.Alerts{}, []Host{{Name: "web", Findings: fs}}))
+	if !strings.Contains(msg, "  [HIGH] S3 New SSH key\n  [MEDIUM] Installed or updated docker-ce: 30 changes\n") || strings.Contains(msg, "more") {
+		t.Errorf("message: %s", msg)
+	}
+}

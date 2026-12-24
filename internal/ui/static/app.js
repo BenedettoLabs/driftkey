@@ -1133,7 +1133,7 @@
 
     function evidenceKeys(a) {
       var ev = a.evidence || {};
-      return Object.keys(ev).filter(function (k) { return String(ev[k]) !== ''; }).sort();
+      return Object.keys(ev).filter(function (k) { return String(ev[k]) !== '' && k !== 'install_group'; }).sort();
     }
 
     function hostLine(g, a, differing) {
@@ -1220,6 +1220,47 @@
               title: 'Keep alerting on every scan until it is gone', onclick: function () { decide(g, toMark, 'suspicious'); } }) : null)) : null);
     }
 
+    function acceptInstall(g) {
+      var target = String(g.members[0].target);
+      var ids = g.members.map(groupOf).filter(function (x, i, all) { return all.indexOf(x) === i; });
+      busy[g.id] = true; delete confirming[g.id]; errText = ''; draw();
+      api('/api/alerts/install', { method: 'POST', body: { target: target, install: g.group, groups: ids } }).then(function (res) {
+        if (!cur()) return;
+        delete busy[g.id];
+        notify(plural((res && res.updated) || 0, 'change') + ' marked expected on ' + target + '.');
+        if (res && res.skipped) errText = plural(res.skipped, 'change') + ' on ' + target + ' had changed since you opened this page. Check below.';
+        loadHosts().catch(function () {});
+        return load();
+      }).catch(function (err) { delete busy[g.id]; fail(err); });
+    }
+
+    function installRow(g) {
+      var worst = g.members[0];
+      g.members.forEach(function (a) { if (sevRank(a.severity) < sevRank(worst.severity)) worst = a; });
+      var sev = sevClass(worst.severity);
+      var isOpen = !!open[g.id];
+      var n = plural(g.members.length, 'change');
+      return el('article', { class: 'alert-row install-row sev-' + sev + (isOpen ? ' alert-open' : '') },
+        el('button', { class: 'alert-main', type: 'button', 'aria-expanded': isOpen ? 'true' : 'false',
+          onclick: function () { open[g.id] = !isOpen; delete confirming[g.id]; draw(); } },
+          el('span', { class: 'badge badge-' + sev, text: String(worst.severity) }),
+          el('span', { class: 'alert-title', text: g.title + ': ' + n }),
+          el('span', { class: 'alert-host mono', text: String(worst.target) }),
+          el('span', { class: 'muted small alert-time', title: 'First seen ' + fmtTime(worst.first_seen), text: 'since ' + relTime(worst.first_seen) })),
+        isOpen ? el('div', { class: 'alert-body' },
+          el('p', { class: 'finding-detail', text: INSTALL_NOTE }), packageList(g),
+          confirming[g.id] ? el('div', { class: 'confirm-panel', role: 'alertdialog', 'aria-label': 'Confirm' },
+            el('p', null, el('strong', { text: 'Mark all ' + n + ' as expected? ' }), 'Do this if you know why ' +
+              (g.packages.length === 1 ? 'this package was' : 'these packages were') + ' installed on ' + worst.target + '.'),
+            el('div', { class: 'item-actions' },
+              el('button', { class: 'btn btn-primary need-respond', type: 'button', text: 'Yes, all expected', onclick: function () { acceptInstall(g); } }),
+              el('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: function () { delete confirming[g.id]; draw(); } }))) :
+          el('div', { class: 'item-actions' },
+            el('button', { class: 'btn btn-small btn-ok need-respond', type: 'button', disabled: !!busy[g.id], text: 'All expected, stop alerting (' + g.members.length + ')',
+              onclick: function () { confirming[g.id] = true; draw(); } })),
+          el('div', { class: 'alert-list install-members' }, grouped(g.members).map(row))) : null);
+    }
+
     function draw() {
       clear(filters); clear(list);
       if (errText) list.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: errText }));
@@ -1241,16 +1282,23 @@
       if (groups.length) filters.appendChild(select('Group', 'group', [['', 'All groups']].concat(groups.map(function (g) { return [String(g.id), g.name]; }))));
       var inGroup = groups.filter(function (g) { return String(g.id) === alertPrefs.group; })[0];
       filters.appendChild(select('Status', 'status', [['', 'All'], ['new', 'Not reviewed'], ['suspicious', 'Marked suspicious']]));
-      var min = alertPrefs.sev ? sevRank(alertPrefs.sev) : 0;
+      var least = alertPrefs.sev ? sevRank(alertPrefs.sev) : SEVERITIES.length; // the worst is 0
       var shown = alerts.filter(function (a) {
-        return sevRank(a.severity) >= min && (!alertPrefs.host || a.target === alertPrefs.host) &&
+        return sevRank(a.severity) <= least && (!alertPrefs.host || a.target === alertPrefs.host) &&
           (!inGroup || inGroup.members.indexOf(String(a.target)) >= 0) &&
           (!alertPrefs.status || a.baseline_status === alertPrefs.status);
       });
       if (!shown.length) list.appendChild(el('p', { class: 'empty-note', text: 'No alerts match these filters.' }));
-      var rows = grouped(shown);
-      if (rows.length < shown.length) list.appendChild(el('p', { class: 'muted small', text: plural(shown.length, 'alert') + ' grouped into ' + plural(rows.length, 'row') + '. Identical alerts on different hosts are decided together.' }));
-      rows.forEach(function (g) { list.appendChild(row(g)); });
+      var installs = installGroups(shown, function (a) { return a.incident || !a.item_key ? null : installOf(a, a.target); });
+      var inInstall = [];
+      installs.forEach(function (g) { inInstall = inInstall.concat(g.members); });
+      var rows = grouped(shown.filter(function (a) { return inInstall.indexOf(a) < 0; }))
+        .map(function (g) { return { at: shown.indexOf(g.members[0]), g: g, draw: row }; })
+        .concat(installs.map(function (g) { return { at: shown.indexOf(g.members[0]), g: g, draw: installRow }; }));
+      rows.sort(function (a, b) { return a.at - b.at; });
+      if (rows.length < shown.length) list.appendChild(el('p', { class: 'muted small', text: plural(shown.length, 'alert') + ' grouped into ' + plural(rows.length, 'row') +
+        '. Identical alerts on different hosts, and changes that came with the same installation, are decided together.' }));
+      rows.forEach(function (r) { list.appendChild(r.draw(r.g)); });
     }
 
     Promise.all([api('/api/alerts'), loadHosts()]).then(function (res) {
@@ -1642,7 +1690,7 @@
         T.items = (d.items || []).map(function (it) {
           var data = it.data && typeof it.data === 'object' ? it.data : {};
           return { uid: ++uidCounter, kind: String(it.kind), key: String(it.key), label: String(it.label || ''),
-            question: String(it.question || it.label || ''), data: data, status: String(it.status), optimistic: null, gone: it.gone === true, other_hosts: Number(it.other_hosts) || 0,
+            question: String(it.question || it.label || ''), data: data, status: String(it.status), seen: String(it.seen || ''), optimistic: null, gone: it.gone === true, install: it.install && typeof it.install === 'object' ? it.install : null, other_hosts: Number(it.other_hosts) || 0,
             ai: it.ai && typeof it.ai === 'object' ? { recommendation: String(it.ai.recommendation || ''), reason: String(it.ai.reason || '') } : null };
         });
         T.loaded = true;
@@ -1682,7 +1730,7 @@
         var chunk = chunks[ci];
         api('/api/hosts/' + encodeURIComponent(target) + '/baseline/decisions', {
           method: 'POST',
-          body: chunk.map(function (it) { return { kind: it.kind, key: it.key, status: status }; })
+          body: chunk.map(function (it) { return { kind: it.kind, key: it.key, status: status, seen: it.seen }; })
         }).then(function (res) {
           if (!cur()) return;
           saved += chunk.length;
@@ -1713,8 +1761,28 @@
       next(0);
     }
 
+    function installsNow() {
+      return installGroups(visible(), function (it) {
+        return it.install && it.status === 'pending' && bulkEligible(it) ? { group: it.install.group, pkg: it.install.package } : null;
+      });
+    }
+
     function groupOf(kind) {
-      return visible().filter(function (it) { return it.kind === kind; });
+      var inInstall = [];
+      installsNow().forEach(function (g) { inInstall = inInstall.concat(g.members); });
+      return visible().filter(function (it) { return it.kind === kind && inInstall.indexOf(it) < 0; });
+    }
+
+    function installSection(g) {
+      var key = 'install:' + g.id;
+      var det = el('details', { class: 'triage-section', open: T.open[key] === true, ontoggle: function (e) { T.open[key] = e.target.open; } },
+        el('summary', null, el('span', { class: 'section-title', text: g.title }), el('span', { class: 'pill', text: plural(g.members.length, 'change') })));
+      det.appendChild(el('div', { class: 'section-bar' },
+        el('p', { class: 'muted small', text: INSTALL_NOTE }), packageList(g),
+        el('button', { class: 'btn btn-small need-respond', type: 'button', disabled: T.busy > 0, text: 'Mark all normal (' + g.members.length + ')',
+          'aria-label': 'Mark all normal: ' + g.title, onclick: function () { submit(g.members, 'accepted', null); } })));
+      g.members.forEach(function (it, i) { det.appendChild(itemCard(it, g.members, i)); });
+      return det;
     }
 
     function sortItems(list) {
@@ -1838,6 +1906,7 @@
         var sa = groupOf(a).some(isSevere) ? 0 : 1, sb = groupOf(b).some(isSevere) ? 0 : 1;
         return sa - sb;
       });
+      installsNow().forEach(function (g) { box.appendChild(installSection(g)); });
       sevFirst.forEach(function (k) { var s = section(k); if (s) box.appendChild(s); });
       window.scrollTo(0, keepY);
       if (T.confirm) { var y = $('confirm-yes'); if (y) y.focus(); }
@@ -1887,7 +1956,7 @@
     m.appendChild(el('h1', { class: 'page-title', text: 'Baseline' }));
     m.appendChild(el('p', { class: 'muted page-lede', text: 'Teach Driftkey what is normal, after adding a host or making a planned change. Nothing here is urgent: it lets later scans flag only what is new.' }));
     var P = triagePrefs;
-    var F = { groups: null, total: 0, items: 0, hosts: 0, error: '', confirm: null, busy: false };
+    var F = { groups: null, installs: [], total: 0, items: 0, hosts: 0, error: '', confirm: null, busy: false };
     var head = el('div');
     var box = el('div');
     var other = el('p', { class: 'muted small' });
@@ -1904,6 +1973,7 @@
             targets: Array.isArray(g.targets) ? g.targets.map(String) : [] };
         });
         F.total = d.total_groups || 0; F.items = d.items || 0; F.hosts = d.hosts || 0; F.elsewhere = d.elsewhere || 0;
+        F.installs = Array.isArray(d.installs) ? d.installs : [];
         other.textContent = elsewhereText(F.elsewhere);
         draw();
       }, function (err) {
@@ -2058,7 +2128,7 @@
       }
         head.appendChild(el('div', { class: 'tiles', role: 'status' },
         stat(F.items, F.items === 1 ? 'item waiting' : 'items waiting'),
-        stat(F.total, F.total === 1 ? 'distinct item to decide' : 'distinct items to decide'),
+        stat(F.total + F.installs.length, F.total + F.installs.length === 1 ? 'decision to make' : 'decisions to make'),
         stat(F.hosts, F.hosts === 1 ? 'host to review' : 'hosts to review')));
       var tabs = el('div', { class: 'tabs', role: 'tablist' },
         [['items', 'By item, across hosts'], ['hosts', 'By host']].map(function (t) {
@@ -2069,10 +2139,18 @@
       var card = el('section', { class: 'card' });
       box.appendChild(card);
       if (P.view === 'hosts') card.appendChild(hostsView());
-      else if (!F.groups.length) {
+      else if (!F.groups.length && !F.installs.length) {
         card.appendChild(el('div', { class: 'empty-card' }, el('h2', { text: 'All caught up' }),
           el('p', { text: 'Nothing is waiting for review on any host. Future scans will only flag what changes.' })));
-      } else card.appendChild(itemsView());
+      } else {
+        F.installs.forEach(function (i) {
+          var t = String(i.target);
+          card.appendChild(el('article', { class: 'triage-item' },
+            el('p', { class: 'item-question', text: String(i.title) + ': ' + plural(Number(i.changes) || 0, 'change') + ' on ' + t + '. Is this expected?' }),
+            el('div', { class: 'item-actions' }, el('a', { class: 'btn btn-small', href: triageHref(t), text: 'Review on ' + t }))));
+        });
+        if (F.groups.length) card.appendChild(itemsView());
+      }
     }
 
     draw();
@@ -3635,6 +3713,42 @@
     return SEVERITIES.indexOf(String(s)) >= 0 ? String(s) : 'unknown';
   }
 
+  // What one installation changed is shown together: the same grouping as
+  // InstallGroups in internal/baseline/install.go. Of gives a thing's group and
+  // package, or null. A change alone is not a group.
+  function installGroups(list, of) {
+    var by = {}, out = [];
+    list.forEach(function (x) {
+      var o = of(x);
+      if (!o || !o.group) return;
+      var id = String(o.key || '') + '|' + o.group;
+      if (!by[id]) { by[id] = { id: id, group: String(o.group), members: [], count: {} }; out.push(by[id]); }
+      by[id].members.push(x);
+      by[id].count['p:' + o.pkg] = (by[id].count['p:' + o.pkg] || 0) + 1;
+    });
+    out = out.filter(function (g) { return g.members.length > 1; });
+    out.forEach(function (g) {
+      g.packages = Object.keys(g.count).sort(function (a, b) { return g.count[b] - g.count[a] || (a < b ? -1 : 1); }).map(function (k) { return k.slice(2); });
+      var p = g.packages;
+      var names = p.length > 4 ? p.slice(0, 3).join(', ') + ' and ' + (p.length - 3) + ' more packages' : p.join(', ');
+      g.title = g.group === 'kernel-modules' ? 'Newly loaded kernel modules from ' + names : 'Installed or updated ' + names;
+    });
+    return out;
+  }
+
+  function installOf(f, key) {
+    var ev = f.evidence || {};
+    return f.baseline_status === 'new' && ev.install_group ? { key: key, group: ev.install_group, pkg: ev.from_package } : null;
+  }
+
+  var INSTALL_NOTE = 'Each program, service and file here has exactly the content its package holds, by the host\'s own package records, and nothing here is a detection or rated high. ' +
+    'Kernel modules and accounts are matched by name. That does not show who installed it: check that you know the packages.';
+
+  function packageList(g) {
+    return el('p', { class: 'install-packages' }, el('span', { class: 'muted small', text: g.packages.length === 1 ? 'Package: ' : 'Packages: ' }),
+      g.packages.map(function (p) { return el('span', { class: 'chip mono', text: p }); }));
+  }
+
   function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
 
   function sortedFindings(r) {
@@ -3701,7 +3815,7 @@
 
   function renderFinding(f, fixes) {
     var ev = f.evidence || {};
-    var keys = Object.keys(ev).filter(function (k) { return String(ev[k]) !== ''; }).sort();
+    var keys = Object.keys(ev).filter(function (k) { return String(ev[k]) !== '' && k !== 'install_group'; }).sort();
     var sev = sevClass(f.severity);
     return el('article', { class: 'finding sev-' + sev + (f.baseline_status === 'baselined' ? ' finding-known' : '') },
       el('div', { class: 'finding-head' },
@@ -3738,7 +3852,16 @@
         }));
       box.appendChild(warn);
     }
-    active.forEach(function (f) { box.appendChild(renderFinding(f, r.fixes || {})); });
+    var installs = installGroups(active, function (f) { return installOf(f, ''); });
+    var inInstall = [];
+    installs.forEach(function (g) { inInstall = inInstall.concat(g.members); });
+    active.forEach(function (f) { if (inInstall.indexOf(f) < 0) box.appendChild(renderFinding(f, r.fixes || {})); });
+    installs.forEach(function (g) {
+      box.appendChild(el('details', { class: 'details install-findings' },
+        el('summary', { text: g.title + ': ' + plural(g.members.length, 'change') }),
+        el('p', { class: 'muted small', text: INSTALL_NOTE }), packageList(g),
+        g.members.map(function (f) { return renderFinding(f, r.fixes || {}); })));
+    });
     if (known.length) {
       box.appendChild(el('details', { class: 'details known-findings' },
         el('summary', { text: 'Known findings (' + known.length + '): accepted in the baseline' }),

@@ -82,9 +82,22 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   script a network socket.
 - Ordinary changes are rated lower, not hidden: a new kernel module without the kernel's mark for
   unsigned or outside modules, a service account with no login shell, and a second name for a
-  packaged service are low. A rootkit that clears its own mark would be rated low too. When an
+  packaged service that the service itself asks for are low. A rootkit that clears its own mark would be rated low too. When an
   installed program's accepted random port (UDP, or local TCP) is gone and it has another one, the new port is
-  accepted without an alert.
+  accepted without an alert, unless there are more new ones than are gone.
+- Changes that came with installed software are shown together, for example "Installed or updated
+  docker-ce, containerd.io: 12 changes". A change belongs to an installation only when all of this holds:
+  it is rated low or medium and is not a detection; the package was installed or updated since the
+  scan before; and the file is exactly what the package holds, by the host's dpkg or rpm records
+  (for a running program, its program file), belongs to root and is not writable for others. A
+  service account belongs to the package of the same name. Packages installed within 5 minutes of each
+  other are one installation. Open ports stay on their own, because any user can have an installed program open one, and so
+  do the services of snaps. Newly loaded kernel modules that are
+  files of an installed kernel package are a group too; they are matched by name, so a rootkit that takes
+  the name of a packaged module and clears its mark would be in it. When a later scan finds that a file is no longer the package's, the change is on its own again. Nothing is hidden or rated lower, and
+  each change can still be decided alone. It does not say that a package is good: someone with root can install a package they
+  made, or change the records, so check that you know the packages. Alpine keeps no install times, so
+  nothing is grouped there, and `--no-packages` turns it off.
 - Driftkey does not scan process memory for malware. It reads what the system reports
   about each process: whether a debugger is attached (P6), which executable libraries are
   loaded from deleted files, temporary or hidden folders, or memory (P7), and whether

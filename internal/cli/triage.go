@@ -74,6 +74,18 @@ func toItem(it store.Item) baseline.Item {
 // ports open to the network; a bulk accept names the ones it takes.
 var persistKinds = map[string]bool{baseline.KindCron: true, baseline.KindUnit: true, baseline.KindSSHKey: true, baseline.KindUser: true, baseline.KindListener: true, baseline.KindFile: true, baseline.KindSUID: true, baseline.KindModule: true}
 
+// reviewInstalls groups the undecided items that came with installed software.
+// Those that skip reports are left to be asked about one by one.
+func reviewInstalls(items []store.Item, skip func(store.Item) bool) []baseline.InstallGroup {
+	return baseline.InstallGroups(len(items), func(i int) (string, string) {
+		in := baseline.ParseInstall(items[i].Install)
+		if in == nil || items[i].Status != store.StatusPending || skip(items[i]) {
+			return "", ""
+		}
+		return in.Group, in.Package
+	})
+}
+
 // protected reports whether an item must be reviewed one by one: a high or
 // critical detection is never accepted in bulk.
 
@@ -145,7 +157,7 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 				skipped++
 				continue
 			}
-			ds = append(ds, store.Decision{Kind: it.Kind, Key: it.Key, Status: store.StatusAccepted})
+			ds = append(ds, store.Decision{Kind: it.Kind, Key: it.Key, Status: store.StatusAccepted, Seen: it.Fingerprint()})
 		}
 		if err := st.Decide(ctx, host.ID, ds); err != nil {
 			return err
@@ -179,6 +191,56 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 	var accepted, suspicious, skipped int
 	acceptKind := ""
 	var last string
+	claims, err := scan.FleetClaims(ctx, st)
+	if err != nil {
+		return err
+	}
+	inIncident := func(it store.Item) bool { return claims.Incident(target, it.Kind, it.Key) != "" }
+	for _, g := range reviewInstalls(items, inIncident) {
+		var ds []store.Decision
+		var names []string
+		for _, i := range g.Members {
+			ds = append(ds, store.Decision{Kind: items[i].Kind, Key: items[i].Key, Status: store.StatusAccepted, Seen: items[i].Fingerprint()})
+			name := "  " + kindTitles[items[i].Kind] + ": " + items[i].Label
+			if h, ok := hints[items[i].Kind+"\x00"+items[i].Key]; ok {
+				name += "\n    (AI suggests " + h.Recommendation + ": " + h.Reason + ")"
+			}
+			if gone(items[i]) {
+				name += "\n    (It was not found on the host in the latest scan; it may have been removed.)"
+			}
+			names = append(names, name)
+		}
+		fmt.Fprintf(out, "\n%s\n%s\n%s\n", g.Headline(), baseline.InstallNote, strings.Join(names, "\n"))
+		for asking := true; asking; {
+			fmt.Fprint(out, "[y]es, all of these are expected / [o]ne by one / [s]kip / [q]uit: ")
+			if !sc.Scan() {
+				fmt.Fprintln(out)
+				return finishTriage(out, target, accepted, suspicious, skipped, len(items))
+			}
+			asking = false
+			switch strings.ToLower(strings.TrimSpace(sc.Text())) {
+			case "y", "yes":
+				if err := st.Decide(ctx, host.ID, ds); err != nil {
+					return err
+				}
+				accepted += len(ds)
+			case "o", "one":
+				continue
+			case "s", "skip":
+				skipped += len(ds)
+			case "q", "quit":
+				return finishTriage(out, target, accepted, suspicious, skipped, len(items))
+			default:
+				fmt.Fprintln(out, "Please answer y, o, s or q.")
+				asking = true
+				continue
+			}
+			for _, d := range ds {
+				done[d.Kind+"\x00"+d.Key] = true
+				counts[d.Kind]--
+			}
+		}
+	}
 	for _, it := range items {
 		id := it.Kind + "\x00" + it.Key
 		if done[id] {
@@ -196,7 +258,7 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 			} else {
 				suspicious++
 			}
-			return st.Decide(ctx, host.ID, []store.Decision{{Kind: it.Kind, Key: it.Key, Status: status}})
+			return st.Decide(ctx, host.ID, []store.Decision{{Kind: it.Kind, Key: it.Key, Status: status, Seen: it.Fingerprint()}})
 		}
 		if acceptKind == it.Kind && !protected(bi) && it.Status != store.StatusSuspicious {
 			if err := decide(store.StatusAccepted); err != nil {

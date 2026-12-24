@@ -121,3 +121,28 @@ func TestTextGroupsIdenticalFindings(t *testing.T) {
 		t.Errorf("detail printed %d times", n)
 	}
 }
+
+func TestTextInstalledSoftware(t *testing.T) {
+	ev := func(pkg string) map[string]string {
+		return map[string]string{"from_package": pkg, "install_group": "install-1"}
+	}
+	findings := []checks.Finding{
+		{CheckID: "S3", Severity: checks.High, Title: "New SSH key", Evidence: map[string]string{}},
+		{CheckID: "S2", Severity: checks.Medium, Title: "New unit docker", Detail: "long words", Evidence: ev("docker-ce")},
+		{CheckID: "S2", Severity: checks.Medium, Title: "New unit containerd", Detail: "long words", Evidence: ev("containerd.io")},
+		{CheckID: "X1", Severity: checks.Low, Title: "New program dockerd", Detail: "long words", Evidence: ev("docker-ce")},
+	}
+	var b bytes.Buffer
+	if err := sampleReport(findings).writeText(&b); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, want := range []string{"4 finding(s)", "Installed or updated docker-ce, containerd.io: 3 changes", "  medium [S2] New unit containerd", "  low    [X1] New program dockerd"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "long words") || strings.Contains(out, "== MEDIUM ==") {
+		t.Errorf("shown twice:\n%s", out)
+	}
+}

@@ -14,29 +14,36 @@ import (
 // program on another port says nothing about who opened it.
 var portUser = regexp.MustCompile(`^(nc|ncat|netcat|nc\..*|socat|ssh|sshd.*|busybox|lua.*|tclsh.*|node|nodejs|java|deno|bun)$`)
 
-// MovedPort finds, among the accepted items that are gone, the listener that
-// the new one replaces: the same installed program on another port of the
-// range the kernel hands out at random, for TCP only on this computer's own
-// address. Some services get a new such port on every start: containerd for
-// its own use, haproxy for the UDP sockets it sends its log from. A second
-// port beside the old one is not a move. It returns -1 when there is none.
-func MovedPort(it Item, gone []Item) int {
-	d := it.Data
-	if it.Kind != KindListener || d["proto"] != "udp" && !loopback(d["addr"]) || !randomPort(d["port"]) || !distroProgram(d["exe"]) {
-		return -1
+// MovedPorts finds the new listeners that replace accepted ones that are gone:
+// the same installed program on another port of the range the kernel hands out
+// at random, for TCP only on this computer's own address. Some services get a
+// new such port on every start: containerd for its own use, haproxy for the UDP
+// sockets it sends its log from. When more are new than are gone, nothing says
+// which one is the service's, so none of them counts. It returns item IDs.
+func MovedPorts(added, gone []Item) map[string]bool {
+	program := func(it Item) string {
+		d := it.Data
+		b := path.Base(d["exe"])
+		if it.Kind != KindListener || d["proto"] != "udp" && !loopback(d["addr"]) || !randomPort(d["port"]) || !distroProgram(d["exe"]) ||
+			interpreter.MatchString(b) || portUser.MatchString(b) {
+			return ""
+		}
+		return strings.Join([]string{d["exe"], d["process"], d["proto"], d["addr"]}, "\x00")
 	}
-	b := path.Base(d["exe"])
-	if interpreter.MatchString(b) || portUser.MatchString(b) {
-		return -1
+	spare := map[string]int{}
+	for _, it := range gone {
+		spare[program(it)]++
 	}
-	for i, g := range gone {
-		o := g.Data
-		if g.Kind == KindListener && o["exe"] == d["exe"] && o["process"] == d["process"] && o["proto"] == d["proto"] &&
-			o["addr"] == d["addr"] && randomPort(o["port"]) {
-			return i
+	for _, it := range added {
+		spare[program(it)]--
+	}
+	moved := map[string]bool{}
+	for _, it := range added {
+		if p := program(it); p != "" && spare[p] >= 0 {
+			moved[it.ID()] = true
 		}
 	}
-	return -1
+	return moved
 }
 
 // randomPort reports a port in Linux's default range for ports nobody chose.
@@ -50,18 +57,22 @@ func distroProgram(exe string) bool {
 		!strings.HasSuffix(exe, " (deleted)") && path.Clean(exe) == exe
 }
 
+// noShell are the programs that packages give an account nobody logs in to.
+var noShell = map[string]bool{"/usr/sbin/nologin": true, "/sbin/nologin": true, "/usr/bin/nologin": true, "/bin/false": true, "/usr/bin/false": true}
+
 // serviceAccount reports an account of the kind packages make for a service:
 // a system user id, not root's, and no shell to log in to.
 func serviceAccount(d map[string]string) bool {
 	uid, err := strconv.Atoi(d["uid"])
-	return err == nil && uid > 0 && uid < 1000 && !loginShell(d["shell"])
+	return err == nil && uid > 0 && uid < 1000 && noShell[d["shell"]]
 }
 
 // unitAlias reports a second name in /etc/systemd/system for a unit that a
-// package installed, as "systemctl enable" makes. It adds no program.
+// package installed, as "systemctl enable" makes: the unit asks for the name, and
+// no installed unit has it already. It adds no program.
 func unitAlias(d map[string]string) bool {
 	rest, ok := strings.CutPrefix(d["path"], "/etc/systemd/system/")
-	return ok && !strings.Contains(rest, "/") && path.Clean(d["link"]) == d["link"] &&
+	return ok && d["alias"] == "yes" && !strings.Contains(rest, "/") && path.Clean(d["link"]) == d["link"] &&
 		(strings.HasPrefix(d["link"], "/lib/systemd/system/") || strings.HasPrefix(d["link"], "/usr/lib/systemd/system/"))
 }
 

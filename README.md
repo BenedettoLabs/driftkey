@@ -79,7 +79,8 @@ make build
 
 `scan` keeps its results in a local database (see [Baselines](#baselines-and-triage)).
 It prints what it collected (processes, sockets, users, cron, systemd units,
-SSH keys) and any findings, grouped by severity.
+SSH keys) and any findings, grouped by severity. What came with software installed since the
+last scan is listed together at the end, by package.
 `--no-memory` skips the process memory checks, `--no-packages` the comparison of installed
 programs with their packages, and `--no-suid` the search for set-user-id programs, which is the
 slowest step on a big disk (`scan.memory_checks`, `scan.package_check` and `scan.suid_search`
@@ -139,7 +140,8 @@ summaries and findings are kept.
    temporary or deleted files, wait for review as `pending`; high and critical findings start
    as `suspicious`. Add `--review-all` to review every item yourself instead.
 2. **Triage** (the dashboard calls this Baseline). `driftkey triage <host>` asks, in plain English, whether each pending item is
-   expected: yes, no (suspicious), skip, or accept all remaining of that kind. Decisions are
+   expected: yes, no (suspicious), skip, or accept all remaining of that kind. What came with
+   installed software is asked about once, by package, before the rest. Decisions are
    saved as you go. `--list` prints what is pending; `--accept-all` accepts everything
    except high-risk items (high and critical findings, and anything flagged suspicious),
    which you must answer one by one.
