@@ -15,7 +15,7 @@ package transport
 // how is "missing" when the records from before and after are there, and "gone"
 // when nothing that old is left and no older file either.
 //
-// ran says it stopped since the last boot. Only links that end at /dev/null or /dev/zero are listed. Units that are not
+// ran says it stopped since the last boot. Only links that end at /dev/null, /dev/zero or /dev/full are listed. Units that are not
 // installed, or that systemd leaves off on this machine by a condition of
 // their own, are left out. "#END" ends a complete answer.
 const tracksScript = `
@@ -26,7 +26,7 @@ if command -v timeout >/dev/null 2>&1; then T="timeout 3"; fi
 ends() {
   if ! [ -L "$1" ]; then return 1; fi
   e=$($T readlink -f "$1" 2>/dev/null)
-  case $e in /dev/null|/dev/zero) return 0;; esac
+  case $e in /dev/null|/dev/zero|/dev/full) return 0;; esac
   return 1
 }
 show() { printf "%s\t%s\t%s\n" "$1" "$(printf "%s\t%s" "$2" "${3#"$H"}" | tr -d "\n\r")" "$e"; }
@@ -63,6 +63,15 @@ fi
 # all others.
 R=384
 case $(uname -m) in aarch64*|riscv64|loongarch64) R=400;; esac
+J=$(cat <<"AWK"
+{
+  if (n + NF <= R) { l = l " " $0; n += NF }
+  else for (i = 1; i <= NF; i++) { l = l " " $i; if (++n == R) { print tag l; l = ""; n = 0 } }
+  if (n == R) { print tag l; l = ""; n = 0 }
+}
+END { if (n) print tag l }
+AWK
+)
 # recs prints the last records of a file as one line of hex each.
 recs() {
   if ! [ -f "$2" ] || ! [ -r "$2" ]; then return; fi
@@ -71,7 +80,9 @@ recs() {
   # Where od cannot do this, nothing is said about the file.
   if [ "$s" -gt 0 ] && [ -z "$(head -c "$R" "$2" | od -An -v -tx1 -w"$R" 2>/dev/null)" ]; then echo "$1 odd"; return; fi
   if [ "$s" -gt $((R * 4000)) ]; then echo "$1 cut"; fi
-  tail -c $((R * 4000)) "$2" | od -An -v -tx1 -w"$R" 2>/dev/null | sed "s/^/$1 /"
+  # The od of newer Ubuntu also starts a new line every 8192 bytes, so the
+  # records are put together again from what it prints.
+  tail -c $((R * 4000)) "$2" | od -An -v -tx1 -w"$R" 2>/dev/null | LC_ALL=C awk -v R="$R" -v tag="$1" "$J"
 }
 P=$(cat <<"AWK"
 function num(i,  v, k) { v = 0; for (k = 3; k >= 0; k--) v = v * 256 + hex($(i + k)); return v }
