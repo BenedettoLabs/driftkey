@@ -33,6 +33,9 @@ type Guide struct {
 
 const evidenceNote = "If this may be a real attack, save evidence before changing anything: copy the files involved and note the process details. Removing things first destroys what an investigation needs."
 
+// logins lists recent logins. Newer systems have no last.
+const logins = "last -n 50 || sudo journalctl -t sshd -t sshd-session --no-pager -n 50"
+
 // For returns the guide for a finding, or nil when there is none.
 func For(f checks.Finding) *Guide {
 	g := guideFor(f)
@@ -49,7 +52,7 @@ func For(f checks.Finding) *Guide {
 		add("Copies go to " + saveDir + ", which only root can open. Do not run anything in it, and take it off the host before you rebuild.")
 	}
 	if f.Evidence["previous_sha256"]+f.Evidence["previous_commands"]+f.Evidence["previous_exec_start"] != "" {
-		g.Verify += " Putting a file back is a change too, so a rescan can list it once more, as changed: see that it shows the content you want, then mark it as expected."
+		g.Verify += " If you put back exactly what was accepted before, the rescan says so once more: then mark it as expected."
 	}
 	if changes {
 		add("If root is told \"Operation not permitted\", the file may be locked: lsattr shows an i, and sudo chattr -i takes it off.")
@@ -64,9 +67,19 @@ func guideFor(f checks.Finding) *Guide {
 	if g := inContainer(f); g != nil {
 		return g
 	}
+	if e["put_back"] != "" { // nothing is left to undo
+		return &Guide{
+			Investigate: []Step{
+				{Text: "Ask whether you or a colleague put it back. The earlier scans show what it was changed to, and when."},
+				{Text: "If nobody did, find out who was on the host at that time.", Command: showAll(logins)},
+			},
+			Contain: []Step{{Text: "Do not remove it: it is what was accepted before. If nobody can explain the change, treat it as an attack that covered its tracks, and look at what else changed at that time."}},
+			Verify:  "Mark it as expected once you know who put it back.",
+		}
+	}
 	switch f.CheckID {
 	case "K1", "K2", "K3", "K4", "K5", "K6":
-		return kubeGuide(f)
+		return kubeGuide(f, see)
 	case "P1", "P2", "P4":
 		return programGuide(f.CheckID, e, pid, see)
 	case "P3":
@@ -90,7 +103,7 @@ func guideFor(f checks.Finding) *Guide {
 			Investigate: []Step{
 				see,
 				{Text: "See where it connects.", Command: socketsOf(pid)},
-				{Text: "Find how it started: check the parent chain and recent logins.", Command: showAll("pstree -sp " + pid + "; last -n 20")},
+				{Text: "Find how it started: check the parent chain and recent logins.", Command: showAll("pstree -sp " + pid + "; " + logins)},
 				{Text: "Before you stop it, save the program.", Command: copyProgram(pid)},
 				{Text: "Save its open files and its connections.", Command: record(pid)},
 			},
@@ -108,7 +121,7 @@ func guideFor(f checks.Finding) *Guide {
 			Investigate: []Step{
 				see,
 				{Text: "See the program that is attached to it.", Command: show("{ " + psOne(tracer) + "; }")},
-				{Text: "Find who started the debugger.", Command: showAll("pstree -sp " + tracer + "; last -n 20")},
+				{Text: "Find who started the debugger.", Command: showAll("pstree -sp " + tracer + "; " + logins)},
 			},
 			Contain: []Step{
 				{Text: "If nobody on your team is debugging it, keep a copy of the attached program.", Command: copyProgram(tracer)},
@@ -123,9 +136,9 @@ func guideFor(f checks.Finding) *Guide {
 	case "P9":
 		return hiddenProcGuide(e, pid)
 	case "P10":
-		return packetSocketGuide(e, pid)
+		return packetSocketGuide(e, pid, see)
 	case "P11":
-		return injectedCodeGuide(e, pid)
+		return injectedCodeGuide(e, pid, see)
 	case "N1":
 		return listenerGuide(e)
 	case "S1":

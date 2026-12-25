@@ -128,7 +128,7 @@ func (c packetSocket) Run(f collect.Facts) []Finding {
 				if s.PID == 0 {
 					best.Evidence = map[string]string{}
 				}
-				if s.OtherRoot {
+				if s.OtherRoot && best.Evidence["container"] == "" {
 					best.Evidence["container"] = "yes"
 				}
 				if s.Magic || s.Filter > 0 && sev.Rank() >= High.Rank() {

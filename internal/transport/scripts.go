@@ -46,6 +46,8 @@ z() { s=$(stat -L -c %s "$1" 2>/dev/null) || s=$(wc -c 2>/dev/null < "$1"); s=${
 //
 // Working directories and descriptors are cut with "..." at the end. A
 // command line over 4096 bytes ends with " [cut, sha256 <hash of all of it>]".
+// Its arguments are each followed by the byte 037 (octal); other control
+// characters in them become spaces.
 //
 // A process in a container is followed by "#BOX pid cgroup [host]", where "host"
 // says that it is in a Kubernetes pod but its root folder is the host's own.
@@ -97,7 +99,7 @@ for d in /proc/[0-9]*; do
   v=$(readlink "$d/fd/0" 2>/dev/null); c; l; k 512; f0=$v
   v=$(readlink "$d/fd/1" 2>/dev/null); c; l; k 512; f1=$v
   v=$(readlink "$d/fd/2" 2>/dev/null); c; l; k 512; f2=$v
-  v=$(tr "[:cntrl:]" " " 2>/dev/null < "$d/cmdline" | head -c 4097)
+  v=$(tr "\000\001-\037\177" "\037 " 2>/dev/null < "$d/cmdline" | head -c 4097)
   if [ "${#v}" -gt 4096 ]; then
     h=$(sha256sum "$d/cmdline" 2>/dev/null); h=${h%% *}
     v="$(printf %s "$v" | head -c 4000) [cut, sha256 $h]"

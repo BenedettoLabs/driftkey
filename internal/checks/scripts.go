@@ -160,9 +160,25 @@ func scriptWord(words []string, r runner) string {
 // the command line has a relative path: it is read from the folder the process
 // is in now, which may not be the one it was started in.
 func runningScript(p collect.Process) (language, script string, guessed bool) {
+	if len(p.Args) > 0 {
+		language, script, guessed = scriptAmong(p, p.Args)
+		if unusualPlace(script) != "" {
+			return language, script, guessed
+		}
+	}
+	// A program can write its whole command line into one argument, so the
+	// words of the line count too when the arguments say nothing.
+	l, s, g := scriptAmong(p, strings.Fields(p.Cmdline))
+	if script == "" || unusualPlace(s) != "" {
+		return l, s, g
+	}
+	return language, script, guessed
+}
+
+// scriptAmong is runningScript for the arguments f.
+func scriptAmong(p collect.Process, f []string) (language, script string, guessed bool) {
 	language = interpreterOf(p)
 	r, ok := runners[language]
-	f := strings.Fields(p.Cmdline)
 	if !ok || len(f) < 2 {
 		return "", "", false
 	}

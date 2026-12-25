@@ -1,6 +1,7 @@
 package remedy
 
 import (
+	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ func commands(t *testing.T, check string, e map[string]string) string {
 	return out
 }
 
-var everyCheck = []string{"P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "N1", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "A1", "A2", "A3", "L1", "L2", "L3", "X1"}
+var everyCheck = []string{"P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "N1", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "A1", "A2", "A3", "L1", "L2", "L3", "X1", "P10", "P11", "S10", "S11", "K1", "K2", "K3", "K4", "K5", "K6"}
 
 // Root's own folder gets nothing but the one evidence folder.
 func TestSavesOnlyInTheEvidenceFolder(t *testing.T) {
@@ -32,6 +33,8 @@ func TestSavesOnlyInTheEvidenceFolder(t *testing.T) {
 			c := commands(t, id, map[string]string{"pid": "42", "ppid": "7", "tracer_pid": "8", "exe": p, "path": p, "file": p, "source": p, "library": p,
 				"name": "x.service", "user": "bo", "address": "203.0.113.9", "port": "81"})
 			rest := strings.ReplaceAll(c, saveDir, "")
+			rest = strings.ReplaceAll(rest, "/root/.ssh 2>/dev/null | grep", "") // S10 looks there
+			rest = strings.ReplaceAll(rest, "/proc/$1/root", "")
 			if strings.Contains(rest, "/root/") || strings.Contains(rest, "chmod 000") {
 				t.Errorf("%s: writes elsewhere in root's folder:\n%s", id, c)
 			}
@@ -51,11 +54,12 @@ func TestSameNameIsKeptApart(t *testing.T) {
 
 // Text from the host must not reach the terminal as it is.
 func TestOutputIsMadeSafe(t *testing.T) {
-	raw := regexp.MustCompile(`\bcat (/|--|')|systemctl (cat|status|show)|\bss -|journalctl|\bps -|/maps|stat |modinfo [^-]|getent`)
+	raw := regexp.MustCompile(`\bcat (/|--|')|systemctl (cat|status|show)|\bss -|journalctl|\bps -|/maps|stat |modinfo [^-]|getent|lsattr|dmesg|kubectl (get|logs) |nsenter`)
 	for _, id := range everyCheck {
 		for _, c := range strings.Split(commands(t, id, map[string]string{"pid": "42", "path": "/etc/x", "name": "x", "source": "/etc/crontab", "file": "/home/bo/.ssh/authorized_keys",
-			"user": "bo", "address": "203.0.113.9", "port": "81", "exe": "/tmp/x", "script": "/tmp/x.sh"}), "\n") {
-			if raw.MatchString(c) && !strings.Contains(c, "cat -v") && !strings.Contains(c, "| sudo -u ") && !strings.HasPrefix(c, "journalctl --list-boots") {
+			"user": "bo", "address": "203.0.113.9", "port": "81", "exe": "/tmp/x", "script": "/tmp/x.sh", "namespace": "shop", "pod": "shop/web"}), "\n") {
+			if raw.MatchString(c) && !strings.Contains(c, "cat -v") && !strings.Contains(c, "| sudo -u ") && !strings.HasPrefix(c, "journalctl --list-boots") &&
+				!strings.HasPrefix(c, "(umask 077; mkdir -p ~/driftkey-evidence") && !strings.HasSuffix(c, saveDir+"/kernel.txt >/dev/null") && !strings.HasSuffix(c, "/packet-sockets.txt >/dev/null") && !strings.Contains(c, "/mem of="+saveDir) {
 				t.Errorf("%s prints host text as it is: %s", id, c)
 			}
 		}
@@ -174,5 +178,45 @@ func TestAWholeNewFile(t *testing.T) {
 func TestToolsAreLookedUpAsRoot(t *testing.T) {
 	if c := commands(t, "A1", map[string]string{"name": "bo", "uid": "1001"}); !strings.Contains(c, "if sudo sh -c 'command -v usermod' >/dev/null; then sudo usermod -L -e 1 bo;") {
 		t.Error(c)
+	}
+}
+
+// Every command must be one a plain shell can read, also with hostile values.
+func TestCommandsAreShell(t *testing.T) {
+	evil := "/tmp/a 'b\" $(reboot) `reboot`;\\"
+	for _, id := range everyCheck {
+		for _, box := range []string{"", "abc", "yes"} {
+			for _, v := range []string{"/etc/x", "/home/bo/.kube/config", evil} {
+				c := commands(t, id, map[string]string{"pid": "42", "exe": v, "script": v, "library": v, "path": v, "paths": v + ", /etc/y", "count": "2", "name": v, "source": v, "file": v,
+					"user": v, "namespace": v, "pod": "shop/" + v, "workload": "shop/" + v, "container": box, "port": "81"})
+				if out, err := exec.Command("sh", "-n", "-c", c).CombinedOutput(); err != nil {
+					t.Errorf("%s: %s\n%s", id, out, c)
+				}
+			}
+		}
+	}
+}
+
+func TestServicesTheHostNeedsAreNotKilled(t *testing.T) {
+	for _, id := range []string{"P10", "P11"} {
+		for _, exe := range []string{"/usr/lib/systemd/systemd-networkd", "/usr/bin/dbus-daemon", "/usr/lib/systemd/systemd"} {
+			if c := commands(t, id, map[string]string{"pid": "42", "exe": exe}); strings.Contains(c, "sudo kill") {
+				t.Errorf("%s stops %s:\n%s", id, exe, c)
+			}
+		}
+		c := commands(t, id, map[string]string{"pid": "42", "exe": "/usr/sbin/sshd"})
+		if i := strings.Index(c, "systemctl restart ssh"); i < 0 || i > strings.Index(c, "sudo kill -9 42") {
+			t.Errorf("%s:\n%s", id, c)
+		}
+		if c := commands(t, id, map[string]string{"pid": "42", "exe": "/tmp/systemd-networkd"}); !strings.Contains(c, "sudo kill -9 42") {
+			t.Errorf("%s:\n%s", id, c)
+		}
+	}
+}
+
+func TestAChangeThatWasTakenBack(t *testing.T) {
+	c := commands(t, "S7", map[string]string{"path": "/etc/pam.d/su", "put_back": "yes"})
+	if strings.Contains(c, "/etc/pam.d/su") {
+		t.Errorf("touches what was accepted:\n%s", c)
 	}
 }

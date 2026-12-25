@@ -72,6 +72,8 @@ type Item struct {
 	Note          string          `json:"note,omitempty"`
 	// Install is the package that brought the item, if known.
 	Install json.RawMessage `json:"install,omitempty"`
+	// Accepted is Data as it was last accepted, while a change to it waits.
+	Accepted json.RawMessage `json:"-"`
 }
 
 // ScanRecord is a stored scan.
@@ -253,7 +255,8 @@ func applyOp(ctx context.Context, tx *sql.Tx, hostID, scanID int64, op ItemOp) e
 			op.Label, data, hostID, op.Kind, op.Key)
 	case OpRepend:
 		_, err = tx.ExecContext(ctx,
-			`UPDATE baseline_items SET label=?, data_json=?, status=?, decided_at=NULL, decided_by='', install_json=? WHERE host_id=? AND kind=? AND key=?`,
+			`UPDATE baseline_items SET accepted_json=CASE status WHEN 'accepted' THEN data_json ELSE accepted_json END,
+			 label=?, data_json=?, status=?, decided_at=NULL, decided_by='', install_json=? WHERE host_id=? AND kind=? AND key=?`,
 			op.Label, data, orDefault(op.Status, StatusPending), string(op.Install), hostID, op.Kind, op.Key)
 	case OpAlone:
 		_, err = tx.ExecContext(ctx, `UPDATE baseline_items SET install_json='' WHERE host_id=? AND kind=? AND key=?`, hostID, op.Kind, op.Key)
@@ -322,7 +325,7 @@ type queryer interface {
 }
 
 func queryItems(ctx context.Context, q queryer, hostID int64, status, kind string) ([]Item, error) {
-	query := `SELECT kind, key, label, data_json, status, first_seen_scan, decided_at, note, decided_by, install_json FROM baseline_items WHERE host_id = ?`
+	query := `SELECT kind, key, label, data_json, status, first_seen_scan, decided_at, note, decided_by, install_json, accepted_json FROM baseline_items WHERE host_id = ?`
 	args := []any{hostID}
 	if status != "" {
 		query += ` AND status = ?`
@@ -341,14 +344,17 @@ func queryItems(ctx context.Context, q queryer, hostID int64, status, kind strin
 	items := []Item{}
 	for rows.Next() {
 		var it Item
-		var data, install string
+		var data, install, accepted string
 		var decided sql.NullInt64
-		if err := rows.Scan(&it.Kind, &it.Key, &it.Label, &data, &it.Status, &it.FirstSeenScan, &decided, &it.Note, &it.DecidedBy, &install); err != nil {
+		if err := rows.Scan(&it.Kind, &it.Key, &it.Label, &data, &it.Status, &it.FirstSeenScan, &decided, &it.Note, &it.DecidedBy, &install, &accepted); err != nil {
 			return nil, err
 		}
 		it.Data = collect.MaskStored([]byte(data))
 		if install != "" {
 			it.Install = json.RawMessage(install)
+		}
+		if accepted != "" {
+			it.Accepted = collect.MaskStored([]byte(accepted))
 		}
 		it.DecidedAt = nullMS(decided)
 		items = append(items, it)
@@ -515,9 +521,11 @@ func decide(ctx context.Context, tx *sql.Tx, hostID, latest int64, d Decision) e
 			return ErrItemChanged{Label: label, Host: host}
 		}
 	}
+	// Whoever takes back an acceptance no longer vouches for what was accepted.
 	res, err := tx.ExecContext(ctx,
-		`UPDATE baseline_items SET status=?, decided_at=?, decided_by=?, note=? WHERE host_id=? AND kind=? AND key=?`,
-		d.Status, decided, who, d.Note, hostID, d.Kind, d.Key)
+		`UPDATE baseline_items SET accepted_json=CASE WHEN status='accepted' OR ?='accepted' THEN '' ELSE accepted_json END,
+		 status=?, decided_at=?, decided_by=?, note=? WHERE host_id=? AND kind=? AND key=?`,
+		d.Status, d.Status, decided, who, d.Note, hostID, d.Kind, d.Key)
 	if err != nil {
 		return err
 	}
@@ -578,7 +586,7 @@ func (s *Store) AcceptAll(ctx context.Context, hostID int64, current []ItemOp) (
 			res, err := tx.ExecContext(ctx,
 				`INSERT INTO baseline_items(host_id, kind, key, label, data_json, status, first_seen_scan, decided_at, decided_by)
 				 VALUES (?,?,?,?,?,'accepted',?,?,?)
-				 ON CONFLICT(host_id, kind, key) DO UPDATE SET status='accepted', label=excluded.label, data_json=excluded.data_json, decided_at=excluded.decided_at, decided_by=excluded.decided_by
+				 ON CONFLICT(host_id, kind, key) DO UPDATE SET status='accepted', accepted_json='', label=excluded.label, data_json=excluded.data_json, decided_at=excluded.decided_at, decided_by=excluded.decided_by
 				 WHERE baseline_items.status <> 'accepted' OR baseline_items.data_json <> excluded.data_json`,
 				hostID, op.Kind, op.Key, op.Label, data, latest, ms(time.Now()), Actor(ctx))
 			if err != nil {
@@ -607,7 +615,7 @@ func (s *Store) AcceptAll(ctx context.Context, hostID int64, current []ItemOp) (
 		}
 		rows.Close()
 		for _, k := range pend {
-			if _, err := tx.ExecContext(ctx, `UPDATE baseline_items SET status='accepted', decided_at=?, decided_by=? WHERE host_id=? AND kind=? AND key=?`, ms(time.Now()), Actor(ctx), hostID, k[0], k[1]); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE baseline_items SET status='accepted', accepted_json='', decided_at=?, decided_by=? WHERE host_id=? AND kind=? AND key=?`, ms(time.Now()), Actor(ctx), hostID, k[0], k[1]); err != nil {
 				return err
 			}
 			n++

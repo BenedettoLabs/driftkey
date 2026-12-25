@@ -9,7 +9,7 @@ func guessedLoginGuide(e map[string]string) *Guide {
 		Investigate: []Step{
 			{Text: "Ask the owner of the account whether this login was theirs, and whether you run a scanner from this address."},
 			{Text: "See every login and failure from this address.", Command: show("sudo journalctl _UID=0 -t sshd -t sshd-session --since -7d | grep -F -- " + q(addr) + " | tail -n 50")},
-			{Text: "See how long the account was logged in.", Command: show("last -i -n 20 -- " + q(user))},
+			{Text: "See how long the account was logged in.", Command: showAll("last -i -n 20 -- " + q(user) + " || sudo journalctl -t sshd -t sshd-session --no-pager | grep -F -- " + q(" "+user+" ") + " | tail -n 40")},
 			{Text: "See whether it is logged in now.", Command: showAll("who; " + sockets("-tnp") + " | grep -F -- " + q(addr))},
 			{Text: "Look at what appeared on the host after the login: Driftkey's incidents and new items, and the account's files."},
 		},

@@ -8,11 +8,13 @@ import (
 )
 
 func TestHiddenModuleGuide(t *testing.T) {
-	g := For(checks.Finding{CheckID: "S11", Evidence: map[string]string{"name": "x; reboot"}})
-	if g == nil || !strings.HasPrefix(g.Investigate[2].Command, "modinfo -- 'x; reboot';") {
-		t.Errorf("%+v", g)
+	if c := commands(t, "S11", map[string]string{"name": "x; reboot"}); !strings.Contains(c, "grep -F -- 'x; reboot ' /proc/modules") || strings.Contains(c, "modinfo") {
+		t.Error(c)
 	}
-	if g = For(checks.Finding{CheckID: "S11", Evidence: map[string]string{"marks": "OE"}}); g == nil || !strings.Contains(g.Verify, "restart") {
+	if c := commands(t, "S11", map[string]string{"name": "nf_x"}); !strings.Contains(c, "/sbin/modinfo nf_x") {
+		t.Error(c)
+	}
+	if g := For(checks.Finding{CheckID: "S11", Evidence: map[string]string{"marks": "OE"}}); g == nil || !strings.Contains(g.Verify, "restart") {
 		t.Errorf("mark only: %+v", g)
 	}
 }

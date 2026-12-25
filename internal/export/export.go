@@ -275,6 +275,11 @@ func mask(v any) any {
 			x[i] = mask(x[i])
 		}
 	case map[string]any:
+		// The arguments repeat a command line in pieces, where a secret may
+		// not be recognized any more.
+		if line, ok := x["cmdline"].(string); ok && x["args"] != nil && ai.Redact(line) != line {
+			delete(x, "args")
+		}
 		for k := range x {
 			x[k] = mask(x[k])
 		}
