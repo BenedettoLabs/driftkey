@@ -35,7 +35,7 @@ func TestTracksScript(t *testing.T) {
 	link("/dev/null", "var/www/.bash_history")
 	link("../../root/.bash_history", "home/bob/.sh_history")
 	write(bin+"/journalctl", "#!/bin/sh\ncase $* in *UNIT=rsyslog.service) echo Stopped;; esac\n", 0o755)
-	link("/dev/null", "home/evil/.bash_history")
+	link("/dev/full", "home/evil/.bash_history")
 	link("/dev/null", "var/log/wtmp")
 	write(root+"/usr/lib/systemd/system/rsyslog.service", "", 0o644)
 	write(root+"/var/log/btmp", "", 0o600)
@@ -55,7 +55,7 @@ esac
 	cmd := exec.Command("sh", "-c", strings.Replace(tracksScript, "\nH=\n", "\nH="+root+"\n", 1))
 	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
 	out, err := cmd.CombinedOutput()
-	want := "history\troot\t/root/.bash_history\t/dev/null\nhistory\tbob\t/home/bob/.sh_history\t/dev/null\nhistory\tevil\t/home/evil/.bash_history\t/dev/null\nlog\t-\t/var/log/wtmp\t/dev/null\n" +
+	want := "history\troot\t/root/.bash_history\t/dev/null\nhistory\tbob\t/home/bob/.sh_history\t/dev/null\nhistory\tevil\t/home/evil/.bash_history\t/dev/full\nlog\t-\t/var/log/wtmp\t/dev/null\n" +
 		"unit\tsystemd-journald.service\tloaded\tactive\tstatic\t\nunit\trsyslog.service\tloaded\tinactive\tdisabled\tran\n#END\n"
 	if err != nil || string(out) != want {
 		t.Errorf("%v\ngot\n%swant\n%s", err, out, want)
@@ -81,6 +81,16 @@ func record(size int, kind byte, pid uint32, user, from string, at uint32) strin
 func TestErasedLoginRecords(t *testing.T) {
 	if exec.Command("sh", "-c", "head -c 4 /dev/zero | od -An -v -tx1 -w4").Run() != nil {
 		t.Skip("od has no -w here")
+	}
+	real, err := exec.LookPath("od")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An od that breaks lines in the middle of a record, as the one of newer
+	// Ubuntu does every 8192 bytes.
+	broken := t.TempDir()
+	if err := os.WriteFile(broken+"/od", []byte("#!/bin/sh\nexec "+real+" -An -v -tx1 -w208\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	for machine, size := range map[string]int{"x86_64": 384, "aarch64": 400} {
 		rec := func(kind byte, pid uint32, user string, at uint32) string {
@@ -160,9 +170,13 @@ func TestErasedLoginRecords(t *testing.T) {
 				if _, err := exec.LookPath(sh); err != nil {
 					continue
 				}
-				out, err := exec.Command(sh, args...).CombinedOutput()
-				if err != nil || string(out) != c.want+"#END\n" {
-					t.Errorf("%s, %s, %s: %v\ngot %q\nwant %q", machine, name, sh, err, out, c.want)
+				for _, path := range []string{"", broken + ":"} {
+					cmd := exec.Command(sh, args...)
+					cmd.Env = append(os.Environ(), "PATH="+path+os.Getenv("PATH"))
+					out, err := cmd.CombinedOutput()
+					if err != nil || string(out) != c.want+"#END\n" {
+						t.Errorf("%s, %s, %s, od in %q: %v\ngot %q\nwant %q", machine, name, sh, path, err, out, c.want)
+					}
 				}
 			}
 		}
