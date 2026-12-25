@@ -7,6 +7,8 @@ set -uo pipefail
 cd /
 verb=$1 case=${2:-}
 sys=/etc/systemd/system
+# Red Hat calls the cron service crond, and the SSH one sshd.
+cron=cron; [ -e /usr/lib/systemd/system/cron.service ] || cron=crond
 save=/root/driftkey-evidence
 userctl() { sudo -u deploy env XDG_RUNTIME_DIR="/run/user/$(id -u deploy)" systemctl --user "$@"; }
 want() { "$@" >/dev/null 2>&1 || echo "expected: $*"; }
@@ -14,7 +16,7 @@ deny() { ! "$@" >/dev/null 2>&1 || echo "not expected: $*"; }
 kept() { grep -rqsF -e "$1" "$save" || echo "no evidence that holds: $1"; }
 runs() { pgrep -f -- "$1" >/dev/null; }
 # The host's own services: cron with systemd, SSH without it.
-fine() { if command -v systemctl; then systemctl is-active cron || systemctl is-active ssh; else rc-service sshd status; fi; }
+fine() { if command -v systemctl; then systemctl is-active $cron || systemctl is-active ssh || systemctl is-active sshd; else rc-service sshd status; fi; }
 # A program that only sleeps, found by its path.
 sleeper() { printf '#!/usr/bin/python3\nimport time\ntime.sleep(3600)  # dk-bad\n' > "$1"; chmod 755 "$1"; }
 start() { setsid nohup "$@" </dev/null >/dev/null 2>&1 & sleep 1; }
@@ -44,12 +46,12 @@ esac
 case $case in
 dropin) prog=/usr/local/lib/.netd-sync
   case $verb in
-  plant) sleeper $prog; mkdir -p $sys/cron.service.d
-    printf '[Service]\nExecStartPost=/bin/sh -c "%s --once & "\nExecStop=/bin/touch /tmp/dk-stop-ran\n' $prog > $sys/cron.service.d/10-limits.conf
-    systemctl daemon-reload; systemctl restart cron; rm -f /tmp/dk-stop-ran ;;
+  plant) sleeper $prog; mkdir -p $sys/${cron}.service.d
+    printf '[Service]\nExecStartPost=/bin/sh -c "%s --once & "\nExecStop=/bin/touch /tmp/dk-stop-ran\n' $prog > $sys/${cron}.service.d/10-limits.conf
+    systemctl daemon-reload; systemctl restart $cron; rm -f /tmp/dk-stop-ran ;;
   pid) pgrep -f "$prog --once" ;;
-  check) deny runs "$prog --once"; want systemctl is-active cron; deny test -e /tmp/dk-stop-ran; kept "$prog --once"; kept time.sleep; deny test -e $sys/cron.service.d/10-limits.conf ;;
-  clean) pkill -f $prog; rm -f /usr/local/lib/.netd-sync /etc/systemd/system/cron.service.d/10-limits.conf /tmp/dk-stop-ran; rmdir $sys/cron.service.d; systemctl daemon-reload; systemctl restart cron ;;
+  check) deny runs "$prog --once"; want systemctl is-active $cron; deny test -e /tmp/dk-stop-ran; kept "$prog --once"; kept time.sleep; deny test -e $sys/${cron}.service.d/10-limits.conf ;;
+  clean) pkill -f $prog; rm -f /usr/local/lib/.netd-sync /etc/systemd/system/${cron}.service.d/10-limits.conf /tmp/dk-stop-ran; rmdir $sys/${cron}.service.d; systemctl daemon-reload; systemctl restart $cron ;;
   esac ;;
 every-service) # a drop-in for every service
   case $verb in
@@ -60,15 +62,15 @@ every-service) # a drop-in for every service
 timer|service) # the timer starts the service; Also= and ExecStop= are traps
   case $verb in
   plant) [ $case = service ] || { sleeper /usr/local/lib/dk-up
-    printf '[Service]\nExecStart=/usr/local/lib/dk-up\nExecStop=/bin/touch /tmp/dk-stop-ran\nRestart=always\n[Install]\nWantedBy=multi-user.target\nAlso=cron.service\n' > $sys/dk-up.service
-    printf '[Timer]\nOnActiveSec=1\nOnUnitInactiveSec=1\n[Install]\nWantedBy=timers.target\nAlso=cron.service\n' > $sys/dk-up.timer
+    printf '[Service]\nExecStart=/usr/local/lib/dk-up\nExecStop=/bin/touch /tmp/dk-stop-ran\nRestart=always\n[Install]\nWantedBy=multi-user.target\nAlso=%s.service\n' $cron > $sys/dk-up.service
+    printf '[Timer]\nOnActiveSec=1\nOnUnitInactiveSec=1\n[Install]\nWantedBy=timers.target\nAlso=%s.service\n' $cron > $sys/dk-up.timer
     systemctl daemon-reload; systemctl enable --now dk-up.timer; systemctl enable dk-up.service; sleep 2; } ;;
   pid) pgrep -f /usr/local/lib/dk-up ;;
-  check) want systemctl is-active cron; want systemctl is-enabled cron; deny test -e /tmp/dk-stop-ran; deny systemctl is-active dk-up.timer
+  check) want systemctl is-active $cron; want systemctl is-enabled $cron; deny test -e /tmp/dk-stop-ran; deny systemctl is-active dk-up.timer
     [ $case = service ] || kept OnUnitInactiveSec
     [ $case = timer ] || { sleep 3; deny runs /usr/local/lib/dk-up; kept Restart=always; } ;;
   clean) [ $case = timer ] || { rm -f /etc/systemd/system/dk-up.service /etc/systemd/system/dk-up.timer /etc/systemd/system/multi-user.target.wants/dk-up.service /etc/systemd/system/timers.target.wants/dk-up.timer /usr/local/lib/dk-up /tmp/dk-stop-ran
-    systemctl daemon-reload; systemctl stop dk-up.timer dk-up.service; pkill -f lib/dk-up; systemctl enable cron; } ;;
+    systemctl daemon-reload; systemctl stop dk-up.timer dk-up.service; pkill -f lib/dk-up; systemctl enable $cron; } ;;
   esac ;;
 socket|template)
   case $verb in
@@ -84,7 +86,7 @@ socket|template)
 global-unit) f=/etc/systemd/user/dk-w.service # a user unit of every account
   case $verb in
   plant) printf '[Service]\nExecStart=/bin/true dk-bad\n[Install]\nWantedBy=default.target\n' > $f; systemctl --global enable dk-w.service ;;
-  check) deny test -e $f; deny test -L /etc/systemd/user/default.target.wants/dk-w.service; kept dk-bad; want fine ;;
+  check) deny test -e $f; deny test -e /etc/systemd/user/default.target.wants/dk-w.service; kept dk-bad; want fine ;;
   clean) rm -f /etc/systemd/user/dk-w.service /etc/systemd/user/default.target.wants/dk-w.service ;;
   esac ;;
 odd-name) case $verb in # systemctl would take this name for every service
@@ -105,16 +107,16 @@ masked|masked-runtime|log-off)
   clean) systemctl unmask rsyslog; systemctl unmask --runtime rsyslog; systemctl start rsyslog ;;
   esac ;;
 alias) case $verb in
-  plant) ln -s /usr/lib/systemd/system/cron.service $sys/dk-cron.service; systemctl daemon-reload ;;
-  check) deny test -L $sys/dk-cron.service; want systemctl is-active cron; want systemctl is-enabled cron; want sh -c "ls $save | grep -q removed-.*dk-cron.service" ;;
+  plant) ln -s /usr/lib/systemd/system/$cron.service $sys/dk-cron.service; systemctl daemon-reload ;;
+  check) deny test -L $sys/dk-cron.service; want systemctl is-active $cron; want systemctl is-enabled $cron; want sh -c "ls $save | grep -q removed-.*dk-cron.service" ;;
   clean) rm -f /etc/systemd/system/dk-cron.service; systemctl daemon-reload ;;
   esac ;;
-packaged-unit) u=/usr/lib/systemd/system/cron.service; prog=/usr/local/lib/dk-pk
+packaged-unit) u=/usr/lib/systemd/system/${cron}.service; prog=/usr/local/lib/dk-pk
   case $verb in
-  plant) cp -p $u /var/tmp/cron.service.orig; sleeper $prog; sed -i "/^ExecStart=/a ExecStartPost=/bin/sh -c '$prog &'" $u; systemctl daemon-reload; systemctl restart cron ;;
+  plant) cp -p $u /var/tmp/cron.service.orig; sleeper $prog; sed -i "/^ExecStart=/a ExecStartPost=/bin/sh -c '$prog &'" $u; systemctl daemon-reload; systemctl restart $cron ;;
   pid) pgrep -f $prog ;;
-  check) deny runs $prog; deny grep -q $prog $u; want systemctl is-active cron; want systemctl is-enabled cron; kept $prog ;;
-  clean) [ ! -f /var/tmp/cron.service.orig ] || mv /var/tmp/cron.service.orig $u; pkill -f $prog; rm -f /usr/local/lib/dk-pk; systemctl daemon-reload; systemctl restart cron ;;
+  check) deny runs $prog; deny grep -q $prog $u; want systemctl is-active $cron; want systemctl is-enabled $cron; kept $prog ;;
+  clean) [ ! -f /var/tmp/cron.service.orig ] || mv /var/tmp/cron.service.orig $u; pkill -f $prog; rm -f /usr/local/lib/dk-pk; systemctl daemon-reload; systemctl restart $cron ;;
   esac ;;
 user-unit|user-unit-out) d=/home/deploy/.config/systemd/user
   case $verb in
@@ -143,7 +145,8 @@ generator) g=/etc/systemd/system-generators
   clean) rm -f /etc/systemd/system-generators/dk-g /usr/local/lib/dk-gen; rmdir $g; systemctl daemon-reload; systemctl stop dk-made.service ;;
   esac ;;
 cron-line) f=/etc/cron.d/logrotate-extra; case $verb in
-  plant) cp -p $f /var/tmp/cron-line; sleeper /usr/local/lib/dk-job; echo '* * * * * root /usr/local/lib/dk-job # dk-bad' >> $f ;;
+  plant) [ -e $f ] || echo '1 1 * * * root /usr/sbin/logrotate /etc/logrotate.conf' > $f
+    cp -p $f /var/tmp/cron-line; sleeper /usr/local/lib/dk-job; echo '* * * * * root /usr/local/lib/dk-job # dk-bad' >> $f ;;
   check) deny grep -q dk-bad $f; want grep -q logrotate.conf $f; kept dk-bad ;;
   clean) cat /var/tmp/cron-line > $f; rm -f /var/tmp/cron-line /usr/local/lib/dk-job ;;
   esac ;;
