@@ -338,7 +338,7 @@ func IncidentMarkdown(in IncidentInput) string {
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			if v := r.Evidence[k]; v != "" {
+			if v := r.Evidence[k]; v != "" && !internalField(k) {
 				w("- **%s:** %s\n", val(k, 40), Defang(val(v, maxValue)))
 			}
 		}
@@ -346,6 +346,10 @@ func IncidentMarkdown(in IncidentInput) string {
 	}
 	return b.String()
 }
+
+// internalField reports evidence kept to compare scans, which tells a reader
+// nothing.
+func internalField(k string) bool { return strings.HasSuffix(k, "_hash") }
 
 func linkSummary(inc incident.Incident) string {
 	if len(inc.Links) == 0 {

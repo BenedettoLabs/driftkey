@@ -77,8 +77,19 @@ func (p *pack) html(in report.IncidentInput) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The process numbers of each thing: guides that differ only in them
+	// are shown once.
+	numbers := map[string][]string{}
+	for _, e := range inc.Events {
+		for _, k := range []string{"pid", "ppid", "tracer_pid"} {
+			if v := e.Evidence[k]; v != "" {
+				id := scan.StepID(e)
+				numbers[id] = append(numbers[id], v)
+			}
+		}
+	}
 	for _, a := range plan {
-		x.Todo = append(x.Todo, report.Todo{Target: a.Target, Title: a.Title, Done: a.Done, Gone: a.Gone, Guide: a.Guide})
+		x.Todo = append(x.Todo, report.Todo{Target: a.Target, Title: a.Title, Done: a.Done, Gone: a.Gone, Guide: a.Guide, Numbers: numbers[a.Step]})
 	}
 
 	latest, err := p.latest(inc)

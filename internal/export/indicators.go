@@ -3,6 +3,7 @@ package export
 import (
 	"cmp"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -101,13 +102,17 @@ func Indicators(inc incident.Incident, latest map[string]time.Time, redact bool)
 	return out, len(hidden)
 }
 
+// blockDevice matches disks, such as the one a mount came from. They are on
+// every host and say nothing.
+var blockDevice = regexp.MustCompile(`^/dev/((s|h|v|xv)d[a-z]+|nvme[0-9]|mmcblk[0-9]|dm-[0-9]|md[0-9]|loop[0-9]|sr[0-9]|mapper/|disk/|root$)`)
+
 // searchable returns v as sweep writes it, if sweep reads it as that type.
 func searchable(typ, v string) (string, bool) {
 	v = strings.TrimSuffix(strings.TrimSpace(v), " (deleted)")
 	switch {
 	case v == "" || v == "/" || typ == sweep.TypeName && v == "root":
 		return "", false
-	case typ == sweep.TypePath && !strings.HasPrefix(v, "/"):
+	case typ == sweep.TypePath && (!strings.HasPrefix(v, "/") || blockDevice.MatchString(v)):
 		return "", false
 	case typ == sweep.TypeName && strings.ContainsAny(v, "/ \t,"):
 		return "", false

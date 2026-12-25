@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"html/template"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -39,6 +40,9 @@ type Todo struct {
 	Done, Gone    bool
 	// Guide must be built from evidence that is already masked.
 	Guide *remedy.Guide
+	// Numbers are the process numbers in it. Things that differ only in
+	// these and the host share one guide.
+	Numbers []string
 }
 
 // Indicator is one value seen on one host.
@@ -134,6 +138,7 @@ type page struct {
 	Findings                      []pageFinding
 	MoreRows, Omitted             string
 	Logins                        []string
+	Gaps                          string
 	Todo                          []pageTodo
 	MoreTodo                      string
 	Done                          []string
@@ -170,10 +175,18 @@ type pageFinding struct {
 type pageField struct{ Name, Value string }
 
 type pageTodo struct {
-	Title, Host, Verify, Note string
-	Done, Gone                bool
-	Investigate, Contain      []remedy.Step
+	Title, Hosts, Verify, Note string
+	Done, Gone                 bool
+	Investigate, Contain       []pageStep
 }
+
+type pageStep struct {
+	Text     string
+	Commands []pageCommand
+}
+
+// pageCommand is a command, with whom it is for when the hosts differ.
+type pageCommand struct{ For, Command string }
 
 type pageAdvice struct {
 	By    string
@@ -251,9 +264,6 @@ func HTML(in HTMLInput) ([]byte, error) {
 			break
 		}
 	}
-	if len(in.NotChecked) > 0 {
-		p.Sub = append(p.Sub, "Some things were not checked: see “What was not checked”.")
-	}
 	p.Facts = []string{
 		"Highest severity: " + severityName(inc.Severity),
 		fmt.Sprintf("Hosts: %d. Events: %d.", len(inc.Hosts), len(inc.Events)+inc.Omitted),
@@ -323,7 +333,7 @@ func HTML(in HTMLInput) ([]byte, error) {
 		}
 		keys := make([]string, 0, len(r.Evidence))
 		for k, v := range r.Evidence {
-			if v != "" {
+			if v != "" && !internalField(k) {
 				keys = append(keys, k)
 			}
 		}
@@ -333,7 +343,11 @@ func HTML(in HTMLInput) ([]byte, error) {
 				f.Fields = append(f.Fields, pageField{"Left out", fmt.Sprintf("%d more fields", len(keys)-n)})
 				break
 			}
-			f.Fields = append(f.Fields, pageField{c.line(k, 40), c.line(r.Evidence[k], maxValue)})
+			name := fieldNames[k]
+			if name == "" {
+				name = c.line(k, 40)
+			}
+			f.Fields = append(f.Fields, pageField{name, c.line(r.Evidence[k], maxValue)})
 		}
 		p.Findings = append(p.Findings, f)
 	}
@@ -343,27 +357,7 @@ func HTML(in HTMLInput) ([]byte, error) {
 
 	p.Logins = logins(c, in.Logins)
 
-	for i, t := range in.Todo {
-		if i == maxTodo {
-			p.MoreTodo = fmt.Sprintf("Guides for %d more things are in Driftkey.", len(in.Todo)-i)
-			break
-		}
-		x := pageTodo{Title: c.line(t.Title, 300), Host: c.line(t.Target, 160), Done: t.Done, Gone: t.Gone}
-		if g := t.Guide; g != nil {
-			// The guide's values are masked already; masking a whole command
-			// would take Driftkey's own options, such as -p, for passwords.
-			steps := func(list []remedy.Step) []remedy.Step {
-				var out []remedy.Step
-				for _, s := range list {
-					out = append(out, remedy.Step{Text: cleaner{}.line(s.Text, 600), Command: command(s.Command)})
-				}
-				return out
-			}
-			x.Investigate, x.Contain = steps(g.Investigate), steps(g.Contain)
-			x.Verify, x.Note = cleaner{}.line(g.Verify, 600), cleaner{}.line(g.Note, 600)
-		}
-		p.Todo = append(p.Todo, x)
-	}
+	p.Todo, p.MoreTodo = guides(c, in.Todo)
 	p.Done = c.lines(in.Done, 400, maxRows)
 	if st != nil {
 		for _, a := range []pageAdvice{{"Response suggested by " + p.Story.By, c.lines(st.Response, 600, 20)},
@@ -395,6 +389,7 @@ func HTML(in HTMLInput) ([]byte, error) {
 
 	p.Indicators, p.MoreIndicators = indicators(c, in.Indicators)
 	p.NotChecked = c.lines(in.NotChecked, 600, maxGaps)
+	p.Gaps = gapLine(p.NotChecked)
 	return render(p)
 }
 
@@ -413,8 +408,9 @@ func ClosedHTML(in ClosedInput) ([]byte, error) {
 			"A closed record keeps only the report written when the incident was closed. What the scans could not read is not listed here.",
 			"This page does not say whether the hosts have changed since it was closed.",
 		},
-		Saved: c.block(in.Report, maxSaved),
+		Saved: c.block(savedText(in.Report), maxSaved),
 	}
+	p.Gaps = "Not checked: what the scans could not see is not in a closed record, nor what changed since."
 	if in.By != "" {
 		p.Facts = append(p.Facts, "Closed by "+c.line(in.By, 120)+".")
 	}
@@ -429,6 +425,26 @@ func ClosedHTML(in ClosedInput) ([]byte, error) {
 		p.Hosts = append(p.Hosts, pageHost{Name: c.line(h, 160)})
 	}
 	return render(p)
+}
+
+var (
+	hashLine = regexp.MustCompile(`(?m)^- \*\*\w+_hash:\*\* .*\n`)
+	mdEscape = regexp.MustCompile("\\\\([\\\\`*_\\[\\]|~!#])")
+)
+
+// savedText takes the Markdown escaping out of a saved report, which is read
+// here as plain text. html/template escapes the result.
+func savedText(md string) string {
+	plain := strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&")
+	lines := strings.Split(md, "\n")
+	for i, l := range lines {
+		if !strings.HasPrefix(l, "    ") { // a check's output is not escaped
+			l = strings.ReplaceAll(l, "<br>", " ") // the report's own; a host's is escaped
+			lines[i] = plain.Replace(mdEscape.ReplaceAllString(l, "$1"))
+		}
+	}
+	// Field names are escaped too, so this comes last.
+	return hashLine.ReplaceAllString(strings.Join(lines, "\n"), "")
 }
 
 func logins(c cleaner, hosts []incident.HostLogins) []string {
@@ -459,6 +475,169 @@ func logins(c cleaner, hosts []incident.HostLogins) []string {
 		out = append(out, fmt.Sprintf("%d more logins are in Driftkey.", n-maxRows))
 	}
 	return out
+}
+
+// guides writes the guide of each thing, once for things that differ only in
+// the host and process numbers.
+func guides(c cleaner, todo []Todo) ([]pageTodo, string) {
+	// Guide values are masked already; masking a whole command would take
+	// Driftkey's own options, such as -p, for passwords.
+	var plain cleaner
+	type one struct {
+		host, title string
+		g           remedy.Guide
+		numbers     *regexp.Regexp
+	}
+	var keys []string
+	groups := map[string][]one{}
+	for _, t := range todo {
+		x := one{host: c.line(t.Target, 160), title: c.line(t.Title, 300)}
+		if t.Guide != nil {
+			x.g = *t.Guide
+		}
+		var ns []string
+		for _, n := range t.Numbers {
+			// From the host: only a plain number goes into the pattern.
+			if n != "" && len(n) <= 10 && strings.Trim(n, "0123456789") == "" {
+				ns = append(ns, n)
+			}
+		}
+		if len(ns) > 0 {
+			x.numbers = regexp.MustCompile(`\b(` + strings.Join(ns, "|") + `)\b`)
+		}
+		shape := fmt.Sprintf("%q %v %v %q %q", x.title, t.Done, t.Gone, x.g.Verify, x.g.Note)
+		for _, list := range [][]remedy.Step{x.g.Investigate, x.g.Contain} {
+			shape += "|"
+			for _, s := range list {
+				shape += fmt.Sprintf("%q %q;", s.Text, s.Command)
+			}
+		}
+		if x.numbers != nil {
+			shape = x.numbers.ReplaceAllString(shape, "N")
+		}
+		if groups[shape] == nil {
+			keys = append(keys, shape)
+		}
+		groups[shape] = append(groups[shape], x)
+	}
+
+	var out []pageTodo
+	left := 0
+	for i, k := range keys {
+		g := groups[k]
+		if i >= maxTodo {
+			left += len(g)
+			continue
+		}
+		var hosts []string
+		sameTitle := true
+		for _, x := range g {
+			if !slices.Contains(hosts, x.host) {
+				hosts = append(hosts, x.host)
+			}
+			sameTitle = sameTitle && x.title == g[0].title
+		}
+		steps := func(pick func(remedy.Guide) []remedy.Step) []pageStep {
+			var out []pageStep
+			for j, s := range pick(g[0].g) {
+				step := pageStep{Text: plain.line(s.Text, 600)}
+				var cmds, whom []string
+				for _, x := range g {
+					cmd := command(pick(x.g)[j].Command)
+					name := x.host
+					if len(hosts) < len(g) {
+						name += " (" + x.title + ")"
+					}
+					if n := slices.Index(cmds, cmd); n >= 0 {
+						whom[n] += ", " + name
+						continue
+					}
+					cmds, whom = append(cmds, cmd), append(whom, name)
+				}
+				for n, cmd := range cmds {
+					if len(cmds) == 1 {
+						whom[n] = ""
+					}
+					if cmd != "" {
+						step.Commands = append(step.Commands, pageCommand{whom[n], cmd})
+					}
+				}
+				out = append(out, step)
+			}
+			return out
+		}
+		first := todo[0]
+		for _, t := range todo {
+			if c.line(t.Target, 160) == g[0].host && c.line(t.Title, 300) == g[0].title {
+				first = t
+				break
+			}
+		}
+		x := pageTodo{Title: g[0].title, Hosts: strings.Join(c.lines(hosts, 160, 10), ", "), Done: first.Done, Gone: first.Gone,
+			Verify: plain.line(g[0].g.Verify, 600), Note: plain.line(g[0].g.Note, 600),
+			Investigate: steps(func(r remedy.Guide) []remedy.Step { return r.Investigate }),
+			Contain:     steps(func(r remedy.Guide) []remedy.Step { return r.Contain })}
+		if !sameTitle && g[0].numbers != nil {
+			x.Title = g[0].numbers.ReplaceAllString(x.Title, "…")
+		}
+		out = append(out, x)
+	}
+	more := ""
+	if left > 0 {
+		more = fmt.Sprintf("Guides for %d more things are in Driftkey.", left)
+	}
+	return out, more
+}
+
+// gapLine names the main gaps in one line. Lines are "host: what"; the same
+// gap on several hosts is said once.
+func gapLine(gaps []string) string {
+	var whats []string
+	hosts := map[string][]string{}
+	for _, g := range gaps {
+		host, what, ok := strings.Cut(g, ": ")
+		if !ok {
+			host, what = "", g
+		}
+		if _, seen := hosts[what]; !seen {
+			whats = append(whats, what)
+			hosts[what] = nil
+		}
+		if host != "" {
+			hosts[what] = append(hosts[what], host)
+		}
+	}
+	var out []string
+	for i, w := range whats {
+		if i == 3 {
+			out = append(out, fmt.Sprintf("and %d more below", len(whats)-i))
+			break
+		}
+		if h := hosts[w]; len(h) > 3 {
+			w = fmt.Sprintf("%d hosts: %s", len(h), w)
+		} else if len(h) > 0 {
+			w = strings.Join(h, ", ") + ": " + w
+		}
+		out = append(out, strings.TrimSuffix(w, "."))
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return clip("Not checked: "+strings.Join(out, "; ")+".", 400)
+}
+
+// fieldNames are plain labels for evidence fields; others keep their name.
+var fieldNames = map[string]string{
+	"address": "Address", "addr": "Listening address", "alias": "Alias", "cmdline": "Command line", "comm": "Process name",
+	"command": "Command", "commands": "Exec lines", "comment": "Key comment", "cwd": "Working folder", "exe": "Program file",
+	"exec_start": "Starts", "fd0": "Input", "fd1": "Output", "file": "File", "fingerprint": "Key fingerprint", "fstype": "File system",
+	"lines": "Lines", "link": "Links to", "mode": "Mode", "mount_point": "Mounted over", "name": "Name", "owner": "Owner",
+	"path": "Path", "pid": "Process ID", "port": "Port", "ppid": "Parent process ID", "process": "Program", "proto": "Protocol",
+	"root": "Folder mounted", "schedule": "Schedule", "sha256": "SHA-256", "shell": "Shell", "source": "Source", "type": "Type",
+	"uid": "User ID", "user": "Account", "home": "Home folder",
+	"failures": "Wrong passwords", "failures_for_this_account": "For this account", "first_failure": "First wrong password",
+	"last_failure": "Last wrong password", "login": "Logged in at", "method": "Login method", "names_tried": "Account names tried",
+	"times": "Times logged in",
 }
 
 // indicators puts the places of one value on one row.
@@ -528,7 +707,8 @@ pre{white-space:pre-wrap;background:#f3f3f3;border:1px solid #ddd;border-radius:
 li{margin:.25rem 0;break-inside:avoid}
 footer{margin-top:2rem;border-top:1px solid #bbb;padding-top:.5rem}
 @media (max-width:30rem){body{padding:.75rem}dl{display:block}dd{margin-bottom:.35rem}}
-@media print{body{max-width:none;padding:0;font-size:11pt}pre,.advice{background:#fff}@page{margin:16mm}}
+.guide{break-inside:auto}
+@media print{body{max-width:none;padding:0;font-size:9.5pt;line-height:1.35}h1{font-size:15pt}h2{font-size:12pt;margin-top:1rem}h3,.verdict{font-size:10.5pt}pre,code,.mono{font-size:8pt}pre,.advice{background:#fff}pre{padding:.1rem .4rem;margin:.1rem 0}ol,ul{margin:.3rem 0}li{margin:.05rem 0}p{margin:.35rem 0}.box{padding:.4rem .6rem;margin:.4rem 0}dl{margin:.2rem 0 0;gap:0 .8rem}@page{margin:12mm}}
 `
 
 var htmlPolicy = func() string {
@@ -563,10 +743,11 @@ var htmlTemplate = template.Must(template.New("report").Parse(`<!DOCTYPE html>
 <div class="kind">Driftkey {{.Kind}} (draft: check it before you rely on it)</div>
 <h1>{{.Title}}</h1>
 <div class="verdict">{{.Verdict}}</div>
-{{range .Sub}}<p>{{.}}</p>
+{{with .Gaps}}<p><strong>{{.}}</strong></p>
+{{end}}{{range .Sub}}<p>{{.}}</p>
 {{end}}<ul>{{range .Facts}}<li>{{.}}</li>{{end}}</ul>
 {{range .Note}}<p><strong>Note from the person who handled it:</strong> {{.}}</p>
-{{end}}<p class="muted">{{.Secrets}} Addresses and web links are written defanged (hxxp, [.]) so that nothing becomes a link; in the commands under “What to do”, addresses are left whole so that they work. Long values end in “…”.</p>
+{{end}}<p class="muted">{{.Secrets}} Addresses and web links are written defanged (hxxp, [.]) so that nothing becomes a link{{if .Todo}}; in the commands under “What to do”, addresses are left whole so that they work{{end}}. Long values end in “…”.</p>
 </header>
 {{if .Hosts}}<section id="hosts">
 <h2>Hosts</h2>
@@ -611,16 +792,16 @@ var htmlTemplate = template.Must(template.New("report").Parse(`<!DOCTYPE html>
 <h2>What to do</h2>
 <p class="muted">Driftkey runs none of these and changes nothing on a host. Read each command before you run it. Containment is a person's decision.</p>
 {{if .Done}}<p><strong>Marked as dealt with:</strong></p><ul>{{range .Done}}<li>{{.}}</li>{{end}}</ul>
-{{end}}{{range .Todo}}<div class="box">
-<h3>{{.Title}} on {{.Host}}{{if .Done}} (marked done){{end}}{{if .Gone}} (no longer seen){{end}}</h3>
+{{end}}{{range .Suggested}}<div class="box advice"><h3>{{.By}}</h3><p class="muted">Advice. Check each one before acting.</p><ul>{{range .Items}}<li>{{.}}</li>{{end}}</ul></div>
+{{end}}{{range .Todo}}<div class="box guide">
+<h3>{{.Title}} on {{.Hosts}}{{if .Done}} (marked done){{end}}{{if .Gone}} (no longer seen){{end}}</h3>
 {{with .Note}}<p><strong>Caution:</strong> {{.}}</p>{{end}}
-{{if .Investigate}}<h4>Check first</h4><ol>{{range .Investigate}}<li>{{.Text}}{{with .Command}}<pre>{{.}}</pre>{{end}}</li>{{end}}</ol>{{end}}
-{{if .Contain}}<h4>Contain (changes the host)</h4><ol>{{range .Contain}}<li>{{.Text}}{{with .Command}}<pre>{{.}}</pre>{{end}}</li>{{end}}</ol>{{end}}
+{{if .Investigate}}<h4>Check first</h4><ol>{{range .Investigate}}{{template "step" .}}{{end}}</ol>{{end}}
+{{if .Contain}}<h4>Contain (changes the host)</h4><ol>{{range .Contain}}{{template "step" .}}{{end}}</ol>{{end}}
 {{with .Verify}}<p><strong>Confirm:</strong> {{.}}</p>{{end}}
 </div>
 {{end}}{{with .MoreTodo}}<p class="muted">{{.}}</p>{{end}}
-{{range .Suggested}}<div class="box advice"><h3>{{.By}}</h3><p class="muted">Advice. Check each one before acting.</p><ul>{{range .Items}}<li>{{.}}</li>{{end}}</ul></div>
-{{end}}</section>
+</section>
 {{end}}{{if .Rounds}}<section id="checks">
 <h2>Follow-up checks</h2>
 <p class="muted">Read-only commands run on the hosts after a person approved them.</p>
@@ -653,4 +834,4 @@ var htmlTemplate = template.Must(template.New("report").Parse(`<!DOCTYPE html>
 {{end}}<footer class="muted">Made by Driftkey {{.Version}} on {{.Created}}.</footer>
 </body>
 </html>
-`))
+{{define "step"}}<li>{{.Text}}{{range .Commands}}{{with .For}}<div class="muted">On {{.}}:</div>{{end}}<pre>{{.Command}}</pre>{{end}}</li>{{end}}`))

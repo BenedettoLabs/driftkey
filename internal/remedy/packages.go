@@ -26,7 +26,7 @@ func changedProgramGuide(e map[string]string) *Guide {
 		},
 		Contain: []Step{
 			{Text: "Keep a copy as evidence.", Command: "sudo cp -p " + q(path) + " /root/evidence-" + base(path)},
-			{Text: "If an intruder replaced it, they had root: cut the host off from the network, change passwords and keys used on it, and rebuild it from a clean image."},
+			{Text: "If an intruder replaced it, they had root: cut the host off from the network (have console access first), change passwords and keys used on it, and rebuild it from a clean image."},
 		},
 		Verify: "Rescan the host: the finding should be gone.",
 		Note:   "The host's own tools may lie if they were replaced too. Compare the file on another machine when you can.",
@@ -70,7 +70,7 @@ func strayProgramGuide(e map[string]string) *Guide {
 		},
 		Contain: []Step{
 			{Text: "Keep a copy as evidence.", Command: "sudo cp -p " + q(file) + " /root/evidence-" + base(file)},
-			{Text: "If it is an intruder's, they had root: cut the host off from the network, change passwords and keys used on it, and rebuild it from a clean image."},
+			{Text: "If it is an intruder's, they had root: cut the host off from the network (have console access first), change passwords and keys used on it, and rebuild it from a clean image."},
 		},
 		Verify: "Rescan the host: the finding should be gone.",
 	}

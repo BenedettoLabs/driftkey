@@ -196,7 +196,7 @@ func TestHTMLCapsAreSaid(t *testing.T) {
 		in.Incident.Hosts = append(in.Incident.Hosts, "h")
 	}
 	for i := range maxTodo + 4 {
-		in.Todo = append(in.Todo, Todo{Title: "t"})
+		in.Todo = append(in.Todo, Todo{Title: strings.Repeat("t", i+1)})
 		in.Indicators = append(in.Indicators, Indicator{Value: strings.Repeat("v", i+1)})
 	}
 	for i := range maxIndicators {
@@ -221,5 +221,42 @@ func TestVerdictNeverClaimsMoreThanKnown(t *testing.T) {
 		if got := verdict(severity); got != want || strings.Contains(got, "clean") {
 			t.Errorf("verdict(%q) = %q", severity, got)
 		}
+	}
+}
+
+// Guides that differ only in the host and process number are one card, which
+// keeps each host's own commands.
+func TestHTMLMergesGuides(t *testing.T) {
+	todo := func(host, pid string) Todo {
+		return Todo{Target: host, Title: "Hidden process " + pid, Numbers: []string{pid}, Guide: &remedy.Guide{
+			Investigate: []remedy.Step{{Text: "Mounts.", Command: "cat /proc/mounts"}, {Text: "Look.", Command: "ps -p " + pid}}, Verify: "Rescan."}}
+	}
+	cards, more := guides(cleaner{}, []Todo{todo("web-1", "7514"), todo("db-1", "8410"), {Target: "db-1", Title: "Other"}})
+	if len(cards) != 2 || more != "" {
+		t.Fatalf("%+v %q", cards, more)
+	}
+	c := cards[0]
+	if c.Title != "Hidden process …" || c.Hosts != "web-1, db-1" {
+		t.Errorf("%+v", c)
+	}
+	if got := c.Investigate[0].Commands; len(got) != 1 || got[0].For != "" {
+		t.Errorf("the same command is shown twice: %+v", got)
+	}
+	if got := c.Investigate[1].Commands; len(got) != 2 || got[0] != (pageCommand{"web-1", "ps -p 7514"}) || got[1] != (pageCommand{"db-1", "ps -p 8410"}) {
+		t.Errorf("per host: %+v", got)
+	}
+}
+
+func TestGapLine(t *testing.T) {
+	got := gapLine([]string{"a: no root.", "b: no root.", "No follow-up checks."})
+	if got != "Not checked: a, b: no root; No follow-up checks." {
+		t.Error(got)
+	}
+}
+
+func TestSavedReportReadsAsText(t *testing.T) {
+	got := savedText("| a<br>b |\n- **commands\\_hash:** 12ab\n- **mount\\_point:** 3&lt;&gt;&amp;1 \\[x\\]\n")
+	if got != "| a b |\n- **mount_point:** 3<>&1 [x]\n" {
+		t.Errorf("%q", got)
 	}
 }

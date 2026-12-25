@@ -47,8 +47,11 @@ func For(f checks.Finding) *Guide {
 					{Text: "Check that a package update replaced it.", Command: "grep -h -i -E 'upgrade|updated' /var/log/dpkg.log /var/log/dnf.rpm.log 2>/dev/null | tail -n 30"},
 					{Text: "Find the service the process belongs to.", Command: "systemctl status " + pid},
 				},
-				Contain: []Step{{Text: "Restart that service, or the host, so the new program runs."}},
-				Verify:  "Rescan the host: the finding should be gone.",
+				Contain: []Step{
+					{Text: "If an update explains it, restart that service, or the host, so the new program runs. Keep a second session open when the service is SSH."},
+					{Text: "If no update explains it, restart nothing yet: keep a copy of the running program first.", Command: "sudo cp /proc/" + pid + "/exe /root/evidence-" + pid + ".bin"},
+				},
+				Verify: "Rescan the host: the finding should be gone.",
 			}
 			break
 		}
@@ -65,13 +68,17 @@ func For(f checks.Finding) *Guide {
 			Verify: "Rescan the host: the finding should be gone. If it comes back, something restarts it: check the scheduled jobs, services and startup files tabs.",
 			Note:   evidenceNote,
 		}
-		if script := e["script"]; f.CheckID == "P2" && script != "" {
+		if script := e["script"]; f.CheckID == "P2" && script != "" && !systemPath(script) {
 			// The program is the system's own interpreter: leave it alone.
 			g.Investigate[2] = Step{Text: "Save a copy of the script and read it.", Command: "sudo cp " + q(script) + " /root/evidence-" + pid + ".txt && sudo cat -v /root/evidence-" + pid + ".txt"}
 			g.Contain = append(g.Contain, Step{Text: "Move the script out of the way (do not delete it yet).", Command: "sudo mv " + q(script) + " /root/quarantine-" + pid + ".txt && sudo chmod 000 /root/quarantine-" + pid + ".txt"})
 			break
 		}
-		if exe != "" && !strings.HasSuffix(e["exe"], " (deleted)") {
+		switch {
+		case systemPath(exe) || systemPath(e["script"]):
+			// Moving a shell or a service's program away can break the host.
+			g.Contain = append(g.Contain, Step{Text: "Its file is in a system folder, so leave it in place: check which package owns it and whether it was changed.", Command: "dpkg -S " + q(exe) + " || rpm -qf " + q(exe)})
+		case exe != "" && !strings.HasSuffix(e["exe"], " (deleted)"):
 			g.Contain = append(g.Contain, Step{Text: "Move the program file out of the way (do not delete it yet).", Command: "sudo mv " + q(exe) + " /root/quarantine-" + pid + ".bin && sudo chmod 000 /root/quarantine-" + pid + ".bin"})
 		}
 	case "P3":
@@ -93,9 +100,10 @@ func For(f checks.Finding) *Guide {
 			Investigate: []Step{
 				{Text: "See the process, its parent and where it connects.", Command: "ps -o pid,ppid,user,lstart,cmd -p " + pid + "; sudo ss -tnp | grep " + q("pid="+pid+",")},
 				{Text: "Find how it started: check the parent chain and recent logins.", Command: "pstree -sp " + pid + "; last -n 20"},
+				{Text: "Before you stop it, save the program, its open files and its connections.", Command: "sudo cp /proc/" + pid + "/exe /root/evidence-" + pid + ".bin; (sudo ls -l /proc/" + pid + "/fd; sudo ss -tnp) | sudo tee /root/evidence-" + pid + ".txt"},
 			},
 			Contain: []Step{
-				{Text: "Block the remote address at the firewall (replace ADDRESS with the remote end you saw).", Command: "sudo iptables -I OUTPUT -d ADDRESS -j DROP"},
+				{Text: "Block the remote address at the firewall (replace ADDRESS with the remote end you saw). Make sure it is not the address you connect from.", Command: "sudo iptables -I OUTPUT -d ADDRESS -j DROP"},
 				{Text: "Stop the process.", Command: "sudo kill " + pid},
 				{Text: "Treat the account it ran as compromised: change its password and review its SSH keys."},
 			},
@@ -110,7 +118,8 @@ func For(f checks.Finding) *Guide {
 				{Text: "Find who started the debugger.", Command: "pstree -sp " + tracer + "; last -n 20"},
 			},
 			Contain: []Step{
-				{Text: "If nobody on your team is debugging it, stop the attached program.", Command: "sudo kill " + tracer},
+				{Text: "If nobody on your team is debugging it, keep a copy of the attached program.", Command: "sudo cp /proc/" + tracer + "/exe /root/evidence-" + tracer + ".bin"},
+				{Text: "Then stop it.", Command: "sudo kill " + tracer},
 				{Text: "A debugger can read passwords and keys out of the process. If it was not yours, restart the process and change the credentials it handles."},
 			},
 			Verify: "Rescan the host: the process should have no debugger attached.",
@@ -124,7 +133,8 @@ func For(f checks.Finding) *Guide {
 				{Text: "Check whether a package owns the library file, if it still exists.", Command: "dpkg -S " + q(e["library"]) + " || rpm -qf " + q(e["library"])},
 			},
 			Contain: []Step{
-				{Text: "Save a copy of the library if it is still on disk, then stop the process.", Command: "sudo cp " + q(e["library"]) + " /root/evidence-" + pid + ".so; sudo kill " + pid},
+				{Text: "Save a copy of the program, and of the library if it is still on disk.", Command: "sudo cp /proc/" + pid + "/exe /root/evidence-" + pid + ".bin; sudo cp " + q(e["library"]) + " /root/evidence-" + pid + ".so"},
+				{Text: "Then stop the process. If it is SSH or another service you need, restart it with systemctl instead, keeping a second session open.", Command: "sudo kill " + pid},
 			},
 			Verify: "Rescan the host: the finding should be gone. If it comes back, something restarts the process with the same library.",
 			Note:   evidenceNote,
@@ -138,7 +148,8 @@ func For(f checks.Finding) *Guide {
 			},
 			Contain: []Step{
 				{Text: "Find what sets it: the service's Environment= lines, a shell startup file or a wrapper script, and remove it there."},
-				{Text: "Stop the process once you have the evidence.", Command: "sudo kill " + pid},
+				{Text: "Save a copy of the program and the library.", Command: "sudo cp /proc/" + pid + "/exe /root/evidence-" + pid + ".bin; sudo cp " + q(e["library"]) + " /root/evidence-" + pid + ".so"},
+				{Text: "Then stop the process. If it is SSH or another service you need, restart it with systemctl instead, keeping a second session open.", Command: "sudo kill " + pid},
 			},
 			Verify: "Rescan the host. Restart the service from a clean setting and check that the finding does not return.",
 			Note:   evidenceNote,
@@ -146,58 +157,11 @@ func For(f checks.Finding) *Guide {
 	case "P9":
 		g = hiddenProcGuide(e, pid)
 	case "N1":
-		port := digits(e["port"])
-		g = &Guide{
-			Investigate: []Step{
-				{Text: "See which program owns the port.", Command: "sudo ss -tulpn | grep " + q(":"+port+" ")},
-				{Text: "Check whether a package owns that program.", Command: "dpkg -S " + q(e["exe"]) + " || rpm -qf " + q(e["exe"])},
-			},
-			Contain: []Step{
-				{Text: "If it is not yours, block the port until you know more.", Command: "sudo iptables -I INPUT -p " + proto(e["proto"]) + " --dport " + port + " -j DROP"},
-				{Text: "Then stop the program and the service or job that starts it."},
-			},
-			Verify: "Rescan the host: the listening port should be gone.",
-		}
+		g = listenerGuide(e)
 	case "S1":
-		// A script in a cron folder or an at job: the finding names the file.
-		if p := e["path"]; p != "" {
-			g = &Guide{
-				Investigate: []Step{
-					{Text: "Read the whole file.", Command: "sudo cat " + q(p)},
-					{Text: "Check when it was changed.", Command: "sudo stat " + q(p)},
-				},
-				Contain: []Step{{Text: "Move the file away (keep it as evidence).", Command: "sudo mv " + q(p) + " /root/quarantine-" + base(p)}},
-				Verify:  "Rescan the host: the scheduled job should be gone.",
-			}
-			break
-		}
-		src := e["source"]
-		g = &Guide{
-			Investigate: []Step{
-				{Text: "Read the whole file the job is in.", Command: "sudo cat " + q(src)},
-				{Text: "Check when it was changed and by which account.", Command: "sudo stat " + q(src)},
-			},
-			Contain: []Step{
-				{Text: "Move the job file out of cron's folders (keep it as evidence).", Command: "sudo mv " + q(src) + " /root/quarantine-cron-" + base(src)},
-			},
-			Verify: "Rescan the host: the scheduled job should be gone. If the file is /etc/crontab or a user crontab, edit out only that line instead (sudo crontab -e -u USER).",
-		}
-		if strings.HasPrefix(src, "/var/spool/cron/") || src == "/etc/crontab" {
-			g.Contain = []Step{{Text: "Remove only that line from the crontab, keeping a backup first.", Command: "sudo cp " + q(src) + " /root/backup-" + base(src) + " && sudo crontab -e -u " + q(e["user"])}}
-		}
+		g = cronGuide(e)
 	case "S2":
-		name, path := e["name"], e["path"]
-		g = &Guide{
-			Investigate: []Step{
-				{Text: "Read the unit file and see whether it is running.", Command: "systemctl cat " + q(name) + "; systemctl status " + q(name)},
-				{Text: "Check whether a package installed it.", Command: "dpkg -S " + q(path) + " || rpm -qf " + q(path)},
-			},
-			Contain: []Step{
-				{Text: "Stop it and keep it from starting again.", Command: "sudo systemctl disable --now " + q(name)},
-				{Text: "Move the unit file out of the way and reload systemd.", Command: "sudo mv " + q(path) + " /root/quarantine-" + base(path) + " && sudo systemctl daemon-reload"},
-			},
-			Verify: "Rescan the host: the service should be gone, and the program it started should not be running.",
-		}
+		g = unitGuide(e)
 	case "S3":
 		file, fp := e["file"], e["fingerprint"]
 		g = &Guide{
@@ -206,25 +170,37 @@ func For(f checks.Finding) *Guide {
 				{Text: "Look for logins that used this key.", Command: "sudo journalctl -u ssh -u sshd --since -14d | grep " + q(strings.TrimPrefix(fp, "SHA256:"))},
 			},
 			Contain: []Step{
-				{Text: "Back up the file, then delete the key's line with a text editor.", Command: "sudo cp " + q(file) + " /root/backup-authorized_keys-" + safe(e["user"]) + " && sudo nano " + q(file)},
+				{Text: "Back up the file, then delete the key's line with a text editor.", Command: "sudo cp -p " + q(file) + " /root/backup-authorized_keys-" + safe(e["user"]) + " && sudo nano " + q(file)},
 				{Text: "If the key was used to log in, treat the account as compromised."},
 			},
 			Verify: "Rescan the host: the key should no longer be listed for " + e["user"] + ".",
+			Note:   "Make sure the key is not the one you log in with, and keep a second session open until you have logged in again.",
 		}
 	case "S4", "A2", "S7":
 		path := e["path"]
+		// A file change can arrive under another check, so go by the path.
+		sudoers := f.CheckID == "A2" || path == "/etc/sudoers" || strings.HasPrefix(path, "/etc/sudoers.d/")
+		edit := "nano"
+		if sudoers {
+			edit = "visudo -f"
+		}
 		g = &Guide{
 			Investigate: []Step{
 				{Text: "Read the whole file, including comments.", Command: "sudo cat " + q(path)},
 				{Text: "Check when it changed.", Command: "sudo stat " + q(path)},
 			},
 			Contain: []Step{
-				{Text: "Back up the file, then remove the lines you do not recognize.", Command: "sudo cp " + q(path) + " /root/backup-" + base(path) + " && sudo " + editor(f.CheckID) + " " + q(path)},
+				{Text: "Back up the file, then remove the lines you do not recognize.", Command: "sudo cp -p " + q(path) + " /root/backup-" + base(path) + " && sudo " + edit + " " + q(path)},
 			},
 			Verify: "Rescan the host: the finding should be gone, and the file's lines in the Startup files tab should all be yours.",
 		}
-		if f.CheckID == "A2" {
+		switch {
+		case sudoers:
 			g.Note = "Edit sudo rules with visudo, which checks the syntax: a broken sudoers file can lock everyone out of sudo."
+		case strings.HasPrefix(path, "/etc/pam.d/"):
+			g.Note = "A mistake in this file can lock everyone out: keep a root session open until a new login works."
+		case strings.HasPrefix(path, "/etc/ssh/"):
+			g.Note = "A mistake here can lock you out: keep a session open, and check with sudo sshd -t before you reload SSH."
 		}
 	case "L3":
 		g = erasedLoginsGuide(e)
@@ -243,10 +219,11 @@ func For(f checks.Finding) *Guide {
 				{Text: "Check which package owns each library listed.", Command: "for l in $(cat /etc/ld.so.preload); do dpkg -S \"$l\" || rpm -qf \"$l\"; done"},
 			},
 			Contain: []Step{
-				{Text: "Move the preload list away (programs start without it).", Command: "sudo mv /etc/ld.so.preload /root/quarantine-ld.so.preload"},
+				{Text: "Save the list and the libraries it names.", Command: "sudo cp -p /etc/ld.so.preload /root/evidence-ld.so.preload; for l in $(cat /etc/ld.so.preload); do sudo cp -p -- \"$l\" /root/; done"},
+				{Text: "If nobody can explain it, move the preload list away (programs start without it).", Command: "sudo mv /etc/ld.so.preload /root/quarantine-ld.so.preload"},
 			},
 			Verify: "Rescan the host. A preload rootkit can hide files and processes from the host's own tools, so the safest path is to rebuild the machine from a clean image.",
-			Note:   "Save the listed library files before you change anything.",
+			Note:   "Some software adds a preload on purpose: check who owns each library first.",
 		}
 	case "S6":
 		name := e["name"]
@@ -256,36 +233,16 @@ func For(f checks.Finding) *Guide {
 				{Text: "Look for when it was loaded.", Command: "sudo journalctl -k --since -14d | grep -i " + q(name)},
 			},
 			Contain: []Step{
-				{Text: "Unload it if nothing needs it.", Command: "sudo modprobe -r " + q(name)},
+				{Text: "Save a copy of the module file first.", Command: "sudo cp -p \"$(modinfo -n " + q(name) + ")\" /root/"},
+				{Text: "Unload it if nothing needs it. A network or disk driver that is in use must stay.", Command: "sudo modprobe -r " + q(name)},
 				{Text: "Keep it from loading again.", Command: "echo " + q("blacklist "+name) + " | sudo tee /etc/modprobe.d/driftkey-blacklist-" + safe(name) + ".conf"},
 			},
 			Verify: "Rescan the host. A kernel rootkit can hide itself; if you suspect one, rebuild the machine from a clean image.",
 		}
 	case "A1":
-		name := e["name"]
-		g = &Guide{
-			Investigate: []Step{
-				{Text: "See the account's details and groups.", Command: "id " + q(name) + "; getent passwd " + q(name)},
-				{Text: "Check its logins.", Command: "last " + q(name) + " | head"},
-			},
-			Contain: []Step{
-				{Text: "Lock the account and expire it (reversible).", Command: "sudo usermod -L -e 1 " + q(name)},
-				{Text: "Once you are sure, remove it and keep its home folder as evidence.", Command: "sudo userdel " + q(name)},
-			},
-			Verify: "Rescan the host: the account should be gone or locked.",
-		}
+		g = accountGuide(e)
 	case "A3":
-		path := e["path"]
-		g = &Guide{
-			Investigate: []Step{
-				{Text: "Check whether a package owns it.", Command: "dpkg -S " + q(path) + " || rpm -qf " + q(path)},
-				{Text: "See what kind of file it is.", Command: "file " + q(path) + "; sudo stat " + q(path)},
-			},
-			Contain: []Step{
-				{Text: "Remove the set-user-id bit so it no longer grants extra rights.", Command: "sudo chmod u-s,g-s " + q(path)},
-			},
-			Verify: "Rescan the host: the file should no longer appear in the Owner-rights programs tab.",
-		}
+		g = setuidGuide(e)
 	case "X1":
 		exe := e["exe"]
 		g = &Guide{
@@ -295,6 +252,11 @@ func For(f checks.Finding) *Guide {
 			},
 			Contain: []Step{{Text: "If you do not recognize it, investigate it like an unknown process: save a copy, then stop it."}},
 			Verify:  "If it is yours, mark it as expected; it will not be reported again.",
+		}
+		if systemPath(exe) {
+			// Stopping every process of a shell or a system program would
+			// take down sessions and services.
+			g.Contain = []Step{{Text: "It is in a system folder, where many processes may share it: do not remove it or stop them all. Check it against its package, and look into the one process you do not recognize."}}
 		}
 	}
 	return g
@@ -349,11 +311,4 @@ func safe(s string) string {
 		s = s[:60]
 	}
 	return s
-}
-
-func editor(check string) string {
-	if check == "A2" {
-		return "visudo -f"
-	}
-	return "nano"
 }
