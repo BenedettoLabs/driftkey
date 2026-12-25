@@ -207,7 +207,8 @@ exit 0
 
 // systemdScript prints each unit and drop-in file under a "<nonce> FILE
 // <path>" header, followed by a Link=<resolved target> line when it is a
-// symlink, a "Cmd=ExecX=<command>" line for each Exec line (continued lines
+// symlink, "Alias=yes" when that target asks for the link's name and no
+// installed unit has it, a "Cmd=ExecX=<command>" line for each Exec line (continued lines
 // joined, spaces around "=" removed) and, for service and timer files in admin
 // and user folders, the ExecStart= lines as written. Generators are listed with
 // a hash of their content. A "#CUT" header says that a folder had too many
@@ -276,6 +277,9 @@ for d in /etc/systemd/system /lib/systemd/system /usr/lib/systemd/system /run/sy
     if [ -L "$f" ]; then
       v=$(readlink -f "$f" 2>/dev/null); c
       printf "Link=%s\n" "$v"
+      b=${f##*/}
+      if [ "$d" = /etc/systemd/system ] && [ -f "$f" ] && ! [ -e "/usr/lib/systemd/system/$b" ] && ! [ -e "/lib/systemd/system/$b" ] &&
+        grep "^Alias=" "$f" 2>/dev/null | cut -c7- | tr " \t" "\n\n" | grep -Fxq -e "$b"; then printf "Alias=yes\n"; fi
     fi
     if [ -n "$cmds" ]; then printf "%s\n" "$cmds"; fi
     if [ -n "$ex" ] && [ -f "$f" ]; then
@@ -344,7 +348,8 @@ exit 0
 // preload list and the sudo rules, each under a "<nonce> FILE <path>"
 // header. The first line after a header is "#DK <sha256> <bytes>
 // <owner>:<mode>", written by the script; then come the file's lines that
-// are not blank or comments, at most 60, each cut to 512 bytes.
+// are not blank or comments, at most 60, each cut to 512 bytes. After a line
+// that ends in a backslash, one that starts with "#" is no comment.
 const watchedFilesScript = prelude + `
 for f in /etc/ld.so.preload /etc/sudoers /etc/sudoers.d/* /etc/profile /etc/profile.d/* /etc/bash.bashrc /etc/bashrc /etc/environment /etc/zsh/zshrc /etc/zsh/zshenv /etc/zshrc /etc/zshenv /etc/zprofile /etc/rc.local /etc/rc.d/rc.local /etc/local.d/*.start /root/.bashrc /root/.profile /root/.bash_profile /root/.bash_login /root/.zshrc /home/*/.bashrc /home/*/.profile /home/*/.bash_profile /home/*/.bash_login /home/*/.zshrc; do
   [ -f "$f" ] || continue
@@ -354,7 +359,7 @@ for f in /etc/ld.so.preload /etc/sudoers /etc/sudoers.d/* /etc/profile /etc/prof
   s=$(wc -c < "$f" 2>/dev/null)
   v=$(stat -c %U:%a "$f" 2>/dev/null); c
   printf "#DK %s %s %s\n" "$h" "$s" "$v"
-  grep -v "^[[:space:]]*#" "$f" 2>/dev/null | grep -v "^[[:space:]]*$" | head -n 60 | cut -c1-512
+  LC_ALL=C awk "/^[ \t]*#/ && !j { next } { j = /\\\\\$/ } /[^ \t\r\f\v]/" "$f" 2>/dev/null | head -n 60 | cut -c1-512
 done
 exit 0
 `

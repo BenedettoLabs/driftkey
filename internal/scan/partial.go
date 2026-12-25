@@ -17,13 +17,20 @@ type scanView struct {
 	failed     map[string]bool // collectors that reported an error
 	lostRoot   bool            // no root now, though an earlier scan had it
 	unfinished map[string]bool // coverage labels never yet read completely
+	installs   *baseline.Installs
 }
+
+// sortsOnly is the collector that finds which package a change came with. A
+// scan without it has still seen everything.
+const sortsOnly = "owners"
 
 func failedCollectors(errs []error) map[string]bool {
 	failed := map[string]bool{}
 	for _, err := range errs {
 		name, _, _ := strings.Cut(err.Error(), ":")
-		failed[name] = true
+		if name != sortsOnly {
+			failed[name] = true
+		}
 	}
 	return failed
 }
@@ -34,7 +41,7 @@ var findingNeeds = map[string][]string{
 	"P5": {"processes", "sockets"},
 	"P6": {"processes", "process_memory"}, "P7": {"processes", "process_memory"}, "P8": {"processes", "process_memory"},
 	"P9": {"hidden_processes"},
-	"S5": {"files"}, "A3": {"suid"},
+	"S5": {"files"}, "A3": {"suid"}, "S8": {"packages"}, "S9": {"stray_programs"}, "L1": {"logins"}, "L2": {"tracks"}, "L3": {"tracks"},
 }
 
 // readableWithoutRoot are the kinds any account can read in full.
@@ -47,7 +54,7 @@ func (v scanView) cannotTell(it baseline.Item) bool {
 		return true
 	}
 	if it.Kind != baseline.KindFinding {
-		return v.failed[collectorOf[it.Kind]]
+		return v.failed[labelCollector(coverageLabel(it))]
 	}
 	needs, known := findingNeeds[it.Data["check_id"]]
 	if !known {
@@ -87,8 +94,7 @@ func onlyLost(old, cur baseline.Item) bool {
 func unfinishedNow(v scanView, before map[string]bool, now []string) []string {
 	var out []string
 	for _, label := range now {
-		kind, _, _ := strings.Cut(label, ":")
-		if v.failed[collectorOf[kind]] && (v.unfinished[label] || !before[label]) {
+		if v.failed[labelCollector(label)] && (v.unfinished[label] || !before[label]) {
 			out = append(out, label)
 		}
 	}

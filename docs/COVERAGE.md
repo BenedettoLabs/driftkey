@@ -53,6 +53,7 @@ FreeBSD, macOS and Windows targets are not supported.
 | SSH `authorized_keys` | Yes | Yes | Yes | Yes | Code |
 | Startup files and sudo rules | Yes | Yes | Yes | Yes | Code |
 | Kernel modules | Yes | Yes | Yes | Yes | Code |
+| PAM rules, SSH server settings, udev rules, login message scripts, package hooks, cron script folders, `at` jobs | Code | Code | Code | Code | Code |
 | Set-user-ID programs | Yes | Yes | Yes | Yes | Code |
 
 The process memory checks (P6 to P8) were also run on Ubuntu 22.04 and 26.04, Debian 12 and Alpine, which cover
@@ -79,6 +80,26 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   activated script) looks like a bind shell and is reported as critical.
 - Busy machines can raise alerts for legitimate agents that run from `/tmp` or hand a
   script a network socket.
+- Ordinary changes are rated lower, not hidden: a new kernel module without the kernel's mark for
+  unsigned or outside modules, a service account with no login shell, and a second name for a
+  packaged service that the service itself asks for are low. A rootkit that clears its own mark would be rated low too. When the
+  accepted random port (UDP, or local TCP) of a service known to do so, such as containerd, haproxy or
+  rpc.statd, is gone and it has another one, the new port is
+  accepted without an alert, unless there are more new ones than are gone.
+- Changes that came with installed software are shown together, for example "Installed or updated
+  docker-ce, containerd.io: 12 changes". A change belongs to an installation only when all of this holds:
+  it is rated low or medium and is not a detection; the package was installed or updated since the
+  scan before; and the file is exactly what the package holds, by the host's dpkg or rpm records
+  (for a running program, its program file), belongs to root and is not writable for others. A link to
+  a unit counts only in `/etc/systemd/system` and when the unit asks for that name. A
+  service account belongs to the package of the same name. Packages installed within 5 minutes of each
+  other are one installation. Open ports stay on their own, because any user can have an installed program open one, and so
+  do the services of snaps. Newly loaded kernel modules that are
+  files of an installed kernel package are a group too; they are matched by name, so a rootkit that takes
+  the name of a packaged module and clears its mark would be in it. When a later scan finds that a file is no longer the package's, the change is on its own again. Nothing is hidden or rated lower, and
+  each change can still be decided alone. It does not say that a package is good: someone with root can install a package they
+  made, or change the records, so check that you know the packages. Alpine keeps no install times, so
+  nothing is grouped there, and `--no-packages` turns it off.
 - Driftkey does not scan process memory for malware. It reads what the system reports
   about each process: whether a debugger is attached (P6), which executable libraries are
   loaded from deleted files, temporary or hidden folders, or memory (P7), and whether
@@ -95,6 +116,51 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   namespace; a scan without root, inside a container or on a host without cgroups (such as
   Alpine) skips it and only looks at mounts.
   Only mounts visible to the scanning session are seen.
+- Changed programs (S8): the files in the `bin` and `sbin` folders and below `/usr/lib/.../bin`,
+  PAM modules, shared libraries, `/usr/libexec` and the programs of systemd, OpenSSH and sudo
+  are compared with the hashes in the host's own dpkg, rpm or apk records. Someone with root
+  can change those records too, or replace the tools that do the comparing, so a clean result
+  is not proof. Files elsewhere that a command is a link to are compared too. Not noticed: a
+  command that is a link pointed at another packaged program, packages without recorded hashes, settings files, kernel modules,
+  helpers elsewhere in `/usr/lib` (such as `/usr/lib/apt/methods`), and scripts of Python, Perl
+  and the like outside those folders. Without root, programs that only root can read are not
+  compared. While root is installing packages, a file written in the last 15 minutes is left
+  out and the scan says so. Files that guard the host, such as `sshd`, are left out only if the
+  package records change during the scan. Someone with root can fake both, so scan again when
+  a scan says packages were being installed. Hosts with prelinked programs (some very old Red Hat systems) will
+  raise false alarms. Not available on Arch and
+  other systems without dpkg, rpm or apk. It reads every such file once per scan at low
+  priority (up to 6 seconds on the test machines) and stops after about 35 seconds, with the
+  programs and libraries that guard the host first; the scan says when it did not finish.
+  More than ten changed programs at once are one medium finding, which names the 20 that changed
+  last and says how many it leaves out. Up to 20 scripts and 20 programs of services running
+  now stay alerts of their own, so that changing many files at once does not hide them.
+- Programs no package installed (S9): the `bin` and `sbin` folders below `/` and `/usr`, and the
+  folders of PAM modules. A packaged link that was replaced by a file, or now leads to a file no
+  package installed, is reported as well. `/usr/local` is meant for such programs and is not looked at, nor are
+  shared libraries and other folders. A program that an administrator or an installer script put
+  in `/usr/bin` is reported too, once, until you mark it as expected. A link to a packaged settings file is not noticed. It uses the same package
+  records as S8, with the same limits.
+- Logins (L1, and the logins shown with an incident): read from the systemd journal, or from
+  `auth.log`, `secure` or `messages` and the newest rotated copy that is not compressed, for the
+  last 7 days. Only OpenSSH is read, not Dropbear, nor console logins, `su` or other services.
+  Someone with root can change the log. In the plain files (not the journal) other accounts on
+  the host may be able to write made-up lines, which can also hide guessing. Guessing from many addresses at once (such as an IPv6 network), or with
+  more than 6 hours between tries, is not noticed, nor is a guessed password used later from
+  another address. Logins that keep following about the same number of wrong passwords, and
+  logins that keep coming from an address that mostly tries other accounts, are one finding a month; once
+  you accept it, a similar attack from that address is not raised again until the next month. Of guessed logins, 50 for each scan are
+  reported one by one (those with the most wrong passwords and the latest), and one finding counts the rest. Without root the log can usually not be read; the incident then says so.
+- Logging turned off (L2): the usual history files of accounts that can log in, the usual files
+  in `/var/log`, and four logging services under systemd. Not noticed: a text log
+  that was emptied or edited, history turned off by a variable such as `HISTFILE`, changed audit rules, a changed
+  `rsyslog` or journal setting, a service that was disabled before the last restart of the host or
+  whose package was removed, and services on hosts without systemd.
+- Erased login records (L3): an erased login is only noticed while its session is open, and only
+  on hosts that keep `/run/utmp` (newer Ubuntu and Alpine do not). Sessions without a terminal,
+  such as `ssh host command`, are never in these records, and an intruder who erases both files
+  is not noticed. When all records from before the login are gone too, the alert is only medium,
+  because some log rotations do that; with an older file present, nothing is reported. Records overwritten with zeros are noticed until the file is rotated.
 - Deleted libraries in `/usr` and `/lib` (what a package update leaves) are not reported.
   A program that overwrites its own environment, as Redis and some other servers do,
   hides its `LD_PRELOAD` setting from P8.
@@ -109,8 +175,23 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
 - `authorized_keys` files are read up to 512 KB and crontabs up to 256 KB. The scan
   reports a file that is bigger.
 - Accounts from LDAP, SSSD or other directory services are not listed.
-- Not collected: `at` jobs, the scripts in `/etc/cron.hourly` and its
-  siblings, `/etc/anacrontab`, and OpenRC runlevel settings.
+- Not collected: `/etc/anacrontab` and OpenRC runlevel settings.
+- Files the system runs by itself are read from fixed places only. Not read: PAM module
+  files themselves (only the rules that name them), PAM settings in `/usr/lib/pam.d`,
+  files that `sshd_config` includes from outside `sshd_config.d`, udev rules in `/usr/lib`
+  and `/usr/local/lib`, and dnf or yum plugins written in Python. Of udev and apt files,
+  only those that run something are recorded.
+- A risky line in these files is looked for in the first 400 lines that are not comments
+  (in the first 256 KB), and in the first 512 bytes of each line. Any change to a file
+  still shows. A script that hides what it runs, for example behind a variable, is not
+  marked risky; it is still reported when it is new or changes.
+- A PAM rule that lets someone in without a password is marked risky when it uses `pam_permit.so`,
+  or ends the check with `pam_succeed_if.so` (except for the group `nopasswdlogin` of Debian's and
+  Ubuntu's login screens). One that skips the password rule with `pam_succeed_if.so` or another
+  module is not: stock files do that too, for example for smart cards.
+- Package updates and new snap packages change some of these files, which is then reported.
+- Values that look like passwords or tokens are masked in the stored lines. The masking
+  goes by common patterns and will not catch every secret.
 - systemd: only the `Exec` lines of unit and drop-in files are read. Timer schedules,
   `Environment=` and other settings are not, and units are not merged the way systemd
   merges them. Generators are read from the `/etc`, `/run` and `/usr/local` folders, not

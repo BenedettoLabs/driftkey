@@ -124,6 +124,16 @@ func benignMemfd(path string) bool {
 	return false
 }
 
+// ffiMemfd reports the memory file in which libffi keeps its generated calls.
+// Python and Ruby programs map it under whatever name they run as, so the
+// program file decides, not the name.
+func ffiMemfd(exe, path string) bool {
+	return trimDeleted(path) == "/memfd:libffi" && underAny(exe, "/usr/bin/", "/usr/libexec/") &&
+		!strings.HasSuffix(exe, deletedSuffix) && ffiRuntime.MatchString(exe[strings.LastIndex(exe, "/")+1:])
+}
+
+var ffiRuntime = regexp.MustCompile(`^(python|platform-python|ruby)[0-9.]*$`)
+
 func inHome(path string) bool {
 	return strings.HasPrefix(path, "/home/") || strings.HasPrefix(path, "/root/")
 }
@@ -198,6 +208,9 @@ func (c oddLibrary) Run(f collect.Facts) []Finding {
 		for _, a := range byProc[pid] {
 			path := trimDeleted(a.Value)
 			sev := librarySeverity(p.Comm, path, a.Flags)
+			if ffiMemfd(p.Exe, path) {
+				sev = Low
+			}
 			if worstPath == "" || sev.Rank() > worst.Rank() {
 				worst, worstPath, worstFlag = sev, path, a.Flags
 			}

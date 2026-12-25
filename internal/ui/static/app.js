@@ -228,7 +228,7 @@
 
   var KIND_LABELS = {
     listener: 'Listening ports', user: 'Accounts', cron: 'Scheduled jobs', unit: 'Services',
-    sshkey: 'SSH keys', file: 'Startup files and sudo rules', suid: 'Programs with owner rights', module: 'Kernel modules',
+    sshkey: 'SSH keys', file: 'Startup files, sudo rules and other files the system runs', suid: 'Programs with owner rights', module: 'Kernel modules',
     process_exe: 'Programs running', finding: 'Findings'
   };
   var KIND_ORDER = ['listener', 'user', 'cron', 'unit', 'sshkey', 'file', 'suid', 'module', 'process_exe', 'finding'];
@@ -1133,7 +1133,7 @@
 
     function evidenceKeys(a) {
       var ev = a.evidence || {};
-      return Object.keys(ev).filter(function (k) { return String(ev[k]) !== ''; }).sort();
+      return Object.keys(ev).filter(function (k) { return String(ev[k]) !== '' && k !== 'install_group'; }).sort();
     }
 
     function hostLine(g, a, differing) {
@@ -1220,6 +1220,47 @@
               title: 'Keep alerting on every scan until it is gone', onclick: function () { decide(g, toMark, 'suspicious'); } }) : null)) : null);
     }
 
+    function acceptInstall(g) {
+      var target = String(g.members[0].target);
+      var ids = g.members.map(groupOf).filter(function (x, i, all) { return all.indexOf(x) === i; });
+      busy[g.id] = true; delete confirming[g.id]; errText = ''; draw();
+      api('/api/alerts/install', { method: 'POST', body: { target: target, install: g.group, groups: ids } }).then(function (res) {
+        if (!cur()) return;
+        delete busy[g.id];
+        notify(plural((res && res.updated) || 0, 'change') + ' marked expected on ' + target + '.');
+        if (res && res.skipped) errText = plural(res.skipped, 'change') + ' on ' + target + ' had changed since you opened this page. Check below.';
+        loadHosts().catch(function () {});
+        return load();
+      }).catch(function (err) { delete busy[g.id]; fail(err); });
+    }
+
+    function installRow(g) {
+      var worst = g.members[0];
+      g.members.forEach(function (a) { if (sevRank(a.severity) < sevRank(worst.severity)) worst = a; });
+      var sev = sevClass(worst.severity);
+      var isOpen = !!open[g.id];
+      var n = plural(g.members.length, 'change');
+      return el('article', { class: 'alert-row install-row sev-' + sev + (isOpen ? ' alert-open' : '') },
+        el('button', { class: 'alert-main', type: 'button', 'aria-expanded': isOpen ? 'true' : 'false',
+          onclick: function () { open[g.id] = !isOpen; delete confirming[g.id]; draw(); } },
+          el('span', { class: 'badge badge-' + sev, text: String(worst.severity) }),
+          el('span', { class: 'alert-title', text: g.title + ': ' + n }),
+          el('span', { class: 'alert-host mono', text: String(worst.target) }),
+          el('span', { class: 'muted small alert-time', title: 'First seen ' + fmtTime(worst.first_seen), text: 'since ' + relTime(worst.first_seen) })),
+        isOpen ? el('div', { class: 'alert-body' },
+          el('p', { class: 'finding-detail', text: INSTALL_NOTE }), packageList(g),
+          confirming[g.id] ? el('div', { class: 'confirm-panel', role: 'alertdialog', 'aria-label': 'Confirm' },
+            el('p', null, el('strong', { text: 'Mark all ' + n + ' as expected? ' }), 'Do this if you know why ' +
+              (g.packages.length === 1 ? 'this package was' : 'these packages were') + ' installed on ' + worst.target + '.'),
+            el('div', { class: 'item-actions' },
+              el('button', { class: 'btn btn-primary need-respond', type: 'button', text: 'Yes, all expected', onclick: function () { acceptInstall(g); } }),
+              el('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: function () { delete confirming[g.id]; draw(); } }))) :
+          el('div', { class: 'item-actions' },
+            el('button', { class: 'btn btn-small btn-ok need-respond', type: 'button', disabled: !!busy[g.id], text: 'All expected, stop alerting (' + g.members.length + ')',
+              onclick: function () { confirming[g.id] = true; draw(); } })),
+          el('div', { class: 'alert-list install-members' }, grouped(g.members).map(row))) : null);
+    }
+
     function draw() {
       clear(filters); clear(list);
       if (errText) list.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: errText }));
@@ -1248,9 +1289,16 @@
           (!alertPrefs.status || a.baseline_status === alertPrefs.status);
       });
       if (!shown.length) list.appendChild(el('p', { class: 'empty-note', text: 'No alerts match these filters.' }));
-      var rows = grouped(shown);
-      if (rows.length < shown.length) list.appendChild(el('p', { class: 'muted small', text: plural(shown.length, 'alert') + ' grouped into ' + plural(rows.length, 'row') + '. Identical alerts on different hosts are decided together.' }));
-      rows.forEach(function (g) { list.appendChild(row(g)); });
+      var installs = installGroups(shown, function (a) { return a.incident || !a.item_key ? null : installOf(a, a.target); });
+      var inInstall = [];
+      installs.forEach(function (g) { inInstall = inInstall.concat(g.members); });
+      var rows = grouped(shown.filter(function (a) { return inInstall.indexOf(a) < 0; }))
+        .map(function (g) { return { at: shown.indexOf(g.members[0]), g: g, draw: row }; })
+        .concat(installs.map(function (g) { return { at: shown.indexOf(g.members[0]), g: g, draw: installRow }; }));
+      rows.sort(function (a, b) { return a.at - b.at; });
+      if (rows.length < shown.length) list.appendChild(el('p', { class: 'muted small', text: plural(shown.length, 'alert') + ' grouped into ' + plural(rows.length, 'row') +
+        '. Identical alerts on different hosts, and changes that came with the same installation, are decided together.' }));
+      rows.forEach(function (r) { list.appendChild(r.draw(r.g)); });
     }
 
     Promise.all([api('/api/alerts'), loadHosts()]).then(function (res) {
@@ -1642,7 +1690,7 @@
         T.items = (d.items || []).map(function (it) {
           var data = it.data && typeof it.data === 'object' ? it.data : {};
           return { uid: ++uidCounter, kind: String(it.kind), key: String(it.key), label: String(it.label || ''),
-            question: String(it.question || it.label || ''), data: data, status: String(it.status), optimistic: null, gone: it.gone === true, other_hosts: Number(it.other_hosts) || 0,
+            question: String(it.question || it.label || ''), data: data, status: String(it.status), seen: String(it.seen || ''), optimistic: null, gone: it.gone === true, install: it.install && typeof it.install === 'object' ? it.install : null, other_hosts: Number(it.other_hosts) || 0,
             ai: it.ai && typeof it.ai === 'object' ? { recommendation: String(it.ai.recommendation || ''), reason: String(it.ai.reason || '') } : null };
         });
         T.loaded = true;
@@ -1682,7 +1730,7 @@
         var chunk = chunks[ci];
         api('/api/hosts/' + encodeURIComponent(target) + '/baseline/decisions', {
           method: 'POST',
-          body: chunk.map(function (it) { return { kind: it.kind, key: it.key, status: status }; })
+          body: chunk.map(function (it) { return { kind: it.kind, key: it.key, status: status, seen: it.seen }; })
         }).then(function (res) {
           if (!cur()) return;
           saved += chunk.length;
@@ -1713,8 +1761,28 @@
       next(0);
     }
 
+    function installsNow() {
+      return installGroups(visible(), function (it) {
+        return it.install && it.status === 'pending' && bulkEligible(it) ? { group: it.install.group, pkg: it.install.package } : null;
+      });
+    }
+
     function groupOf(kind) {
-      return visible().filter(function (it) { return it.kind === kind; });
+      var inInstall = [];
+      installsNow().forEach(function (g) { inInstall = inInstall.concat(g.members); });
+      return visible().filter(function (it) { return it.kind === kind && inInstall.indexOf(it) < 0; });
+    }
+
+    function installSection(g) {
+      var key = 'install:' + g.id;
+      var det = el('details', { class: 'triage-section', open: T.open[key] === true, ontoggle: function (e) { T.open[key] = e.target.open; } },
+        el('summary', null, el('span', { class: 'section-title', text: g.title }), el('span', { class: 'pill', text: plural(g.members.length, 'change') })));
+      det.appendChild(el('div', { class: 'section-bar' },
+        el('p', { class: 'muted small', text: INSTALL_NOTE }), packageList(g),
+        el('button', { class: 'btn btn-small need-respond', type: 'button', disabled: T.busy > 0, text: 'Mark all normal (' + g.members.length + ')',
+          'aria-label': 'Mark all normal: ' + g.title, onclick: function () { submit(g.members, 'accepted', null); } })));
+      g.members.forEach(function (it, i) { det.appendChild(itemCard(it, g.members, i)); });
+      return det;
     }
 
     function sortItems(list) {
@@ -1838,6 +1906,7 @@
         var sa = groupOf(a).some(isSevere) ? 0 : 1, sb = groupOf(b).some(isSevere) ? 0 : 1;
         return sa - sb;
       });
+      installsNow().forEach(function (g) { box.appendChild(installSection(g)); });
       sevFirst.forEach(function (k) { var s = section(k); if (s) box.appendChild(s); });
       window.scrollTo(0, keepY);
       if (T.confirm) { var y = $('confirm-yes'); if (y) y.focus(); }
@@ -1887,7 +1956,7 @@
     m.appendChild(el('h1', { class: 'page-title', text: 'Baseline' }));
     m.appendChild(el('p', { class: 'muted page-lede', text: 'Teach Driftkey what is normal, after adding a host or making a planned change. Nothing here is urgent: it lets later scans flag only what is new.' }));
     var P = triagePrefs;
-    var F = { groups: null, total: 0, items: 0, hosts: 0, error: '', confirm: null, busy: false };
+    var F = { groups: null, installs: [], total: 0, items: 0, hosts: 0, error: '', confirm: null, busy: false };
     var head = el('div');
     var box = el('div');
     var other = el('p', { class: 'muted small' });
@@ -1904,6 +1973,7 @@
             targets: Array.isArray(g.targets) ? g.targets.map(String) : [] };
         });
         F.total = d.total_groups || 0; F.items = d.items || 0; F.hosts = d.hosts || 0; F.elsewhere = d.elsewhere || 0;
+        F.installs = Array.isArray(d.installs) ? d.installs : [];
         other.textContent = elsewhereText(F.elsewhere);
         draw();
       }, function (err) {
@@ -2058,7 +2128,7 @@
       }
         head.appendChild(el('div', { class: 'tiles', role: 'status' },
         stat(F.items, F.items === 1 ? 'item waiting' : 'items waiting'),
-        stat(F.total, F.total === 1 ? 'distinct item to decide' : 'distinct items to decide'),
+        stat(F.total + F.installs.length, F.total + F.installs.length === 1 ? 'decision to make' : 'decisions to make'),
         stat(F.hosts, F.hosts === 1 ? 'host to review' : 'hosts to review')));
       var tabs = el('div', { class: 'tabs', role: 'tablist' },
         [['items', 'By item, across hosts'], ['hosts', 'By host']].map(function (t) {
@@ -2069,10 +2139,18 @@
       var card = el('section', { class: 'card' });
       box.appendChild(card);
       if (P.view === 'hosts') card.appendChild(hostsView());
-      else if (!F.groups.length) {
+      else if (!F.groups.length && !F.installs.length) {
         card.appendChild(el('div', { class: 'empty-card' }, el('h2', { text: 'All caught up' }),
           el('p', { text: 'Nothing is waiting for review on any host. Future scans will only flag what changes.' })));
-      } else card.appendChild(itemsView());
+      } else {
+        F.installs.forEach(function (i) {
+          var t = String(i.target);
+          card.appendChild(el('article', { class: 'triage-item' },
+            el('p', { class: 'item-question', text: String(i.title) + ': ' + plural(Number(i.changes) || 0, 'change') + ' on ' + t + '. Is this expected?' }),
+            el('div', { class: 'item-actions' }, el('a', { class: 'btn btn-small', href: triageHref(t), text: 'Review on ' + t }))));
+        });
+        if (F.groups.length) card.appendChild(itemsView());
+      }
     }
 
     draw();
@@ -2381,13 +2459,16 @@
         clear(c.body);
         var memory = el('input', { type: 'checkbox', checked: d.memory_checks });
         var suid = el('input', { type: 'checkbox', checked: d.suid_search });
+        var packages = el('input', { type: 'checkbox', checked: d.package_check });
         var b = confirmButton('Save scan settings', function () {
-          return !memory.checked || !suid.checked ? 'A scan with a step turned off counts as partial: it cannot show that an earlier threat is gone.' : '';
-        }, function () { send(c, 'PUT', '/api/settings/data', { memory_checks: memory.checked, suid_search: suid.checked }, draw); });
+          return !memory.checked || !suid.checked || !packages.checked ? 'A scan with a step turned off counts as partial: it cannot show that an earlier threat is gone.' : '';
+        }, function () { send(c, 'PUT', '/api/settings/data', { memory_checks: memory.checked, suid_search: suid.checked, package_check: packages.checked }, draw); });
         c.body.appendChild(el('label', { class: 'settings-row' }, el('span', { text: 'Process memory checks' }), memory,
           el('span', { class: 'muted small', text: 'Debuggers, odd libraries and preloads' })));
         c.body.appendChild(el('label', { class: 'settings-row' }, el('span', { text: 'Set-user-ID search' }), suid,
           el('span', { class: 'muted small', text: 'The slowest step on a big disk' })));
+        c.body.appendChild(el('label', { class: 'settings-row' }, el('span', { text: 'Compare programs with their packages' }), packages,
+          el('span', { class: 'muted small', text: 'Reads every installed program and library once per scan' })));
         c.body.appendChild(b.note);
         c.body.appendChild(el('div', { class: 'item-actions' }, b.button));
       }
@@ -3161,6 +3242,7 @@
     var timer = null;
     var drafts = {};
     var closeError = {};
+    var normalError = {};
     var confirming = {};
     var openFix = {};
 
@@ -3173,12 +3255,35 @@
       return load();
     }
 
+    // take puts new data in place. A first click on "confirm" was about what
+    // was shown then, so it does not count for items that have changed.
+    function take(d) {
+      if (data && JSON.stringify((d || {}).seen) !== JSON.stringify(data.seen)) confirming = {};
+      data = d || {};
+    }
+
+    // refused reloads after a decision that did not go through, and says why
+    // next to where it was made, or on top if the incident is gone.
+    function refused(inc, errors) {
+      return function (err) {
+        if (!cur()) return;
+        if (err.status !== 409 && err.status !== 404) { fail(err); return; }
+        var why = err.status === 404 ? 'the incident changed after it was shown' : err.message;
+        var msg = 'Nothing was accepted or closed: ' + why + '. The page now shows the latest scans.';
+        return reload().then(function () {
+          if (!cur()) return;
+          if ((data.incidents || []).some(function (i) { return i.id === inc.id; })) errors[inc.id] = msg;
+          else errText = msg;
+          draw();
+        }).catch(fail);
+      };
+    }
+
     function load() {
       // The hosts tell an empty list apart from nothing scanned yet.
       return Promise.all([api('/api/incidents'), loadHosts().catch(function () {})]).then(function (got) {
-        var d = got[0];
         if (!cur()) return;
-        data = d || {};
+        take(got[0]);
         var incs = data.incidents || [];
         if (!Object.keys(incidentOpen).some(function (id) { return incs.some(function (i) { return i.id === id; }); }) && incs.length) incidentOpen[incs[0].id] = true;
         draw();
@@ -3294,6 +3399,47 @@
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     }
 
+    // loginBox shows who logged in around the incident: the likeliest way in.
+    var logins = {};
+    function loginBox(inc) {
+      var got = logins[inc.id];
+      if (!got) {
+        got = logins[inc.id] = { busy: true };
+        api('/api/incidents/' + encodeURIComponent(inc.id) + '/logins').then(function (d) {
+          logins[inc.id] = d;
+          if (cur()) draw();
+        }, function (err) {
+          logins[inc.id] = { error: err.message };
+          if (cur()) draw();
+        });
+      }
+      var head = el('h3', { text: 'SSH logins around this time' });
+      if (got.busy) return el('div', null, head, el('p', { class: 'muted small', text: 'Loading…' }));
+      if (got.error) return el('div', null, head, el('p', { class: 'muted small', text: got.error }));
+      var hosts = got.hosts || [];
+      if (!hosts.length) return el('div', null, head, el('p', { class: 'muted small', text: 'These scans have no login data. Scan the hosts again to collect it.' }));
+      return el('div', { class: 'incident-logins' }, head,
+        el('p', { class: 'muted small', text: 'Who logged in before this was first seen. Ordinary logins are listed too. The times are from the host’s own log, which an intruder with root can change.' }),
+        hosts.map(function (h) {
+          var rows = h.logins || [];
+          var span = h.after ? 'between the scans of ' + fmtTime(h.after) + ' and ' + fmtTime(h.before) : 'before the first scan, ' + fmtTime(h.before);
+          return el('div', { class: 'login-host' },
+            el('div', { class: 'small' }, el('a', { class: 'mono', href: hostHref(h.target), text: String(h.target) }),
+              el('span', { class: 'muted', text: ' · ' + span + (h.log_from ? ' · log starts ' + fmtTime(h.log_from) : '') })),
+            h.note ? el('p', { class: 'muted small', text: 'Note: ' + String(h.note) + '.' }) : null,
+            rows.length ? el('ul', { class: 'login-list' }, rows.map(function (l) {
+              return el('li', { class: 'small' },
+                el('span', { class: 'mono', text: String(l.user) + ' from ' + String(l.address) }), ' ',
+                (l.why || []).map(function (w) { return [el('span', { class: 'chip', text: String((got.reasons || {})[w] || w) }), ' ']; }),
+                el('div', { class: 'muted', text: (l.method === 'publickey' ? 'SSH key' : String(l.method)) + ' · ' + plural(l.count, 'login') +
+                  (l.count > 1 ? ', ' + fmtTime(l.first) + ' to ' + fmtTime(l.last) : ', ' + fmtTime(l.last)) }),
+                l.key ? el('div', { class: 'muted mono', text: String(l.key) }) : null);
+            })) : el('p', { class: 'muted small', text: h.note && !h.log_from ? 'So who logged in is not known.' : 'No SSH logins in that time.' }),
+            h.omitted ? el('p', { class: 'muted small', text: 'And ' + h.omitted + ' more.' }) : null,
+            h.failures ? el('p', { class: 'muted small', text: 'The whole log also has ' + plural(h.failures, 'wrong password') + ' from ' + (h.addresses === 1 ? '1 address' : (h.addresses || 0) + (h.addresses >= 20000 ? ' or more' : '') + ' addresses') + '.' }) : null);
+        }));
+    }
+
     function timeline(inc) {
       var story = (data.stories || {})[inc.id] || {};
       var meaning = {};
@@ -3306,8 +3452,10 @@
         var k = [e.source, e.kind, e.key, e.title].join('\u0000');
         var r = byKey[k];
         // The AI names a repeated event by its first occurrence.
-        if (!r) { r = byKey[k] = { e: e, step: ((data.steps || {})[inc.id] || [])[i], hosts: [], gone: 0, events: 0, last: e.seen, meaning: meaning[i] || '', unrelated: !!unrelated[i] }; rows.push(r); }
+        if (!r) { r = byKey[k] = { e: e, step: ((data.steps || {})[inc.id] || [])[i], seen: {}, hosts: [], gone: 0, events: 0, last: e.seen, meaning: meaning[i] || '', unrelated: !!unrelated[i] }; rows.push(r); }
         if (r.hosts.indexOf(e.target) < 0) r.hosts.push(e.target);
+        var step = ((data.steps || {})[inc.id] || [])[i];
+        r.seen[step] = (((data.seen || {})[inc.id] || {}).items || {})[step];
         r.events++;
         if (e.gone) r.gone++;
         r.last = e.seen;
@@ -3339,11 +3487,14 @@
             onclick: function () {
               if (!confirming[r.step]) { confirming[r.step] = true; draw(); return; }
               delete confirming[r.step];
-              post(inc, 'normal', { step: r.step }).then(reload).catch(fail);
+              delete normalError[inc.id];
+              delete closeError[inc.id];
+              post(inc, 'normal', { step: r.step, seen: r.seen }).then(reload).catch(refused(inc, normalError));
             } }) : null);
       }));
       var more = rows.length - limit;
-      return el('div', null, ol,
+      return el('div', null,
+        normalError[inc.id] ? el('div', { class: 'warn-banner', role: 'alert', text: normalError[inc.id] }) : null, ol,
         more > 0 ? el('button', { class: 'btn btn-small', type: 'button', text: 'Show ' + plural(more, 'more event'), onclick: function () { shown[inc.id] = true; draw(); } }) : null,
         inc.omitted ? el('p', { class: 'muted small', text: plural(inc.omitted, 'later event') + ' left out of this view.' }) : null);
     }
@@ -3411,8 +3562,12 @@
       function closeAs(kind) {
         if (confirming[inc.id] !== kind) { confirming[inc.id] = kind; delete closeError[inc.id]; draw(); return; }
         delete confirming[inc.id];
-        post(inc, 'close', { status: kind, note: note.value }).then(function () { delete drafts[inc.id]; return reload(); }, function (err) {
+        delete normalError[inc.id];
+        var body = { status: kind, note: note.value };
+        if (kind === 'false_alarm') body.seen = (data.seen || {})[inc.id];
+        post(inc, 'close', body).then(function () { delete drafts[inc.id]; return reload(); }, function (err) {
           if (err.status === 401) { showAuthScreen(); return; }
+          if (kind === 'false_alarm' && (err.status === 409 || err.status === 404)) return refused(inc, closeError)(err);
           closeError[inc.id] = err.message; draw();
         });
       }
@@ -3500,6 +3655,7 @@
           el('h3', { text: 'Timeline' }),
           el('p', { class: 'muted small', text: 'Times are when a scan first saw each event, not when it happened.' }),
           timeline(inc),
+          loginBox(inc),
           investigationBox('incident:' + inc.id, { incident: inc.id }),
           respondBox(inc),
           reportBar(inc),
@@ -3521,7 +3677,7 @@
         return;
       }
       if (!incs.length) {
-        list.appendChild(el('div', { class: 'alerts-summary all-clear', text: 'No incidents. No alerts or new changes share a clue across your hosts.' }));
+        list.appendChild(el('div', { class: 'alerts-summary all-clear', text: 'No incidents. No alerts or new changes share a clue, and no host has several serious alerts at once.' }));
         list.appendChild(el('p', { class: 'empty-note' }, 'Single alerts are on the ', el('a', { href: '#/alerts', text: 'Alerts' }), ' page.'));
         commonNote();
         closedList();
@@ -3551,7 +3707,7 @@
     function onFocus() {
       if (!cur()) { window.removeEventListener('focus', onFocus); return; }
       api('/api/incidents').then(function (d) {
-        if (cur() && data && JSON.stringify(d) !== JSON.stringify(data)) { data = d; draw(); }
+        if (cur() && data && JSON.stringify(d) !== JSON.stringify(data)) { take(d); draw(); }
       }, function () {});
     }
     window.addEventListener('focus', onFocus);
@@ -3588,6 +3744,42 @@
 
   function sevClass(s) {
     return SEVERITIES.indexOf(String(s)) >= 0 ? String(s) : 'unknown';
+  }
+
+  // What one installation changed is shown together: the same grouping as
+  // InstallGroups in internal/baseline/install.go. Of gives a thing's group and
+  // package, or null. A change alone is not a group.
+  function installGroups(list, of) {
+    var by = {}, out = [];
+    list.forEach(function (x) {
+      var o = of(x);
+      if (!o || !o.group) return;
+      var id = String(o.key || '') + '|' + o.group;
+      if (!by[id]) { by[id] = { id: id, group: String(o.group), members: [], count: {} }; out.push(by[id]); }
+      by[id].members.push(x);
+      by[id].count['p:' + o.pkg] = (by[id].count['p:' + o.pkg] || 0) + 1;
+    });
+    out = out.filter(function (g) { return g.members.length > 1; });
+    out.forEach(function (g) {
+      g.packages = Object.keys(g.count).sort(function (a, b) { return g.count[b] - g.count[a] || (a < b ? -1 : 1); }).map(function (k) { return k.slice(2); });
+      var p = g.packages;
+      var names = p.length > 4 ? p.slice(0, 3).join(', ') + ' and ' + (p.length - 3) + ' more packages' : p.join(', ');
+      g.title = g.group === 'kernel-modules' ? 'Newly loaded kernel modules from ' + names : 'Installed or updated ' + names;
+    });
+    return out;
+  }
+
+  function installOf(f, key) {
+    var ev = f.evidence || {};
+    return f.baseline_status === 'new' && ev.install_group ? { key: key, group: ev.install_group, pkg: ev.from_package } : null;
+  }
+
+  var INSTALL_NOTE = 'Each program, service and file here has exactly the content its package holds, by the host\'s own package records, and nothing here is a detection or rated high. ' +
+    'Kernel modules and accounts are matched by name. That does not show who installed it: check that you know the packages.';
+
+  function packageList(g) {
+    return el('p', { class: 'install-packages' }, el('span', { class: 'muted small', text: g.packages.length === 1 ? 'Package: ' : 'Packages: ' }),
+      g.packages.map(function (p) { return el('span', { class: 'chip mono', text: p }); }));
   }
 
   function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
@@ -3656,7 +3848,7 @@
 
   function renderFinding(f, fixes) {
     var ev = f.evidence || {};
-    var keys = Object.keys(ev).filter(function (k) { return String(ev[k]) !== ''; }).sort();
+    var keys = Object.keys(ev).filter(function (k) { return String(ev[k]) !== '' && k !== 'install_group'; }).sort();
     var sev = sevClass(f.severity);
     return el('article', { class: 'finding sev-' + sev + (f.baseline_status === 'baselined' ? ' finding-known' : '') },
       el('div', { class: 'finding-head' },
@@ -3693,7 +3885,16 @@
         }));
       box.appendChild(warn);
     }
-    active.forEach(function (f) { box.appendChild(renderFinding(f, r.fixes || {})); });
+    var installs = installGroups(active, function (f) { return installOf(f, ''); });
+    var inInstall = [];
+    installs.forEach(function (g) { inInstall = inInstall.concat(g.members); });
+    active.forEach(function (f) { if (inInstall.indexOf(f) < 0) box.appendChild(renderFinding(f, r.fixes || {})); });
+    installs.forEach(function (g) {
+      box.appendChild(el('details', { class: 'details install-findings' },
+        el('summary', { text: g.title + ': ' + plural(g.members.length, 'change') }),
+        el('p', { class: 'muted small', text: INSTALL_NOTE }), packageList(g),
+        g.members.map(function (f) { return renderFinding(f, r.fixes || {}); })));
+    });
     if (known.length) {
       box.appendChild(el('details', { class: 'details known-findings' },
         el('summary', { text: 'Known findings (' + known.length + '): accepted in the baseline' }),
@@ -4092,8 +4293,8 @@
     var set = {};
     findings.forEach(function (f) {
       var e = f.evidence || {}, c = String(f.check_id || '');
-      var v = { N1: String(e.addr) + ':' + String(e.port), A1: e.name, S1: String(e.source) + '|' + String(e.command), S2: e.name,
-        S3: e.fingerprint, S4: e.path, A2: e.path, S6: e.name, A3: e.path }[c];
+      var v = { N1: String(e.addr) + ':' + String(e.port), A1: e.name, S1: e.path || String(e.source) + '|' + String(e.command), S2: e.name,
+        S3: e.fingerprint, S4: e.path, A2: e.path, S7: e.path, S6: e.name, A3: e.path }[c];
       if (v !== undefined && v !== 'undefined') set[c + '|' + v] = true;
     });
     return set;
@@ -4242,12 +4443,12 @@
       };
     case 'files':
       return {
-        title: 'startup files', empty: 'No startup files or sudo rules were read (this needs root on the host).',
-        note: 'Files that run at every login (shell profiles), the sudo rules, and /etc/ld.so.preload. Comments and blank lines are left out.',
+        title: 'startup files', empty: 'No startup files, sudo rules or other files the system runs were read (this needs root on the host).',
+        note: 'Files that run at every login (shell profiles), the sudo rules, /etc/ld.so.preload, and other files the system runs by itself: PAM, SSH server settings, device rules, login messages, package hooks, cron script folders and at jobs. Comments and blank lines are left out.',
         cols: [['path', 'File', 'mono'], ['owner', 'Owner'], ['mode', 'Mode', 'mono'], ['lines', 'Contents', 'pre']],
         rows: list('files').map(function (f) {
           var p = String(f.path);
-          return rowOf({ path: p, owner: String(f.owner || ''), mode: String(f.mode || ''), lines: (f.lines || []).join('\n') }, isNew['S4|' + p] || isNew['A2|' + p]);
+          return rowOf({ path: p, owner: String(f.owner || ''), mode: String(f.mode || ''), lines: (f.lines || []).join('\n') }, isNew['S4|' + p] || isNew['A2|' + p] || isNew['S7|' + p] || isNew['S1|' + p]);
         })
       };
     case 'suid':

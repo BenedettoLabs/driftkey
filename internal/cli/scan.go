@@ -30,6 +30,7 @@ type scanOpts struct {
 	acceptNew  bool
 	noMemory   bool
 	noSUID     bool
+	noPackages bool
 	group      string
 	failOn     string
 	// run and asker replace the real scan and terminal in tests.
@@ -73,6 +74,7 @@ func scanCommand(g *globalOpts, o *scanOpts) *cobra.Command {
 	cmd.Flags().BoolVar(&o.acceptNew, "accept-new-host-keys", false, "trust a host seen for the first time without asking (for scripts); a changed key is still refused")
 	cmd.Flags().BoolVar(&o.noMemory, "no-memory", false, "skip the process memory checks (debugger, odd libraries, preload)")
 	cmd.Flags().BoolVar(&o.noSUID, "no-suid", false, "skip the search for set-user-id programs (the slowest step on a big disk)")
+	cmd.Flags().BoolVar(&o.noPackages, "no-packages", false, "skip comparing installed programs with their packages")
 	return cmd
 }
 
@@ -100,6 +102,9 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, hos
 	}
 	if o.noSUID {
 		cfg.Scan.SUIDSearch = false
+	}
+	if o.noPackages {
+		cfg.Scan.PackageCheck = false
 	}
 	targets, err := scanTargets(ctx, st, hosts, o.group)
 	if err != nil {
@@ -264,7 +269,8 @@ func (r report) writeText(w io.Writer) error {
 	}
 	fmt.Fprintf(&b, "%d finding(s)\n", len(r.Findings))
 	var last checks.Severity
-	for _, g := range groupFindings(r.Findings) {
+	single, installs := splitInstalls(r.Findings)
+	for _, g := range groupFindings(single) {
 		f := g[0]
 		if f.Severity != last {
 			fmt.Fprintf(&b, "\n== %s ==\n", strings.ToUpper(string(f.Severity)))
@@ -280,9 +286,40 @@ func (r report) writeText(w io.Writer) error {
 			writeEvidence(&b, f.Evidence)
 		}
 	}
+	if len(installs) > 0 {
+		fmt.Fprintf(&b, "\n== CAME WITH INSTALLED SOFTWARE ==\n%s\n", baseline.InstallNote)
+		for _, g := range installs {
+			fmt.Fprintf(&b, "\n%s\n", g.Headline())
+			for _, i := range g.Members {
+				f := r.Findings[i]
+				fmt.Fprintf(&b, "  %-6s [%s] %s\n", f.Severity, f.CheckID, f.Title)
+			}
+		}
+	}
 	r.writeTail(&b)
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// splitInstalls takes the changes that came with installed software out of the
+// findings. Members of a group index into the full list.
+func splitInstalls(findings []checks.Finding) ([]checks.Finding, []baseline.InstallGroup) {
+	groups := baseline.InstallGroups(len(findings), func(i int) (string, string) {
+		return findings[i].Evidence[baseline.EvidenceGroup], findings[i].Evidence[baseline.EvidencePackage]
+	})
+	in := map[int]bool{}
+	for _, g := range groups {
+		for _, i := range g.Members {
+			in[i] = true
+		}
+	}
+	var single []checks.Finding
+	for i, f := range findings {
+		if !in[i] {
+			single = append(single, f)
+		}
+	}
+	return single, groups
 }
 
 // groupFindings puts findings that read the same into one group, in the order
@@ -324,7 +361,7 @@ func repeats(g []checks.Finding) string {
 func writeEvidence(b *strings.Builder, evidence map[string]string) {
 	keys := make([]string, 0, len(evidence))
 	for k, v := range evidence {
-		if v != "" {
+		if v != "" && k != baseline.EvidenceGroup {
 			keys = append(keys, k)
 		}
 	}

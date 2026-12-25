@@ -79,9 +79,11 @@ make build
 
 `scan` keeps its results in a local database (see [Baselines](#baselines-and-triage)).
 It prints what it collected (processes, sockets, users, cron, systemd units,
-SSH keys) and any findings, grouped by severity.
-`--no-memory` skips the process memory checks and `--no-suid` the search for set-user-id
-programs, which is the slowest step on a big disk (`scan.memory_checks` and `scan.suid_search`
+SSH keys) and any findings, grouped by severity. What came with software installed since the
+last scan is listed together at the end, by package.
+`--no-memory` skips the process memory checks, `--no-packages` the comparison of installed
+programs with their packages, and `--no-suid` the search for set-user-id programs, which is the
+slowest step on a big disk (`scan.memory_checks`, `scan.package_check` and `scan.suid_search`
 in the config file do the same, for scheduled scans too). A scan that skipped something says so.
 It exits 0 when there
 are no findings, 2 when it reports findings, and 1 when the scan itself failed.
@@ -98,22 +100,28 @@ For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
 | P4 | T1036.004 | high | process disguised as a kernel thread (`[kworker/...]` with a real program behind it) |
 | P5 | T1059.004 | critical (low for a Python or Perl script that a systemd socket unit starts to answer each connection) | shell, nc, socat, python or perl with stdin/stdout on a network socket (not a local one) |
 | N1 | T1571 | medium (high if the program runs from /tmp, /dev/shm, /var/tmp or was deleted) | new listening port compared with the baseline |
-| S1 | T1053.003 | high | new cron entry |
+| S1 | T1053.003, T1053.002 for at | high (medium for a changed script that has no risky line) | new cron entry, a new or changed script in a cron folder (`/etc/cron.hourly` to `cron.monthly`, `/etc/periodic`), or an `at` job |
 | S2 | T1543.002 | high under /etc/systemd/system or a user directory, for generators and for risky commands, else medium; a changed packaged unit is low (medium if it now runs something from an unusual folder); a new drop-in that runs nothing is low | new or changed systemd unit, socket, path unit, drop-in or generator, by the commands in its `Exec` lines |
 | S3 | T1098.004 | high | new SSH authorized key |
 | A1 | T1136.001 | high (critical for uid 0) | new local account |
 | X1 | T1036 | low | program running that was never seen on this host |
-| S4 | T1546.004 | medium (high for risky lines) | new or changed shell startup file |
+| S4 | T1546.004 | medium (high for risky lines) | new or changed shell startup file; the unchanged copies a new account gets from `/etc/skel` are left out |
 | A2 | T1548.003 | high | new or changed sudo rules |
+| S7 | T1556.003, T1098.004, T1546 | medium; high for a risky line, and for a new line in PAM or SSH settings that runs a program or widens who may log in | new or changed file the system runs or obeys by itself: PAM rules, SSH server settings, udev rules that run a program, login message scripts, apt hooks, dnf and yum transaction actions, the startup files that new accounts get (`/etc/skel`) |
 | S5 | T1574.006 | critical | any library in `/etc/ld.so.preload` |
 | S6 | T1547.006 | medium (high if unsigned or out of tree) | new kernel module |
+| S8 | T1554 | critical for programs and libraries that guard logins or show what runs (`sshd`, `sudo`, PAM modules, `ps`, libc); high for others; medium when dpkg was told to use another file, and for more than ten at once, except scripts and what services run now | installed program, shared library or PAM module whose content differs from the hash in the host's dpkg, rpm or apk records |
+| S9 | T1036.005 | medium; high for a login module (PAM), a hidden name, or the name of a program like `sshd`; high or critical when a packaged command now leads to such a file | program in the system's `bin` or `sbin` folders, or PAM module, that no package installed |
 | A3 | T1548.001 | high | set-user-id program in a temporary, home or hidden folder, or a new one anywhere |
 | P6 | T1055.008 | high on sshd, sudo and similar; medium; low for gdb and strace | process with a debugger attached |
 | P7 | T1055.001 | high (medium or low for runtimes, venvs and deploys) | process with a library loaded from a deleted file, a temporary or hidden folder, or memory |
 | P8 | T1574.006 | high (low for jemalloc and similar) | process started with `LD_PRELOAD` or `LD_AUDIT` in its own environment |
 | P9 | T1564, T1564.013 | critical | process hidden by a mount over its `/proc` entry, or in a cgroup but missing from the `/proc` listing (needs root and the host's PID namespace; a kernel rootkit that also blocks opening it by number is not detected) |
+| L1 | T1110 | critical when at least 10 were for the account that got in, and either 20 or more over 3 or more names, or 50 or more from a public address; high; medium for fewer than 20 on one name, for the same few again and again, and from a private address that was mostly trying other accounts | SSH login with a password after at least 10 wrong ones from the same address (last 7 days of the log) |
+| L2 | T1070.002, T1070.003, T1562.001 | high for a log or the systemd journal; medium for shell history, `auditd`, `rsyslog` and `syslog-ng` | shell history or a system log that is a link to `/dev/null`, or a logging service that is masked, or stopped though it should run |
+| L3 | T1070.002 | high for an open SSH session missing from the records; medium when the records from its time are gone altogether, or are overwritten with zeros | login records that were erased: someone is logged in over SSH and `/var/log/wtmp` has no trace of it, or records in it hold only zeros |
 
-P1-P9, S5 and A3's folder rule look at one scan. N1, S1-S4, S6, A1, A2, X1 and new
+L1, L2, L3, P1-P9, S5, S8, S9 and A3's folder rule look at one scan. N1, S1-S4, S6, S7, A1, A2, X1 and new
 set-user-id programs compare the scan with the host's baseline, so they only appear once a
 baseline exists.
 
@@ -132,16 +140,18 @@ summaries and findings are kept.
    temporary or deleted files, wait for review as `pending`; high and critical findings start
    as `suspicious`. Add `--review-all` to review every item yourself instead.
 2. **Triage** (the dashboard calls this Baseline). `driftkey triage <host>` asks, in plain English, whether each pending item is
-   expected: yes, no (suspicious), skip, or accept all remaining of that kind. Decisions are
+   expected: yes, no (suspicious), skip, or accept all remaining of that kind. What came with
+   installed software is asked about once, by package, before the rest. Decisions are
    saved as you go. `--list` prints what is pending; `--accept-all` accepts everything
    except high-risk items (high and critical findings, and anything flagged suspicious),
-   which you must answer one by one.
+   which you must answer one by one. `--suspicious` goes through what is held as suspicious,
+   also what you marked yourself, for when it turns out to be expected.
 3. **Normal scans.** Once a host has accepted items, later scans are compared with the
    baseline. New items raise N1, S1-S3, A1 or X1 and wait for review; high-risk ones (a new
    cron job, account, SSH key or system service) start `suspicious` and are reported on every
-   scan until you mark them normal or they are gone. Undecided items that disappear leave the
-   review list. Items you marked
-   suspicious keep being reported. Findings you accepted are shown apart as
+   scan until you mark them normal (on the dashboard or with `driftkey triage --suspicious
+   <host>`) or they are gone. Undecided items that disappear leave the review list. Items you
+   marked suspicious keep being reported. Findings you accepted are shown apart as
    "Known/accepted" and are not counted. Accepted items that disappeared are listed as
    removed (informational) and leave the baseline.
 
@@ -182,6 +192,8 @@ you name the environment variable that holds one.
   the baseline counts, what disappeared since the baseline, and the processes as a table or a tree.
 - **Incidents**: the place to start. Read what happened, run checks, work the
   response checklist, then close it as resolved or a false alarm.
+  "This is normal" and a false alarm accept only what the page showed: if a scan changed any
+  of it since (or, for a false alarm, added to it), nothing is accepted and the page says why.
 - **Alerts**: detections that are not part of an incident.
 - **Baseline**: after a host's first (deep) scan, go through what is on the machine in plain English
   and mark each item "This is normal" or "Suspicious". "Mark all normal" never touches high or
@@ -242,12 +254,20 @@ Alpine and Debian (mostly arm64). See the
 
 `driftkey incidents` (and the dashboard's **Incidents** page) links alerts and unreviewed
 changes that share a clue: the same SSH key, file hash, remote address, program or account,
-and then adds other alerts that turned up on the same host at about the same time. Time on one
-host alone does not start an incident: at least two things must share a clue. One attacker's key on three hosts
+and then adds other alerts that turned up on the same host at about the same time. Without
+a shared clue, only a critical alert and another serious one on the same host, within a day of
+each other or both on its first scan, make an incident. One attacker's key on three hosts
 and the reverse shell started on one of them an hour later become one incident with a
 timeline. Driftkey does the linking itself, without AI. It leaves out what was already on a
 host at its first scan unless it is serious, and a change that appears on most of a fleet of
 10 or more hosts at once (usually a planned rollout) is listed instead of linked.
+Each incident also lists the **SSH logins around that time**: who logged in between the last scan
+that did not see it and the first that did, from the host's own log. Logins stand out when they
+came after many wrong passwords, used a key or an address that is part of the incident, or were
+the first from their address in the log. The report, the AI story and `get_incident` have them
+too, and a sweep for an address, account or key also searches the logins. Driftkey stores account
+names, addresses and key fingerprints of logins with each scan for this.
+
 With AI set up, `driftkey incidents --story <id>` or **Tell the story with AI** explains what
 most likely happened, how it spread and what to check first.
 `driftkey incidents --report <id> > report.md` (or **Download report draft**) writes a draft

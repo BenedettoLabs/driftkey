@@ -22,6 +22,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/BenedettoLabs/driftkey/internal/ai"
+	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/config"
 	"github.com/BenedettoLabs/driftkey/internal/fleet"
@@ -110,7 +111,7 @@ func New(o Options) *mcp.Server {
 	add(h, s, &mcp.Tool{Name: "list_hosts", Title: "List hosts", Annotations: read,
 		Description: "Scanned hosts with their last scan time, open alerts, worst severity and items waiting for review. Filter by group, or to hosts with alerts."}, h.listHosts)
 	add(h, s, &mcp.Tool{Name: "get_host", Title: "Host details", Annotations: read,
-		Description: "One host: its details, open alerts with evidence, and the items waiting for review or held as suspicious."}, h.getHost)
+		Description: "One host: its details, open alerts with evidence, the items waiting for review or held as suspicious, and which of those came with installed software (same install_group)."}, h.getHost)
 	add(h, s, &mcp.Tool{Name: "search_fleet", Title: "Search the fleet", Annotations: read,
 		Description: searchDescription()}, h.search)
 	add(h, s, &mcp.Tool{Name: "sweep_indicators", Title: "Sweep for indicators", Annotations: read,
@@ -118,7 +119,7 @@ func New(o Options) *mcp.Server {
 	add(h, s, &mcp.Tool{Name: "list_incidents", Title: "List incidents", Annotations: read,
 		Description: "Incidents: alerts and new changes Driftkey linked across hosts by a shared clue (same SSH key, file hash, address, program or account) or by time on one host. Most serious first."}, h.listIncidents)
 	add(h, s, &mcp.Tool{Name: "get_incident", Title: "Incident details", Annotations: read,
-		Description: "One incident by ID (or the start of it): hosts, the clues that link them, the timeline of events, and the saved AI story if there is one."}, h.getIncident)
+		Description: "One incident by ID (or the start of it): hosts, the clues that link them, the timeline of events, the SSH logins on each host around that time (why says what makes one stand out; ordinary logins are listed too), and the saved AI story if there is one."}, h.getIncident)
 	add(h, s, &mcp.Tool{Name: "incident_report", Title: "Incident report draft", Annotations: read,
 		Description: "A draft incident report in Markdown for one incident: summary, hosts, timeline, defanged indicators, next steps and open questions. For a person to complete and share."}, h.incidentReport)
 	add(h, s, &mcp.Tool{Name: "case_indicators", Title: "Case summary and indicators", Annotations: read,
@@ -526,6 +527,7 @@ type alertRow struct {
 	Severity  string            `json:"severity"`
 	Title     string            `json:"title"`
 	Check     string            `json:"check"`
+	Basis     string            `json:"basis"`
 	Technique string            `json:"attack_technique,omitempty"`
 	FirstSeen time.Time         `json:"first_seen"`
 	Status    string            `json:"review_status,omitempty"`
@@ -539,6 +541,9 @@ type itemRow struct {
 	Status    string            `json:"review_status"`
 	Data      map[string]string `json:"data,omitempty"`
 	FirstSeen time.Time         `json:"first_seen,omitzero"`
+	// FromPackage and InstallGroup are set when the item came with a package.
+	FromPackage  string `json:"from_package,omitempty"`
+	InstallGroup string `json:"install_group,omitempty"`
 }
 
 const maxHostItems = 300
@@ -571,12 +576,15 @@ func (h *handlers) getHost(ctx context.Context, in getHostInput) (outcome, error
 		Open   []alertRow `json:"open_alerts"`
 		Review []itemRow  `json:"waiting_for_review_or_suspicious"`
 		More   int        `json:"items_not_shown,omitempty"`
+		// Installs sums up what came with installed software.
+		Installs    []baseline.InstallGroup `json:"came_with_installed_software,omitempty"`
+		InstallNote string                  `json:"about_installed_software,omitempty"`
 	}{hostRow: hostRow{Host: hs.Target, Hostname: hs.Hostname, Release: hs.Release, LastScan: hs.LastScanAt, Alerts: hs.ActiveFindings,
 		Worst: hs.MaxSeverity, NeedsReview: hs.NeedsReview, Groups: memberOf[hs.Target]}, Kernel: hs.Kernel, Open: []alertRow{}, Review: []itemRow{}}
 	for _, a := range alerts {
 		if a.Target == hs.Target {
 			out.Open = append(out.Open, alertRow{Key: a.Key, Severity: string(a.Severity), Title: a.Title, Check: a.CheckID, Technique: a.Technique,
-				FirstSeen: a.FirstSeen, Status: a.BaselineStatus, Evidence: a.Evidence})
+				Basis: baseline.Basis(checks.Finding{CheckID: a.CheckID, Evidence: a.Evidence}), FirstSeen: a.FirstSeen, Status: a.BaselineStatus, Evidence: a.Evidence})
 		}
 	}
 	sort.SliceStable(out.Open, func(i, j int) bool {
@@ -600,10 +608,23 @@ func (h *handlers) getHost(ctx context.Context, in getHostInput) (outcome, error
 		}
 		r := itemRow{Kind: it.Kind, Key: it.Key, What: it.Label, Status: it.Status, FirstSeen: times[it.FirstSeenScan]}
 		_ = json.Unmarshal(it.Data, &r.Data)
+		if in := baseline.ParseInstall(it.Install); in != nil && it.Status == store.StatusPending {
+			r.FromPackage, r.InstallGroup = in.Package, in.Group
+		}
 		if c := r.Data["content"]; len(c) > 2000 {
 			r.Data["content"] = c[:2000] + "…"
 		}
 		out.Review = append(out.Review, r)
+	}
+	out.Installs = baseline.InstallGroups(len(items), func(i int) (string, string) {
+		in := baseline.ParseInstall(items[i].Install)
+		if in == nil || items[i].Status != store.StatusPending {
+			return "", ""
+		}
+		return in.Group, in.Package
+	})
+	if len(out.Installs) > 0 {
+		out.InstallNote = baseline.InstallNote
 	}
 	sum := fmt.Sprintf("%s: %s, %s to review", hs.Target, plural(len(out.Open), "open alert"), plural(len(out.Review)+out.More, "item"))
 	return outcome{data: out, summary: sum, logged: map[string]any{"host": hs.Target}}, nil
@@ -712,8 +733,12 @@ func (h *handlers) getIncident(ctx context.Context, in incidentInput) (outcome, 
 	}
 	out := struct {
 		incident.Incident
-		Story any `json:"ai_story,omitempty"`
+		Story  any                   `json:"ai_story,omitempty"`
+		Logins []incident.HostLogins `json:"ssh_logins,omitempty"`
 	}{Incident: inc}
+	if out.Logins, err = scan.IncidentLogins(ctx, h.o.Store, inc); err != nil {
+		return outcome{}, err
+	}
 	if story != nil {
 		out.Story = story
 	}

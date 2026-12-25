@@ -32,6 +32,8 @@ type IncidentInput struct {
 	// Status is "open", "resolved" or "false_alarm", with the person's note.
 	Status string
 	Note   string
+	// Logins are the SSH logins around the incident, per host.
+	Logins []incident.HostLogins
 	// Rounds are the follow-up checks that ran.
 	Rounds []CheckRound
 	// Done names the things the person ticked off as dealt with.
@@ -195,6 +197,8 @@ func IncidentMarkdown(in IncidentInput) string {
 		w("\n%d later events are not in this report.\n", inc.Omitted)
 	}
 	b.WriteString("\n")
+
+	loginSection(w, in.Logins, val)
 
 	if !in.HostCase {
 		w("## Indicators\n\nShared between events of this incident. Values are defanged (hxxp, [.]) so they are not clickable.\n\n")

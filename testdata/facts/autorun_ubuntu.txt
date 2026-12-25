@@ -1,0 +1,23 @@
+DKMARK DKu
+DKu FILE /etc/pam.d/common-session
+#DK cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc 1250 root:644
+session [default=1] pam_permit.so
+session requisite pam_deny.so
+session required pam_unix.so
+DKu FILE /etc/ssh/sshd_config
+#DK cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc 1250 root:644
+Include /etc/ssh/sshd_config.d/*.conf
+UsePAM yes
+Subsystem	sftp	/usr/lib/openssh/sftp-server
+DKu FILE /etc/update-motd.d/10-help-text
+#DK cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc 1250 root:644
+#!/bin/sh
+printf "\n"
+printf " * Documentation:  https://help.ubuntu.com\n"
+DKu FILE /etc/cron.daily/dpkg
+#DK cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc 1250 root:644
+#!/bin/sh
+if [ -d /run/systemd/system ]; then
+exit 0
+fi
+/usr/libexec/dpkg/dpkg-db-backup

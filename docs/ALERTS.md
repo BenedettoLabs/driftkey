@@ -46,7 +46,8 @@ driftkey alerts test
 
 ## What is sent
 
-Host name, severity, check ID, finding title, and the AI's summary if the
+Host name, severity, check ID, finding title, the package a change came with (what one
+installation changed is one line in email and chat), and the AI's summary if the
 schedule asks the AI. A webhook also gets each finding's ATT&CK technique, scan ID
 and a stable key. With `evidence: true` it gets the finding's **evidence** too,
 such as command lines, file paths and addresses. Common kinds of secrets are
@@ -56,7 +57,7 @@ in the dashboard turns it off. No other collected data is sent.
 
 A webhook receives `{"schema_version": 1, "subject": "...", "hosts": [{"host",
 "findings": [{"severity", "check_id", "title", "technique", "technique_name",
-"evidence", "scan_id", "finding_key"}], "ai_summary"}]}`. Fields with nothing to
+"evidence", "scan_id", "finding_key", "from_package", "install_group"}], "ai_summary"}]}`. Fields with nothing to
 say are left out. The new fields mean the same as in the
 [event schema](AUTOMATION.md#events-schema-version-1), and `finding_key` is the
 same as there, so you can deduplicate across both. With `secret_env` set, the header

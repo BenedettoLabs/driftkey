@@ -17,6 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/BenedettoLabs/driftkey/internal/baseline"
+	"github.com/BenedettoLabs/driftkey/internal/checks"
 )
 
 // Limits.
@@ -262,7 +265,7 @@ func Clues(s Signal) []Clue {
 	// Every host of a distribution has the same copy of its programs, so
 	// a hash of one links only when the finding is serious.
 	stock := systemPath(ev["exe"]) || systemPath(ev["path"]) || systemPath(ev["file"])
-	if h := strings.ToLower(ev["sha256"]); len(h) == 64 && h != emptySHA && (!stock || Rank(s.Severity) >= Rank("high")) {
+	if h := strings.ToLower(ev["sha256"]); len(h) == 64 && h != emptySHA && ev["same_as"] == "" && (!stock || Rank(s.Severity) >= Rank("high")) {
 		add(ClueSHA256, h)
 	}
 	switch s.Source {
@@ -282,6 +285,9 @@ func Clues(s Signal) []Clue {
 					addAddr(host)
 				}
 			}
+		}
+		if s.Kind == "L1" {
+			addAddr(ev["address"])
 		}
 		text(ev["cmdline"])
 		text(ev["parent_cmdline"])
@@ -505,6 +511,12 @@ func Build(signals []Signal, fleet int) ([]Incident, []Link) {
 		}
 		out = append(out, assemble(signals, idx, clues, shared))
 	}
+	for _, idx := range seriousTogether(signals, func(i int) bool {
+		s := signals[i]
+		return !inInc[i] && !Widespread(len(same[[3]string{s.Source, s.Kind, s.Key}]), fleet)
+	}) {
+		out = append(out, assemble(signals, idx, clues, shared))
+	}
 	ids := map[string]bool{}
 	for i := range out {
 		for n := 2; ids[out[i].ID]; n++ {
@@ -527,6 +539,66 @@ func Build(signals []Signal, fleet int) ([]Incident, []Link) {
 		out = out[:MaxIncidents]
 	}
 	return out, common
+}
+
+// seriousTogether groups what no clue links but belongs in front of a person
+// as one: a critical detection and at least one more serious detection of
+// something else, on the same host within Window of the first. Those of a
+// host's first scan form a group of their own, since when they happened is
+// unknown. Free reports the signals that may be used.
+func seriousTogether(signals []Signal, free func(int) bool) [][]int {
+	type group struct {
+		target   string
+		baseline bool
+	}
+	var order []group
+	serious := map[group][]int{}
+	about := map[string][]int{}
+	for i, s := range signals {
+		if !free(i) {
+			continue
+		}
+		about[s.Thing()] = append(about[s.Thing()], i)
+		if s.Source != "finding" || Rank(s.Severity) < Rank("high") {
+			continue
+		}
+		g := group{s.Target, s.Baseline}
+		if serious[g] == nil {
+			order = append(order, g)
+		}
+		serious[g] = append(serious[g], i)
+	}
+	var out [][]int
+	used := map[string]bool{}
+	for _, g := range order {
+		idx := serious[g]
+		sort.SliceStable(idx, func(a, b int) bool { return signals[idx[a]].Seen.Before(signals[idx[b]].Seen) })
+		for len(idx) > 0 {
+			n := 1
+			for n < len(idx) && (g.baseline || !signals[idx[n]].Seen.After(signals[idx[0]].Seen.Add(Window))) {
+				n++
+			}
+			var things []string
+			critical := false
+			for _, i := range idx[:n] {
+				if t := signals[i].Thing(); !used[t] {
+					used[t] = true
+					things = append(things, t)
+					critical = critical || Rank(signals[i].Severity) >= Rank("critical")
+				}
+			}
+			if critical && len(things) > 1 {
+				// With each detection goes the change it is about.
+				var all []int
+				for _, t := range things {
+					all = append(all, about[t]...)
+				}
+				out = append(out, all)
+			}
+			idx = idx[n:]
+		}
+	}
+	return out
 }
 
 func assemble(signals []Signal, idx []int, clues [][]Clue, shared map[Clue]bool) Incident {
@@ -665,17 +737,23 @@ func assemble(signals []Signal, idx []int, clues [][]Clue, shared map[Clue]bool)
 	return inc
 }
 
-// title names an incident by its strongest link.
+// title names an incident on several hosts by the link between them, and any
+// other by its most telling event.
 func title(inc Incident) string {
 	hosts := len(inc.Hosts)
-	if len(inc.Links) == 0 {
-		return strconv.Itoa(len(inc.Events)) + " linked alerts on " + inc.Hosts[0]
+	// A file's hash says nothing to a reader.
+	if hosts == 1 || len(inc.Links) == 0 || inc.Links[0].Type == ClueSHA256 {
+		where := " on " + inc.Hosts[0]
+		if hosts > 1 {
+			where = " on " + strconv.Itoa(hosts) + " hosts"
+		}
+		if n := len(inc.Members()) - 1; n > 0 {
+			where = ", and " + strconv.Itoa(n) + " more" + where
+		}
+		return leadTitle(inc.Members()) + where
 	}
 	l := inc.Links[0]
-	where := "on " + inc.Hosts[0]
-	if hosts > 1 {
-		where = "on " + strconv.Itoa(hosts) + " hosts"
-	}
+	where := "on " + strconv.Itoa(hosts) + " hosts"
 	v := l.Value
 	if len(v) > 60 {
 		v = v[:57] + "..."
@@ -683,8 +761,6 @@ func title(inc Incident) string {
 	switch l.Type {
 	case ClueSSHKey:
 		return "The same SSH key was added " + where
-	case ClueSHA256:
-		return "The same file content " + where + " (" + v[:12] + ")"
 	case ClueAddress:
 		return "Activity involving " + v + " " + where
 	case ClueProgram:
@@ -695,6 +771,25 @@ func title(inc Incident) string {
 		return "The account " + v + " appeared " + where
 	}
 	return "Linked alerts " + where
+}
+
+// leadTitle is the title of the event that says most about an incident: the
+// most severe, a detection before something that is only new, then the first.
+func leadTitle(events []Event) string {
+	best, score := "Linked alerts", -1
+	for _, e := range events {
+		n := 2 * Rank(e.Severity)
+		if e.Source == "finding" && !baseline.IsDrift(checks.Finding{CheckID: e.Kind, Evidence: e.Evidence}) {
+			n++
+		}
+		if n > score && e.Title != "" {
+			best, score = e.Title, n
+		}
+	}
+	if r := []rune(best); len(r) > 120 {
+		best = string(r[:117]) + "..."
+	}
+	return best
 }
 
 type span struct{ start, end time.Time }

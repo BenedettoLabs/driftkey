@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,6 +68,8 @@ type Item struct {
 	DecidedAt     time.Time       `json:"decided_at,omitzero"`
 	DecidedBy     string          `json:"decided_by,omitempty"`
 	Note          string          `json:"note,omitempty"`
+	// Install is the package that brought the item, if known.
+	Install json.RawMessage `json:"install,omitempty"`
 }
 
 // ScanRecord is a stored scan.
@@ -98,6 +102,8 @@ const (
 	OpUpdate Op = "update"
 	// OpRepend refreshes label and data and reopens the decision.
 	OpRepend Op = "repending"
+	// OpAlone forgets which installation an item came with.
+	OpAlone Op = "alone"
 	// OpDelete removes the item.
 	OpDelete Op = "delete"
 )
@@ -110,6 +116,8 @@ type ItemOp struct {
 	Label  string
 	Data   json.RawMessage
 	Status string
+	// Install is kept by OpInsert and OpRepend; OpUpdate leaves it as it is.
+	Install json.RawMessage
 }
 
 // ScanInput describes a scan to record.
@@ -235,16 +243,18 @@ func applyOp(ctx context.Context, tx *sql.Tx, hostID, scanID int64, op ItemOp) e
 		// A scan's own verdict (pending, or suspicious by default) is not
 		// an analyst decision, so decided_at stays empty.
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO baseline_items(host_id, kind, key, label, data_json, status, first_seen_scan)
-			 VALUES (?,?,?,?,?,?,?) ON CONFLICT(host_id, kind, key) DO NOTHING`,
-			hostID, op.Kind, op.Key, op.Label, data, st, scanID)
+			`INSERT INTO baseline_items(host_id, kind, key, label, data_json, status, first_seen_scan, install_json)
+			 VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(host_id, kind, key) DO NOTHING`,
+			hostID, op.Kind, op.Key, op.Label, data, st, scanID, string(op.Install))
 	case OpUpdate:
 		_, err = tx.ExecContext(ctx, `UPDATE baseline_items SET label=?, data_json=? WHERE host_id=? AND kind=? AND key=?`,
 			op.Label, data, hostID, op.Kind, op.Key)
 	case OpRepend:
 		_, err = tx.ExecContext(ctx,
-			`UPDATE baseline_items SET label=?, data_json=?, status=?, decided_at=NULL, decided_by='' WHERE host_id=? AND kind=? AND key=?`,
-			op.Label, data, orDefault(op.Status, StatusPending), hostID, op.Kind, op.Key)
+			`UPDATE baseline_items SET label=?, data_json=?, status=?, decided_at=NULL, decided_by='', install_json=? WHERE host_id=? AND kind=? AND key=?`,
+			op.Label, data, orDefault(op.Status, StatusPending), string(op.Install), hostID, op.Kind, op.Key)
+	case OpAlone:
+		_, err = tx.ExecContext(ctx, `UPDATE baseline_items SET install_json='' WHERE host_id=? AND kind=? AND key=?`, hostID, op.Kind, op.Key)
 	case OpDelete:
 		_, err = tx.ExecContext(ctx, `DELETE FROM baseline_items WHERE host_id=? AND kind=? AND key=?`, hostID, op.Kind, op.Key)
 	default:
@@ -310,7 +320,7 @@ type queryer interface {
 }
 
 func queryItems(ctx context.Context, q queryer, hostID int64, status, kind string) ([]Item, error) {
-	query := `SELECT kind, key, label, data_json, status, first_seen_scan, decided_at, note, decided_by FROM baseline_items WHERE host_id = ?`
+	query := `SELECT kind, key, label, data_json, status, first_seen_scan, decided_at, note, decided_by, install_json FROM baseline_items WHERE host_id = ?`
 	args := []any{hostID}
 	if status != "" {
 		query += ` AND status = ?`
@@ -329,12 +339,15 @@ func queryItems(ctx context.Context, q queryer, hostID int64, status, kind strin
 	items := []Item{}
 	for rows.Next() {
 		var it Item
-		var data string
+		var data, install string
 		var decided sql.NullInt64
-		if err := rows.Scan(&it.Kind, &it.Key, &it.Label, &data, &it.Status, &it.FirstSeenScan, &decided, &it.Note, &it.DecidedBy); err != nil {
+		if err := rows.Scan(&it.Kind, &it.Key, &it.Label, &data, &it.Status, &it.FirstSeenScan, &decided, &it.Note, &it.DecidedBy, &install); err != nil {
 			return nil, err
 		}
 		it.Data = json.RawMessage(data)
+		if install != "" {
+			it.Install = json.RawMessage(install)
+		}
 		it.DecidedAt = nullMS(decided)
 		items = append(items, it)
 	}
@@ -418,6 +431,32 @@ type Decision struct {
 	Key    string `json:"key"`
 	Status string `json:"status"` // accepted, suspicious (or pending to undo)
 	Note   string `json:"note,omitempty"`
+	// Seen is the Fingerprint of the item the analyst looked at. When set, the
+	// item must still be the same.
+	Seen string `json:"seen,omitempty"`
+}
+
+// SeenSettled as Decision.Seen means the host had no such item waiting for a
+// decision or held as suspicious: it was gone, or already accepted.
+const SeenSettled = "settled"
+
+// Fingerprint changes when anything does that a person sees of an item before
+// deciding on it.
+func (it Item) Fingerprint() string {
+	return fingerprint(string(it.Data), it.Status, string(it.Install))
+}
+
+func fingerprint(data, status, install string) string {
+	b, _ := json.Marshal([]string{data, status, install})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:16])
+}
+
+// ErrItemChanged is returned when an item is no longer what the analyst saw.
+type ErrItemChanged struct{ Label, Host string }
+
+func (e ErrItemChanged) Error() string {
+	return fmt.Sprintf("%q on %s changed in a scan after it was shown, so it needs another look", e.Label, e.Host)
 }
 
 // ErrUnknownItem is returned when a decision names an item the host does not have.
@@ -427,8 +466,8 @@ func (e ErrUnknownItem) Error() string {
 	return fmt.Sprintf("host has no baseline item %s %q", e.Kind, e.Key)
 }
 
-// Decide applies decisions atomically: if any item is unknown nothing
-// changes. It also updates the status of the matching findings in the
+// Decide applies decisions atomically: if any item is unknown, or not
+// what the analyst saw, nothing changes. It also updates the status of the matching findings in the
 // host's latest scan.
 func (s *Store) Decide(ctx context.Context, hostID int64, ds []Decision) error {
 	for _, d := range ds {
@@ -453,6 +492,25 @@ func decide(ctx context.Context, tx *sql.Tx, hostID, latest int64, d Decision) e
 	who := ""
 	if d.Status != StatusPending {
 		decided, who = ms(time.Now()), Actor(ctx)
+	}
+	if d.Seen != "" {
+		var label, data, status, install, host string
+		err := tx.QueryRowContext(ctx, `SELECT label, data_json, status, install_json, (SELECT target FROM hosts WHERE id=host_id)
+			FROM baseline_items WHERE host_id=? AND kind=? AND key=?`,
+			hostID, d.Kind, d.Key).Scan(&label, &data, &status, &install, &host)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrUnknownItem{d.Kind, d.Key}
+		}
+		if err != nil {
+			return err
+		}
+		same := fingerprint(data, status, install) == d.Seen
+		if d.Seen == SeenSettled {
+			same = status == StatusAccepted
+		}
+		if !same {
+			return ErrItemChanged{Label: label, Host: host}
+		}
 	}
 	res, err := tx.ExecContext(ctx,
 		`UPDATE baseline_items SET status=?, decided_at=?, decided_by=?, note=? WHERE host_id=? AND kind=? AND key=?`,

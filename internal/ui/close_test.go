@@ -50,7 +50,7 @@ func TestCloseNoteTooLongChangesNothing(t *testing.T) {
 	for _, c := range []struct {
 		n, code, open int
 	}{{2001, http.StatusBadRequest, 1}, {2000, http.StatusOK, 0}} {
-		rec := do(t, h, "POST", "/api/incidents/"+id+"/close", s.Token(), testAddr, `{"status":"false_alarm","note":"`+strings.Repeat("あ", c.n)+`"}`)
+		rec := do(t, h, "POST", "/api/incidents/"+id+"/close", s.Token(), testAddr, falseAlarm(t, h, s.Token(), id, strings.Repeat("あ", c.n)))
 		if rec.Code != c.code || len(openIncidents(t, st)) != c.open {
 			t.Fatalf("%d characters: %d %s, %d open", c.n, rec.Code, rec.Body, len(openIncidents(t, st)))
 		}

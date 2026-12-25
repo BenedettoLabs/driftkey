@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/BenedettoLabs/driftkey/internal/agent"
-	"github.com/BenedettoLabs/driftkey/internal/notify"
 	"io"
 	"net/http"
 	"strconv"
@@ -15,6 +13,9 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/BenedettoLabs/driftkey/internal/agent"
+	"github.com/BenedettoLabs/driftkey/internal/baseline"
+	"github.com/BenedettoLabs/driftkey/internal/notify"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
@@ -226,7 +227,8 @@ func (s *Server) scanOne(ctx context.Context, target string, explain, first bool
 		if f.BaselineStatus != store.FindingBaselined && !seen[f.CheckID+"\x00"+f.Key+"\x00"+f.Title] {
 			out.fresh++
 			news.Findings = append(news.Findings, notify.Finding{Severity: string(f.Severity), CheckID: f.CheckID, Title: f.Title,
-				Technique: f.Technique, Evidence: f.Evidence, ScanID: res.ScanID, Key: f.Key})
+				Technique: f.Technique, Evidence: f.Evidence, ScanID: res.ScanID, Key: f.Key,
+				FromPackage: f.Evidence[baseline.EvidencePackage], InstallGroup: f.Evidence[baseline.EvidenceGroup]})
 		}
 	}
 	// Ask the AI only when something is new, so a standing alert is not
@@ -329,7 +331,10 @@ func (s *Server) pathID(r *http.Request) (int64, int, any) {
 
 func storeError(err error) (int, any) {
 	var limit *store.HostLimitError
+	var changed store.ErrItemChanged
 	switch {
+	case errors.As(err, &changed):
+		return http.StatusConflict, apiError(changed.Error())
 	case errors.As(err, &limit):
 		return http.StatusConflict, apiError(limit.Error())
 	case errors.Is(err, store.ErrNotFound):

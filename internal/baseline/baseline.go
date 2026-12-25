@@ -169,14 +169,16 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 	}
 
 	for _, wf := range f.Files {
-		add(Item{
+		it := Item{
 			// The content is data, so an edited file shows up as changed.
 			Kind:  KindFile,
 			Key:   part(wf.Path),
 			Label: wf.Path,
 			Data: map[string]string{"path": wf.Path, "sha256": wf.SHA256, "size": strconv.FormatInt(wf.Size, 10),
 				"owner": wf.Owner, "mode": wf.Mode, "content": fileContent(wf.Lines)},
-		})
+		}
+		autorunData(wf, it.Data)
+		add(it)
 	}
 
 	for _, m := range f.Modules {
@@ -221,6 +223,7 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 	for _, it := range byID {
 		out = append(out, it)
 	}
+	fromSkel(out)
 	sort.Slice(out, func(i, j int) bool {
 		if a, b := kindOrder(out[i].Kind), kindOrder(out[j].Kind); a != b {
 			return a < b
@@ -317,6 +320,9 @@ func unitData(u collect.Unit) map[string]string {
 	}
 	if u.Link != "" {
 		d["link"] = u.Link
+	}
+	if u.Alias {
+		d["alias"] = "yes"
 	}
 	return d
 }

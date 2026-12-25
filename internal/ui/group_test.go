@@ -70,3 +70,54 @@ func TestAlertGroups(t *testing.T) {
 		t.Errorf("no token: %d", rec.Code)
 	}
 }
+
+// An alert a person marked suspicious must still be acceptable later: the
+// Alerts page offers "Expected, stop alerting" on it.
+func TestSuspiciousAlertCanBeAcceptedLater(t *testing.T) {
+	ctx := context.Background()
+	s, h, st := storeServer(t)
+	base := collect.Facts{Host: collect.Host{Hostname: "web", Kernel: "Linux"}, Processes: []collect.Process{{PID: 1, Exe: "/usr/sbin/sshd"}}}
+	if _, err := scan.Process(ctx, st, scan.Meta{Target: "web", StartedAt: time.Now().Add(-time.Hour)}, base, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scan.AcceptLatest(ctx, st, "web"); err != nil {
+		t.Fatal(err)
+	}
+	f := base
+	f.Processes = append(f.Processes[:1:1], collect.Process{PID: 5, Exe: "/opt/other", Comm: "other"})
+	if _, err := scan.Process(ctx, st, scan.Meta{Target: "web", StartedAt: time.Now().Add(-time.Minute)}, f, nil); err != nil {
+		t.Fatal(err)
+	}
+	list := func() []alert {
+		var body struct{ Alerts []alert }
+		if err := json.Unmarshal(do(t, h, "GET", "/api/alerts", s.Token(), testAddr, "").Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body.Alerts
+	}
+	as := list()
+	if len(as) != 1 {
+		t.Fatalf("alerts: %+v", as)
+	}
+	decide := func(group, status string) string {
+		return strings.TrimSpace(do(t, h, "POST", "/api/alerts/decisions", s.Token(), testAddr,
+			`{"group":"`+group+`","status":"`+status+`","targets":["web"]}`).Body.String())
+	}
+	if got := decide(as[0].Group, "suspicious"); got != `{"skipped":[],"updated":["web"]}` {
+		t.Fatalf("mark suspicious: %s", got)
+	}
+	as = list()
+	t.Logf("still listed: %d, status %s", len(as), as[0].BaselineStatus)
+	if got := decide(as[0].Group, "accepted"); got != `{"skipped":[],"updated":["web"]}` {
+		t.Errorf("accept it after all: %s", got)
+	}
+	// After a new scan, too.
+	if _, err := scan.Process(ctx, st, scan.Meta{Target: "web", StartedAt: time.Now()}, f, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range list() {
+		if got := decide(a.Group, "accepted"); got != `{"skipped":[],"updated":["web"]}` {
+			t.Errorf("after a scan, %q: %s", a.Title, got)
+		}
+	}
+}

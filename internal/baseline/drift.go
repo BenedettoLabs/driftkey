@@ -24,6 +24,35 @@ const (
 	CheckSUID     = "A3"
 )
 
+// IsDrift reports a finding that only says something is new or changed, not that
+// it does what attackers do. One with a line Driftkey itself takes for an
+// attacker's is a detection.
+func IsDrift(f checks.Finding) bool {
+	ev := f.Evidence
+	if ev["risky"] != "" || RiskyFileContent(ev["content"]) ||
+		// A finding shows the content of these files as its lines.
+		(f.CheckID == CheckProfile || f.CheckID == CheckSudoers) && RiskyFileContent(ev["lines"]) || f.CheckID == CheckCron && riskyCommand(ev["command"]) ||
+		f.CheckID == CheckUnit && RiskyUnit(Item{Kind: KindUnit, Data: ev}, nil) {
+		return false
+	}
+	switch f.CheckID {
+	case CheckListener, CheckCron, CheckUnit, CheckSSHKey, CheckAccount, CheckProgram, CheckProfile, CheckModule, CheckSudoers, CheckAutorun:
+		return true
+	case CheckSUID:
+		// The same check also finds such programs in odd places.
+		return !checks.RiskySUIDDir(f.Evidence["path"])
+	}
+	return false
+}
+
+// Basis says in words, for an AI, what a finding rests on.
+func Basis(f checks.Finding) string {
+	if IsDrift(f) {
+		return "change: only new or different since the last review, which is not by itself a sign of attack"
+	}
+	return "detection: this is something attackers do"
+}
+
 // DriftCheckID returns the drift check that reports a new item of the kind,
 // or "" when the kind has none (findings have no drift check).
 func DriftCheckID(kind string) string {
@@ -59,6 +88,9 @@ func driftID(it Item) string {
 		p := it.Data["path"]
 		if p == checks.PreloadPath {
 			return ""
+		}
+		if g := AutorunGroup(p); g != "" {
+			return autorunCheck(g)
 		}
 		if isSudoers(p) {
 			return CheckSudoers
@@ -135,6 +167,11 @@ func LowRisk(it Item) bool {
 		if d["path"] == checks.PreloadPath {
 			return d["size"] == "0" || d["content"] == ""
 		}
+		if g := AutorunGroup(d["path"]); g != "" {
+			// An at job is someone's own, like a crontab line.
+			// A line of note in the login or SSH settings waits for a person too.
+			return g != GroupAtJob && d["risky"] == "" && d["runs"] == ""
+		}
 		if RiskyFileContent(d["content"]) {
 			return false
 		}
@@ -170,6 +207,7 @@ var stockCronJobs = []struct {
 	{"/etc/cron.d/e2scrub_all", regexp.MustCompile(`^test -e /run/systemd/system \|\| SERVICE_MODE=1 (/usr/lib/[a-z0-9_-]+/e2fsprogs/e2scrub_all_cron|/usr/libexec/e2fsprogs/e2scrub_all_cron|/sbin/e2scrub_all -A -r)$`)},
 	{"/etc/cron.d/sysstat", regexp.MustCompile(`^command -v debian-sa1 > /dev/null && debian-sa1 (1 1|60 2)$`)},
 	{"/etc/cron.d/popularity-contest", regexp.MustCompile(`^test -x /etc/cron\.daily/popularity-contest && /etc/cron\.daily/popularity-contest --crond$`)},
+	{"/etc/cron.d/certbot", regexp.MustCompile(`^test -x /usr/bin/certbot -a \\! -d /run/systemd/system && perl -e 'sleep int\(rand\(43200\)\)' && certbot -q renew( --no-random-sleep-on-renew)?$`)},
 	{"/etc/cron.d/php", regexp.MustCompile(`^\[ -x /usr/lib/php/sessionclean \] && if \[ ! -d /run/systemd/system \]; then /usr/lib/php/sessionclean; fi$`)},
 }
 
@@ -252,7 +290,7 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 			f.Evidence[k] = v
 		}
 	}
-	if oddFinding(it, &f) {
+	if oddFinding(it, &f) || autorunFinding(it, old, &f) {
 		return f, true
 	}
 	switch it.Kind {
@@ -270,6 +308,10 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 		f.Title = fmt.Sprintf("New scheduled job in %s: %s", d["source"], d["command"])
 		f.Detail = "A cron entry that was not in the baseline will run \"" + d["command"] + "\" as " + d["user"] + " on schedule \"" + d["schedule"] + "\". " +
 			"Attackers add cron jobs so their access survives a reboot or cleanup. If you or your tools added it, mark it as expected."
+		if d["user"] == "root" && stockCron(d["source"], d["command"]) {
+			f.Severity = checks.Low
+			f.Detail += " The line is word for word the one the distribution's own package installs."
+		}
 	case KindUnit:
 		unitFinding(&f, it, old)
 	case KindSSHKey:
@@ -290,6 +332,9 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 		if d["uid"] == "0" {
 			f.Severity = checks.Critical
 			f.Detail += " This account has user id 0, which means it has full administrator (root) powers."
+		} else if serviceAccount(d) {
+			f.Severity = checks.Low
+			f.Detail += " This one has no login shell and a system user id, as accounts have that software makes for its own service."
 		}
 	case KindFile:
 		delete(f.Evidence, "content")
@@ -317,10 +362,10 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 			f.Detail += " Its lines include a pattern attackers use (a download piped to a shell, a network redirection, a decoder, a temporary folder or a command hook)."
 		}
 	case KindModule:
-		f.Technique, f.Severity = "T1547.006", checks.Medium
+		f.Technique, f.Severity = "T1547.006", checks.Low
 		f.Title = "New kernel module loaded: " + d["name"]
 		f.Detail = "A kernel module that was not loaded in the baseline is running inside the kernel, with full control of the machine. " +
-			"New hardware, drivers and software updates load modules too; rootkits do the same to hide."
+			"New hardware, drivers, firewalls and containers load modules too; rootkits do the same to hide."
 		if strings.ContainsAny(d["taint"], "OE") {
 			f.Severity = checks.High
 			f.Detail += " The kernel marks this one as built outside the kernel tree or unsigned (" + d["taint"] + "), which ordinary distribution modules are not."
@@ -378,6 +423,9 @@ func Question(it Item) string {
 	case KindProcessExe:
 		return fmt.Sprintf("Program %s was running. Is it expected on this host?", d["exe"])
 	case KindFile:
+		if q := autorunQuestion(d); q != "" {
+			return q
+		}
 		if isSudoers(d["path"]) {
 			return fmt.Sprintf("Sudo rules in %s (owner %s). Are these rules expected?", d["path"], d["owner"])
 		}

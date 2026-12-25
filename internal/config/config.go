@@ -54,6 +54,9 @@ type Scan struct {
 	// SUIDSearch turns the search of the file systems for set-user-id
 	// programs (A3) on or off. It is the slowest step on a big disk.
 	SUIDSearch bool `yaml:"suid_search"`
+	// PackageCheck turns the comparison of installed programs with their
+	// packages (S8) on or off. It reads every program and library once.
+	PackageCheck bool `yaml:"package_check"`
 }
 
 // Store configures the local database.
@@ -78,7 +81,7 @@ func Default() *Config {
 			ConfigFiles: []string{"~/.ssh/config"},
 			KnownHosts:  "~/.local/share/driftkey/known_hosts",
 		},
-		Scan:  Scan{Timeout: 120 * time.Second, Sudo: "auto", MemoryChecks: true, SUIDSearch: true},
+		Scan:  Scan{Timeout: 120 * time.Second, Sudo: "auto", MemoryChecks: true, SUIDSearch: true, PackageCheck: true},
 		Store: Store{Path: "~/.local/share/driftkey/driftkey.db", Retention: "90d"},
 		AI:    AI{Redact: true},
 		MCP:   MCP{SaveAnswers: "auto"},

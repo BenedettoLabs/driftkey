@@ -22,6 +22,7 @@ const (
 	// The optional slow scan steps, each "on" or "off".
 	SettingMemoryChecks = "memory_checks"
 	SettingSUIDSearch   = "suid_search"
+	SettingPackageCheck = "package_check"
 )
 
 // Effective returns cfg with the person's settings applied. cfg is not
@@ -58,7 +59,7 @@ func Effective(ctx context.Context, st *store.Store, cfg *config.Config) *config
 	case "off":
 		out.AI.Redact = false
 	}
-	for name, step := range map[string]*bool{SettingMemoryChecks: &out.Scan.MemoryChecks, SettingSUIDSearch: &out.Scan.SUIDSearch} {
+	for name, step := range map[string]*bool{SettingMemoryChecks: &out.Scan.MemoryChecks, SettingSUIDSearch: &out.Scan.SUIDSearch, SettingPackageCheck: &out.Scan.PackageCheck} {
 		switch get(name) {
 		case "on":
 			*step = true

@@ -49,7 +49,7 @@ var Fields = map[string][]string{
 var KindNames = map[string]string{
 	KindAny: "anything a host has", baseline.KindListener: "listening ports", baseline.KindUser: "accounts",
 	baseline.KindCron: "scheduled jobs", baseline.KindUnit: "systemd services and timers", baseline.KindSSHKey: "SSH keys",
-	baseline.KindFile: "startup files and sudo rules", baseline.KindModule: "kernel modules",
+	baseline.KindFile: "startup files, sudo rules and other files the system runs", baseline.KindModule: "kernel modules",
 	baseline.KindSUID: "programs that run with their owner's rights", baseline.KindProcessExe: "programs seen running",
 	KindAlert: "open alerts", KindHost: "hosts",
 }

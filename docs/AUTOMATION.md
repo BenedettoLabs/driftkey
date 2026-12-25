@@ -62,7 +62,7 @@ New fields can appear without it, so ignore the ones you do not know.
 | `technique`, `technique_name` | MITRE ATT&CK ID and name; the name is left out if unknown |
 | `severity` | `info`, `low`, `medium`, `high` or `critical` |
 | `title`, `detail` | What was found, and why it matters |
-| `evidence` | Object of strings; its keys depend on the check |
+| `evidence` | Object of strings; its keys depend on the check. A change that came with installed software also has `from_package`, `package_installed` and `install_group`, which is the same for all that came together |
 | `baseline_status` | `new` (not decided), `suspicious` or `baselined` (accepted) |
 | `active` | `false` for accepted findings |
 | `new` | `true` if no earlier stored scan of this host reported this finding |

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/incident"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
@@ -30,31 +31,24 @@ type ClosedRecord struct {
 	Report   string   `json:"report"`
 }
 
-// Normal accepts one thing of an incident into its host's baseline.
-func Normal(ctx context.Context, st *store.Store, e incident.Event) error {
-	if e.ItemKind == "" || e.ItemKey == "" {
-		return errors.New("this event cannot be marked normal")
-	}
-	h, err := st.HostByTarget(ctx, e.Target)
-	if err != nil {
-		return err
-	}
-	// Something already gone from the host may have no item left to accept.
-	err = st.Decide(ctx, h.ID, []store.Decision{{Kind: e.ItemKind, Key: e.ItemKey, Status: store.StatusAccepted}})
-	if err != nil && !errors.As(err, new(store.ErrUnknownItem)) {
-		return err
-	}
-	return forget(ctx, st, e)
-}
-
-// forget stops keeping an event's detection and item.
-func forget(ctx context.Context, st *store.Store, e incident.Event) error {
-	for _, r := range signalRefs(e) {
-		if err := st.Forget(ctx, r.Target, r.Source, r.Kind, r.Key); err != nil {
+// Normal accepts things of an incident into the baselines of their hosts, all
+// of them or none. seen is the fingerprint each item was shown with, by StepID;
+// if one has changed since, the error is a store.ErrItemChanged.
+func Normal(ctx context.Context, st *store.Store, events []incident.Event, seen map[string]string) error {
+	var accept []store.ItemRef
+	var drop []store.SignalRef
+	for _, e := range events {
+		if e.ItemKind == "" || e.ItemKey == "" {
+			return errors.New("this event cannot be marked normal")
+		}
+		h, err := st.HostByTarget(ctx, e.Target)
+		if err != nil {
 			return err
 		}
+		accept = append(accept, store.ItemRef{HostID: h.ID, Kind: e.ItemKind, Key: e.ItemKey, Seen: seen[StepID(e)]})
+		drop = append(drop, signalRefs(e)...)
 	}
-	return nil
+	return st.AcceptSignals(ctx, accept, drop)
 }
 
 func signalRefs(e incident.Event) []store.SignalRef {
@@ -67,6 +61,22 @@ func signalRefs(e incident.Event) []store.SignalRef {
 // incident is covered, those past the display limit too. Either all of it
 // is saved or nothing is.
 func CloseIncident(ctx context.Context, st *store.Store, inc incident.Incident, status, note, version string, redact bool) error {
+	return closeIncident(ctx, st, inc, nil, status, note, version, redact)
+}
+
+// CloseFalseAlarm closes an incident a person was shown as a false alarm. If
+// any of it has changed since, or joined it, nothing is saved and the error is
+// a store.ErrItemChanged or ErrNotShown. prints is from ItemPrints, read
+// before the incident.
+func CloseFalseAlarm(ctx context.Context, st *store.Store, inc incident.Incident, shown Shown, prints map[string]string, note, version string, redact bool) error {
+	seen, err := shown.covers(inc, prints)
+	if err != nil {
+		return err
+	}
+	return closeIncident(ctx, st, inc, seen, store.CaseFalseAlarm, note, version, redact)
+}
+
+func closeIncident(ctx context.Context, st *store.Store, inc incident.Incident, seen map[string]string, status, note, version string, redact bool) error {
 	if status != store.CaseResolved && status != store.CaseFalseAlarm {
 		return errors.New("an incident is closed as resolved or as a false alarm")
 	}
@@ -119,8 +129,9 @@ func CloseIncident(ctx context.Context, st *store.Store, inc incident.Incident, 
 		if e.ItemKind == "" || e.ItemKey == "" {
 			continue
 		}
-		it := store.ItemRef{HostID: hosts[e.Target], Kind: e.ItemKind, Key: e.ItemKey}
-		if status == store.CaseFalseAlarm {
+		it := store.ItemRef{HostID: hosts[e.Target], Kind: e.ItemKind, Key: e.ItemKey, Seen: seen[StepID(e)]}
+		// What is over but still in the log must not come back as new.
+		if status == store.CaseFalseAlarm || checks.Past(e.Kind) {
 			c.Accept = append(c.Accept, it)
 		} else {
 			c.Drop = append(c.Drop, it)
@@ -149,6 +160,9 @@ func gone(ctx context.Context, st *store.Store, inc incident.Incident) error {
 				return fmt.Errorf("%w: Driftkey cannot tell what is on %s now. Its latest scan could not read everything, or had less access than before; fix that, scan again, then resolve", ErrStillThere, e.Target)
 			}
 			seen[e.Target] = ids
+		}
+		if checks.Past(e.Kind) {
+			continue // it happened; the log goes on saying so
 		}
 		if e.ItemKind != "" && ids[e.ItemKind+"\x00"+e.ItemKey] {
 			left = append(left, e.Title+" on "+e.Target)

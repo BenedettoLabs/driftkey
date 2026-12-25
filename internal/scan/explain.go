@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/ai"
@@ -17,12 +19,32 @@ import (
 // and everything waiting for review on the host. The report is saved with
 // the scan, replacing an older one.
 func Explain(ctx context.Context, st *store.Store, p ai.Provider, scanID int64, redact bool) (*agent.Report, error) {
-	res, rec, facts, err := load(ctx, st, scanID)
+	in, err := TriageInput(ctx, st, scanID, redact)
 	if err != nil {
 		return nil, err
 	}
+	rep, err := agent.Analyze(ctx, p, in)
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(rep)
+	if err != nil {
+		return nil, err
+	}
+	if err := st.SaveAIReport(ctx, scanID, rep.Model, data); err != nil {
+		return nil, err
+	}
+	return rep, nil
+}
+
+// TriageInput gathers what the AI triage agent looks at for a stored scan.
+func TriageInput(ctx context.Context, st *store.Store, scanID int64, redact bool) (agent.Input, error) {
+	res, rec, facts, err := load(ctx, st, scanID)
+	if err != nil {
+		return agent.Input{}, err
+	}
 	if res == nil {
-		return nil, errors.New("that scan failed, so there is nothing to explain")
+		return agent.Input{}, errors.New("that scan failed, so there is nothing to explain")
 	}
 	var active []checks.Finding
 	for _, f := range res.Findings {
@@ -32,7 +54,7 @@ func Explain(ctx context.Context, st *store.Store, p ai.Provider, scanID int64, 
 	}
 	items, err := st.ReviewItems(ctx, rec.HostID)
 	if err != nil {
-		return nil, err
+		return agent.Input{}, err
 	}
 	// Items waiting for review that this scan did not see are marked gone,
 	// so the model does not describe them as present. Without facts
@@ -48,7 +70,18 @@ func Explain(ctx context.Context, st *store.Store, p ai.Provider, scanID int64, 
 		}
 		review = append(review, b)
 	}
-	rep, err := agent.Analyze(ctx, p, agent.Input{
+	// The item behind each finding, so the model is asked about it once.
+	fs, err := st.Findings(ctx, scanID)
+	if err != nil {
+		return agent.Input{}, err
+	}
+	about := map[string]string{}
+	for _, f := range fs {
+		if f.ItemKind != "" && f.ItemKey != "" {
+			about[agent.FindingID(checks.Finding{CheckID: f.CheckID, Title: f.Title, Key: f.Key})] = f.ItemKind + "\x00" + f.ItemKey
+		}
+	}
+	return agent.Input{
 		Host: agent.Host{Target: rec.Target, Hostname: res.Hostname, Kernel: res.Kernel, Release: res.Release,
 			Role: roleFor(ctx, st, rec.HostID)},
 		Findings:  active,
@@ -56,18 +89,8 @@ func Explain(ctx context.Context, st *store.Store, p ai.Provider, scanID int64, 
 		Redact:    redact,
 		FirstScan: rec.Mode == store.ModeDeep,
 		Gone:      gone,
-	})
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(rep)
-	if err != nil {
-		return nil, err
-	}
-	if err := st.SaveAIReport(ctx, scanID, rep.Model, data); err != nil {
-		return nil, err
-	}
-	return rep, nil
+		About:     about,
+	}, nil
 }
 
 // LoadExplanation returns the saved AI report of a scan, or nil.
@@ -110,7 +133,7 @@ func SeenInLatest(ctx context.Context, st *store.Store, hostID int64) map[string
 		return nil
 	}
 	res, _, facts, err := load(ctx, st, id)
-	if err != nil || res == nil || len(res.Errors) > 0 || !facts.Host.Root && hadRoot(ctx, st, hostID) {
+	if err != nil || res == nil || slices.ContainsFunc(res.Errors, func(e string) bool { return !strings.HasPrefix(e, sortsOnly+":") }) || !facts.Host.Root && hadRoot(ctx, st, hostID) {
 		return nil
 	}
 	return seenIn(res, facts)

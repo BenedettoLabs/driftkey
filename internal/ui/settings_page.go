@@ -105,7 +105,7 @@ func (s *Server) settingsBody(ctx context.Context) map[string]any {
 			{"id": "other", "label": "Another OpenAI-compatible server", "provider": "openai"},
 			{"id": "none", "label": "No built-in AI"},
 		},
-		"redact": c.AI.Redact, "memory_checks": c.Scan.MemoryChecks, "suid_search": c.Scan.SUIDSearch, "save_answers": c.MCP.SaveAnswers, "retention": retention,
+		"redact": c.AI.Redact, "memory_checks": c.Scan.MemoryChecks, "suid_search": c.Scan.SUIDSearch, "package_check": c.Scan.PackageCheck, "save_answers": c.MCP.SaveAnswers, "retention": retention,
 	}
 }
 
@@ -283,12 +283,13 @@ func (s *Server) handleSetData(r *http.Request) (int, any) {
 
 		MemoryChecks *bool `json:"memory_checks"`
 		SUIDSearch   *bool `json:"suid_search"`
+		PackageCheck *bool `json:"package_check"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return http.StatusBadRequest, apiError(err.Error())
 	}
 	set := map[string]string{}
-	for name, on := range map[string]*bool{scan.SettingRedact: in.Redact, scan.SettingMemoryChecks: in.MemoryChecks, scan.SettingSUIDSearch: in.SUIDSearch} {
+	for name, on := range map[string]*bool{scan.SettingRedact: in.Redact, scan.SettingMemoryChecks: in.MemoryChecks, scan.SettingSUIDSearch: in.SUIDSearch, scan.SettingPackageCheck: in.PackageCheck} {
 		if on == nil {
 			continue
 		}

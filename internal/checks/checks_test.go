@@ -30,7 +30,7 @@ func runCheck(t *testing.T, id string, f collect.Facts) []Finding {
 }
 
 func TestChecksMetadata(t *testing.T) {
-	want := map[string]string{"P1": "T1070.004", "P2": "T1105", "P3": "T1505.003", "P4": "T1036.004", "P5": "T1059.004", "P6": "T1055.008", "P7": "T1055.001", "P8": "T1574.006", "P9": "T1564", "S5": "T1574.006", "A3": "T1548.001"}
+	want := map[string]string{"L1": "T1110", "L2": "T1070", "L3": "T1070.002", "P1": "T1070.004", "P2": "T1105", "P3": "T1505.003", "P4": "T1036.004", "P5": "T1059.004", "P6": "T1055.008", "P7": "T1055.001", "P8": "T1574.006", "P9": "T1564", "S5": "T1574.006", "S8": "T1554", "S9": "T1036.005", "A3": "T1548.001"}
 	got := map[string]string{}
 	for _, c := range All() {
 		got[c.ID()] = c.Technique()
@@ -546,6 +546,24 @@ func TestP7OddLibraries(t *testing.T) {
 			}
 		})
 	}
+	t.Run("libffi memory file goes by the program file", func(t *testing.T) {
+		for _, tc := range []struct {
+			exe, path string
+			sev       Severity
+		}{
+			{"/usr/bin/python3.9", "/memfd:libffi (deleted)", Low}, // firewalld on Red Hat
+			{"/usr/bin/python3.9", "/memfd:x (deleted)", High},
+			{"/usr/bin/python3.9 (deleted)", "/memfd:libffi (deleted)", High},
+			{"/tmp/python3.9", "/memfd:libffi (deleted)", High},
+			{"/usr/sbin/sshd", "/memfd:libffi (deleted)", High},
+		} {
+			f := memFacts([]collect.Process{proc(10, 1, "firewalld", tc.exe, "firewalld")},
+				collect.ProcAnomaly{PID: 10, Kind: "library", Flags: "memfd,deleted", Value: tc.path})
+			if got := runCheck(t, "P7", f); len(got) != 1 || got[0].Severity != tc.sev {
+				t.Errorf("%s %s: got %+v, want %v", tc.exe, tc.path, got, tc.sev)
+			}
+		}
+	})
 	t.Run("one finding per process, worst library first, stable key", func(t *testing.T) {
 		mk := func(n string) collect.Facts {
 			return memFacts([]collect.Process{proc(10, 1, "nginx", "/usr/sbin/nginx", "nginx")},

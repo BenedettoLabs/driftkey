@@ -492,6 +492,8 @@ tr.flagged td:first-child { box-shadow: inset 3px 0 0 var(--sev-critical); }
 .alert-time { margin-left: auto; }
 .alert-body { padding: 0 12px 12px; border-top: 1px solid var(--border); }
 .alert-body .finding-meta { margin-top: 10px; }
+.install-members { margin-top: 12px; }
+.install-packages { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
 .nav-count-alert { background: var(--bad); color: #fff; }
 
 /* scan data tabs */
@@ -633,6 +635,7 @@ details.fleet-hosts { display: block; }
 
 /* ---------- follow-up investigations ---------- */
 .investigation { margin-top: 14px; }
+.card + .host-summary { margin-top: 14px; }
 .investigation h3 { margin: 0 0 6px; font-size: 14px; }
 .inv-round { margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
 .inv-proposals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -724,3 +727,6 @@ body[data-level="1"] .need-admin,
 body[data-level="2"] .need-admin,
 body[data-level="1"] .settings-link,
 body[data-level="2"] .settings-link { display: none !important; }
+.login-host { margin: 8px 0 12px; }
+.login-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.login-list li { padding: 6px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }

@@ -11,6 +11,10 @@
 #                              store), accept it as the baseline, then plant, scan and
 #                              clean up every scenario; PASS/FAIL per scenario,
 #                              non-zero exit on any FAIL
+#   lab/lab.sh record <vm> <folder>
+#                              like test, but plant every attack next to ordinary
+#                              changes (lab/ordinary) and keep each scan in a
+#                              folder, for lab/score to test an AI model with
 #   lab/lab.sh ui ...          build driftkey and open the web UI with the lab VMs listed
 #   lab/lab.sh distro <template> ...
 #                              for each Lima template (e.g. debian-11, alpine):
@@ -287,6 +291,36 @@ case "$cmd" in
     echo
     if (( failed > 0 )); then echo "$failed scenario(s) FAILED"; exit 1; fi
     if (( skipped > 0 )); then echo "All scenarios passed, except $skipped skipped"; else echo "All scenarios passed"; fi
+    ;;
+  record)
+    vm="${1:-}"; out="${2:-}"
+    [[ -n "$vm" && -n "$out" ]] || die "usage: lab.sh record <vm> <folder>"
+    [[ "$vm" != local ]] || die "record needs a lab VM"
+    valid_vm "$vm"; need limactl lima; build
+    mkdir -p "$out"
+    [[ -z "$(ls -A "$out")" ]] || die "$out is not empty"
+    export LAB_NO_AI=1
+    base="$(mktemp -d)"
+    ordinary() { run_script "$vm" "$ROOT/lab/ordinary/$1.sh"; }
+    trap 'rm -rf "$base"; ordinary cleanup >/dev/null 2>&1 || true' EXIT
+    for sc in $(scenario_names); do cleanup "$vm" "$sc" >/dev/null 2>&1 || true; done
+    ordinary cleanup
+    echo "==> Scanning clean $vm"
+    DRIFTKEY_STORE="$base/base.db" driftkey_scan "$vm" --format json >/dev/null || die "scan of clean $vm failed"
+    DRIFTKEY_STORE="$base/base.db" "$ROOT/bin/driftkey" baseline accept "$(driftkey_target "$vm")" || die "baseline accept failed"
+    ordinary plant || die "could not make the ordinary changes"
+    # guessed-login stays in the SSH log, so it comes last.
+    for sc in ordinary $(scenario_names | grep -vx guessed-login) guessed-login; do
+      if [[ -e "$SCENARIOS/$sc/needs-systemd" ]] && ! limactl shell "$vm" test -d /run/systemd/system; then echo "SKIP  $sc"; continue; fi
+      cp "$base/base.db" "$out/$sc.db"
+      if [[ "$sc" != ordinary ]]; then plant "$vm" "$sc" >/dev/null || die "could not plant $sc"; fi
+      sleep 2
+      rc=0; DRIFTKEY_STORE="$out/$sc.db" driftkey_scan "$vm" --format json >/dev/null || rc=1
+      if [[ "$sc" != ordinary ]]; then cleanup "$vm" "$sc" >/dev/null || true; fi
+      [[ $rc -eq 0 ]] || die "scan of $sc failed"
+      echo "OK    $sc"
+    done
+    echo "Now run: go run ./lab/score -cases $out"
     ;;
   *)
     sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'

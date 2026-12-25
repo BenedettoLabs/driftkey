@@ -29,6 +29,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/BenedettoLabs/driftkey/internal/ai"
+	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/config"
 	"github.com/BenedettoLabs/driftkey/internal/event"
 )
@@ -45,6 +46,9 @@ type Finding struct {
 	ScanID        int64             `json:"scan_id,omitempty"`
 	Key           string            `json:"-"` // the check's own key
 	FindingKey    string            `json:"finding_key,omitempty"`
+	// FromPackage and InstallGroup tie together what one installation changed.
+	FromPackage  string `json:"from_package,omitempty"`
+	InstallGroup string `json:"install_group,omitempty"`
 }
 
 // Host is what is new on one host.
@@ -117,6 +121,31 @@ func subject(hosts []Host) string {
 	return fmt.Sprintf("Driftkey: %d new finding(s) on %s (worst: %s)", n, where, hosts[0].Findings[0].Severity)
 }
 
+// findingLines gives a line per finding, and one for all that an installation
+// changed, where the first of it would be.
+func findingLines(fs []Finding) []string {
+	groups := baseline.InstallGroups(len(fs), func(i int) (string, string) { return fs[i].InstallGroup, fs[i].FromPackage })
+	first, rest := map[int]string{}, map[int]bool{}
+	for _, g := range groups {
+		first[g.Members[0]] = g.Headline()
+		for _, i := range g.Members[1:] {
+			rest[i] = true
+		}
+	}
+	var lines []string
+	for i, f := range fs {
+		if rest[i] {
+			continue
+		}
+		what := f.CheckID + " " + f.Title
+		if t, ok := first[i]; ok {
+			what = clip(t, maxTitle)
+		}
+		lines = append(lines, "["+strings.ToUpper(f.Severity)+"] "+what)
+	}
+	return lines
+}
+
 // text writes the plain message used by email and chat.
 func text(hosts []Host) string {
 	var b strings.Builder
@@ -126,12 +155,13 @@ func text(hosts []Host) string {
 			break
 		}
 		fmt.Fprintf(&b, "\n%s\n", h.Name)
-		for j, f := range h.Findings {
+		lines := findingLines(h.Findings)
+		for j, l := range lines {
 			if j == maxPerHost {
-				fmt.Fprintf(&b, "  …and %d more\n", len(h.Findings)-maxPerHost)
+				fmt.Fprintf(&b, "  …and %d more\n", len(lines)-maxPerHost)
 				break
 			}
-			fmt.Fprintf(&b, "  [%s] %s %s\n", strings.ToUpper(f.Severity), f.CheckID, f.Title)
+			fmt.Fprintf(&b, "  %s\n", l)
 		}
 		if h.Summary != "" {
 			fmt.Fprintf(&b, "  AI (advice only, may be wrong): %s\n", h.Summary)

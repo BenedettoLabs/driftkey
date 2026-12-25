@@ -45,7 +45,8 @@ func newIncidentsCmd(g *globalOpts) *cobra.Command {
 			"With --export <id>, it writes the case (report, data, check outputs, host facts,\n" +
 			"indicators and an ATT&CK Navigator layer) to a zip file. Passwords, tokens and keys\n" +
 			"are masked unless you add --full.\n" +
-			"Alerts on a single host that share no clue are not listed as an incident. With\n" +
+			"Without a shared clue, only a critical alert and another serious one on the same\n" +
+			"host, within a day or both on its first scan, are listed as an incident. With\n" +
 			"--export-host <target>, it writes that host's current alerts and unreviewed changes\n" +
 			"to the same kind of zip file.",
 		Args: cobra.NoArgs,
@@ -119,6 +120,11 @@ func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out 
 			return json.NewEncoder(out).Encode(story)
 		}
 		printIncident(out, inc, story)
+		logins, err := scan.IncidentLogins(ctx, st, inc)
+		if err != nil {
+			return err
+		}
+		printLogins(out, logins)
 		return nil
 	}
 	if o.json {
@@ -128,7 +134,7 @@ func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out 
 		return json.NewEncoder(out).Encode(map[string]any{"incidents": incs, "widespread": common})
 	}
 	if len(incs) == 0 {
-		fmt.Fprintln(out, "No incidents: no alerts or new changes share a clue across your hosts.")
+		fmt.Fprintln(out, "No incidents: no alerts or new changes share a clue, and no host has several serious alerts at once.")
 		fmt.Fprintln(out, "To hand on one host's alerts and changes: driftkey incidents --export-host <target>")
 	}
 	for i, inc := range incs {
@@ -137,6 +143,11 @@ func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out 
 		}
 		story, _ := scan.LoadStory(ctx, st, inc.ID)
 		printIncident(out, inc, story)
+		logins, err := scan.IncidentLogins(ctx, st, inc)
+		if err != nil {
+			return err
+		}
+		printLogins(out, logins)
 	}
 	if len(common) > 0 {
 		fmt.Fprintln(out, "\nNot used to link incidents (new on most of your hosts, usually a planned rollout):")
@@ -198,6 +209,29 @@ func runExport(ctx context.Context, st *store.Store, out io.Writer, o incidentsO
 		fmt.Fprintln(out, "Some content was cut to stay under the size limit. See README.txt inside.")
 	}
 	return nil
+}
+
+// printLogins lists the logins that stand out around an incident.
+func printLogins(out io.Writer, hosts []incident.HostLogins) {
+	n := 0
+	for _, h := range hosts {
+		if h.Note != "" && h.LogFrom.IsZero() {
+			fmt.Fprintf(out, "\n  SSH logins on %s are not known: %s.\n", oneLine(h.Target), oneLine(h.Note))
+		}
+		for _, l := range h.Logins {
+			if len(l.Why) == 0 || n >= 10 {
+				continue
+			}
+			if n++; n == 1 {
+				fmt.Fprintln(out, "\n  SSH logins around this time that stand out:")
+			}
+			var why []string
+			for _, w := range l.Why {
+				why = append(why, incident.LoginReasons[w])
+			}
+			fmt.Fprintf(out, "    %s  %s: %s from %s (%s), %s\n", l.Last.Local().Format(time.DateTime), oneLine(h.Target), oneLine(l.User), oneLine(l.Address), oneLine(l.Method), strings.Join(why, "; "))
+		}
+	}
 }
 
 func printIncident(out io.Writer, inc incident.Incident, story *agent.Story) {

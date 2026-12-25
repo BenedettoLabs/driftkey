@@ -49,6 +49,18 @@ type Facts struct {
 	ProcMem []ProcAnomaly `json:"proc_memory,omitempty"`
 	// HiddenProcs lists signs of processes kept out of the process list.
 	HiddenProcs []HiddenProc `json:"hidden_processes,omitempty"`
+	// Changed lists programs and libraries that differ from their package.
+	Changed []ChangedProgram `json:"changed_programs,omitempty"`
+	// Stray lists programs in the system's folders that no package installed.
+	Stray []StrayProgram `json:"stray_programs,omitempty"`
+	// Owners says which packages put files there; nil when not known.
+	Owners *Owners `json:"owners,omitempty"`
+	// Logins sums up the SSH server's log; nil in scans made before
+	// Driftkey read it.
+	Logins *LoginLog `json:"logins,omitempty"`
+	// Tracks lists places where logging was turned off, and the state of
+	// the logging services.
+	Tracks []Track `json:"tracks,omitempty"`
 }
 
 // Options turns off the collectors that take the most time and work on a big
@@ -57,6 +69,7 @@ type Facts struct {
 type Options struct {
 	SkipProcessMemory bool
 	SkipSUID          bool
+	SkipPackages      bool
 }
 
 var errSkipped = errors.New("skipped by your settings")
@@ -101,6 +114,9 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 	step("systemd", func() (err error) { f.Units, err = Units(ctx, t); return })
 	step("authorized_keys", func() (err error) { f.Keys, err = AuthorizedKeys(ctx, t); return })
 	step("files", func() (err error) { f.Files, err = WatchedFiles(ctx, t); return })
+	step("autorun", func() error { files, err := AutorunFiles(ctx, t); f.Files = append(f.Files, files...); return err })
+	step("logins", func() (err error) { f.Logins, err = SSHLogins(ctx, t); return })
+	step("tracks", func() (err error) { f.Tracks, err = Tracks(ctx, t); return })
 	step("modules", func() (err error) { f.Modules, err = Modules(ctx, t); return })
 	step("process_memory", func() (err error) {
 		if o.SkipProcessMemory {
@@ -109,13 +125,35 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 		f.ProcMem, err = ProcessMemory(ctx, t)
 		return
 	})
-	// Last: searching the file systems is the slowest step on a big disk, and
-	// must not use up the time the others need.
+	step("packages", func() (err error) {
+		if o.SkipPackages {
+			return errSkipped
+		}
+		f.Changed, err = ChangedPrograms(ctx, t)
+		return
+	})
+	step("stray_programs", func() (err error) {
+		if o.SkipPackages {
+			return errSkipped
+		}
+		f.Stray, err = StrayPrograms(ctx, t)
+		return
+	})
+	// Late: searching the file systems is the slowest step on a big disk, and
+	// must not use up the time the checks before it need.
 	step("suid", func() (err error) {
 		if o.SkipSUID {
 			return errSkipped
 		}
 		f.SUID, err = SUID(ctx, t)
+		return
+	})
+	// This only sorts alerts, so it may go without when time is short.
+	step("owners", func() (err error) {
+		if o.SkipPackages {
+			return errSkipped
+		}
+		f.Owners, err = FileOwners(ctx, t)
 		return
 	})
 	return f, errs
