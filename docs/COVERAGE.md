@@ -143,6 +143,13 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   shared libraries and other folders. A program that an administrator or an installer script put
   in `/usr/bin` is reported too, once, until you mark it as expected. A link to a packaged settings file is not noticed. It uses the same package
   records as S8, with the same limits.
+- Locked files (S10): files made unchangeable or append-only with `chattr`, in fixed places: cron,
+  systemd and init folders, `/etc/ssh` and `.ssh` folders, account, sudo and PAM files and modules, the
+  loader's settings, shell startup files, and `/tmp`, `/var/tmp` and `/dev/shm` down to four levels.
+  Not looked at: web roots, `/usr/bin` and other places, and `/etc/resolv.conf`, which people lock on purpose. Locked files of one sort are one finding, which
+  names at most 20 of them, and locking one more raises it again. It needs `lsattr` on the host and a file
+  system that keeps these settings; without them the scan says so. Someone with root can
+  replace `lsattr`, or keep a file in place by other means, such as a read-only mount or a program that writes it again.
 - Logins (L1, and the logins shown with an incident): read from the systemd journal, or from
   `auth.log`, `secure` or `messages` and the newest rotated copy that is not compressed, for the
   last 7 days. Only OpenSSH is read, not Dropbear, nor console logins, `su` or other services.

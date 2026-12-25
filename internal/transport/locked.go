@@ -24,7 +24,7 @@ const refusedExit = 98
 // the key, and the check for secret files is only made on this side.
 func lockedCommands() []Command {
 	cmds := []Command{Processes(), Sockets(), CronTabs(), SystemdUnits(), AuthorizedKeys(), WatchedFiles(), ProcessMemory(), SUIDFiles(),
-		HiddenProcesses(), AutorunFiles(), FileOwners(), Logins(), Tracks(), ChangedPrograms(), StrayPrograms()}
+		HiddenProcesses(), AutorunFiles(), FileOwners(), Logins(), Tracks(), ChangedPrograms(), StrayPrograms(), ImmutableFiles()}
 	for _, s := range FollowUps {
 		if s.ID != "file_head" {
 			cmds = append(cmds, Command{id: s.Arg, argv: []string{"sh", "-c", s.script}})

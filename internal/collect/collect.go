@@ -61,6 +61,9 @@ type Facts struct {
 	// Tracks lists places where logging was turned off, and the state of
 	// the logging services.
 	Tracks []Track `json:"tracks,omitempty"`
+	// Immutable lists files locked with chattr in the places an intruder uses
+	// to stay.
+	Immutable []ImmutableFile `json:"immutable,omitempty"`
 }
 
 // Options turns off the collectors that take the most time and work on a big
@@ -117,6 +120,7 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 	step("autorun", func() error { files, err := AutorunFiles(ctx, t); f.Files = append(f.Files, files...); return err })
 	step("logins", func() (err error) { f.Logins, err = SSHLogins(ctx, t); return })
 	step("tracks", func() (err error) { f.Tracks, err = Tracks(ctx, t); return })
+	step("immutable", func() (err error) { f.Immutable, err = ImmutableFiles(ctx, t); return })
 	step("modules", func() (err error) { f.Modules, err = Modules(ctx, t); return })
 	step("process_memory", func() (err error) {
 		if o.SkipProcessMemory {
