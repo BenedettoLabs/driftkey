@@ -42,6 +42,8 @@ SHA-256 and puts it in `~/.local/bin`, without `sudo` ([read the script](install
 curl -fsSL https://raw.githubusercontent.com/BenedettoLabs/driftkey/main/install.sh | sh
 ```
 
+On a Mac with Homebrew: `brew install benedettolabs/tap/driftkey`
+
 With Go: `go install github.com/BenedettoLabs/driftkey/cmd/driftkey@latest`
 
 By hand: download the archive for your computer and `checksums.txt` from the
@@ -54,7 +56,7 @@ sudo install driftkey_*/driftkey /usr/local/bin/
 ```
 
 The macOS builds are not signed by Apple, so macOS blocks one downloaded with a browser until you
-allow it under System Settings → Privacy & Security. The first two ways are not affected.
+allow it under System Settings → Privacy & Security. The other ways are not affected.
 
 `driftkey demo` shows a recorded break-in on two test servers. It connects to nothing and is gone
 when you stop it.
