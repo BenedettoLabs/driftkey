@@ -30,10 +30,13 @@ const (
 	GroupCronScript = "cronscript"
 	GroupAtJob      = "atjob"
 	GroupSkel       = "skel" // startup files copied to every new account
+	GroupSSHRC      = "sshrc"
+	GroupModLoad    = "modload"
+	GroupModprobe   = "modprobe"
 )
 
-// AutorunGroups lists the groups.
-var AutorunGroups = []string{GroupPAM, GroupSSHD, GroupUdev, GroupMOTD, GroupPkgHook, GroupCronScript, GroupAtJob, GroupSkel}
+// AutorunGroups lists the groups that the autorun collector reads.
+var AutorunGroups = []string{GroupPAM, GroupSSHD, GroupUdev, GroupMOTD, GroupPkgHook, GroupCronScript, GroupAtJob, GroupSkel, GroupSkelMore, GroupModLoad, GroupModprobe}
 
 var autorunPlaces = []struct{ prefix, group string }{
 	{"/etc/pam.d/", GroupPAM},
@@ -53,6 +56,9 @@ var autorunPlaces = []struct{ prefix, group string }{
 	{"/var/spool/at/", GroupAtJob},
 	{"/var/spool/atd/", GroupAtJob},
 	{"/etc/skel/", GroupSkel},
+	{"/etc/ssh/sshrc", GroupSSHRC},
+	{"/etc/modules-load.d/", GroupModLoad},
+	{"/etc/modprobe.d/", GroupModprobe},
 }
 
 // AutorunGroup names the group of a watched file, "" for the shell startup
@@ -62,6 +68,9 @@ func AutorunGroup(p string) string {
 		if strings.HasPrefix(p, a.prefix) {
 			return a.group
 		}
+	}
+	if strings.HasSuffix(p, "/.ssh/rc") {
+		return GroupSSHRC
 	}
 	return ""
 }
@@ -151,6 +160,10 @@ func autorunLine(group, line string) (run, risky bool) {
 			risky = risky || riskyRun(m[1])
 		}
 		return risky, risky
+	case GroupModLoad:
+		return false, false // names of kernel modules
+	case GroupModprobe:
+		return modprobeLine(line)
 	}
 	risky = riskyRun(line) || group == GroupSkel && RiskyFileContent(line)
 	return risky, risky
@@ -168,7 +181,7 @@ var (
 // badPlace reports a program or file in a temporary, home or hidden folder.
 func badPlace(p string) bool {
 	p = strings.Trim(p, `"'`)
-	return strings.HasPrefix(p, "/") && (riskyExe(p) || homeOrHidden.MatchString(p))
+	return strings.HasPrefix(p, "/") && (riskyExe(p) || strings.HasPrefix(p, "/run/user/") || homeOrHidden.MatchString(p))
 }
 
 // shellWords come before the program in a line of shell.
@@ -305,6 +318,52 @@ func sshdLine(line string) (run, risky bool) {
 	return false, false
 }
 
+// moduleTools are the programs that ordinary install and remove lines use, to
+// load or unload related modules or to turn a module off.
+var moduleTools = map[string]bool{"modprobe": true, "rmmod": true, "lsmod": true, "true": true, "false": true, ":": true,
+	"grep": true, "xargs": true, "sysctl": true, "echo": true, "sleep": true}
+
+// noOutput matches the redirections that only drop or join output.
+var noOutput = regexp.MustCompile(`[0-9]*>>?\s*(?:/dev/null\b|&[0-9])`)
+
+// modprobeLine reports a kernel module setting that runs a program: modprobe
+// runs the command of an "install" or "remove" line as root in place of
+// loading or unloading the module.
+func modprobeLine(line string) (run, risky bool) {
+	f := strings.Fields(line)
+	if len(f) < 3 || f[0] != "install" && f[0] != "remove" {
+		return false, false
+	}
+	cmd := noOutput.ReplaceAllString(strings.Join(f[2:], " "), " ")
+	risky = riskyRun(cmd)
+	run = strings.Contains(cmd, ">") // it writes a file
+	for _, seg := range segments.Split(cmd, 64) {
+		words := strings.Fields(seg)
+		if len(words) == 0 {
+			continue
+		}
+		prog := strings.Trim(words[0], `"'`)
+		name := path.Base(prog)
+		if !moduleTools[name] || strings.Contains(prog, "/") && path.Dir(prog) != "/bin" && path.Dir(prog) != "/sbin" && path.Dir(prog) != "/usr/bin" && path.Dir(prog) != "/usr/sbin" {
+			run = true
+		}
+		for _, w := range words[1:] {
+			w = strings.Trim(w, `"'`)
+			switch {
+			case name == "insmod" || name == "modprobe":
+				// A module file, or another folder to take modules from.
+				_, v, _ := strings.Cut(w, "=")
+				risky = risky || badPlace(w) || badPlace(v)
+			case name == "sysctl" && strings.Contains(w, "="):
+				run = true // some settings name a program the kernel runs
+			case name == "xargs" && !strings.HasPrefix(w, "-") && !moduleTools[path.Base(w)]:
+				run = true
+			}
+		}
+	}
+	return run || risky, risky
+}
+
 // newRuns reports a notable line that the old item did not have.
 func newRuns(d, old map[string]string) bool {
 	had := map[string]bool{}
@@ -328,6 +387,9 @@ var autorunWords = map[string]struct{ technique, noun, why string }{
 	GroupCronScript: {"T1053.003", "scheduled script", "cron runs every script in this folder on a schedule, usually as root."},
 	GroupSkel:       {"T1546.004", "startup file for new accounts", "Every new account gets a copy of this file, and its shell runs the copy at login."},
 	GroupAtJob:      {"T1053.002", "one-time scheduled job (at)", "The at service runs this job once, later, as the account that queued it."},
+	GroupSSHRC:      {"T1546", "SSH login script", "The SSH server runs this file every time someone logs in, before their shell starts. Few servers have one."},
+	GroupModLoad:    {"T1547.006", "list of kernel modules to load", "The kernel modules named here are loaded at every boot, with full control of the machine."},
+	GroupModprobe:   {"T1547.006", "kernel module settings", "These settings apply when a kernel module is loaded. An install or remove line in them runs a command as root in place of loading or unloading the module."},
 }
 
 // autorunCheck is the check that reports a file of the group.
@@ -365,10 +427,14 @@ func autorunFinding(it Item, old *Item, f *checks.Finding) bool {
 	f.Detail = w.why + " This file is different from the baseline. If you, a package update or your tools changed it, mark it as expected."
 	// A new script or job in a schedule is as serious as a new cron line.
 	high := old == nil && (group == GroupCronScript || group == GroupAtJob)
-	// For PAM and SSH, a new line of note is enough; elsewhere it is risky.
-	if (group == GroupPAM || group == GroupSSHD) && newRuns(d, before) {
+	// For PAM, SSH and modprobe, a new line of note is enough; elsewhere it is risky.
+	switch {
+	case (group == GroupPAM || group == GroupSSHD) && newRuns(d, before):
 		high = true
 		f.Detail += " It now has a line that runs a program or widens who may log in; check the lines marked in the evidence."
+	case group == GroupModprobe && newRuns(d, before):
+		high = true
+		f.Detail += " It now has a line that runs a program other than the usual module tools; check the lines marked in the evidence."
 	}
 	if d["risky"] != "" && (old == nil || newRuns(d, before)) {
 		high = true

@@ -2,7 +2,7 @@ package transport
 
 // autorunScript prints other files the system runs code from by itself: PAM,
 // the SSH server, udev rules that run programs, login message scripts, package
-// manager hooks, the cron script folders, at jobs, and the startup files that
+// manager hooks, kernel module settings, the cron script folders, at jobs, and the startup files that
 // every new account gets. Each file is framed as
 // in watchedFilesScript: a "<nonce> FILE <path>" header, a "#DK <sha256>
 // <bytes> <owner>:<mode>" line, then the lines that are not blank or comments,
@@ -36,10 +36,10 @@ l() {
 # Files for new accounts are shown with their comments: after a backslash or
 # inside quotes, a line that starts with "#" is not one. "#DK-CUT" says that a
 # file is not shown whole.
-for f in /etc/skel/.bashrc /etc/skel/.profile /etc/skel/.bash_profile /etc/skel/.bash_login /etc/skel/.zshrc; do
+for f in /etc/skel/.bashrc /etc/skel/.profile /etc/skel/.bash_profile /etc/skel/.bash_login /etc/skel/.zshrc /etc/skel/.bash_logout /etc/skel/.bash_aliases; do
   h && head -c 262144 "$f" 2>/dev/null | grep -a -v "^[[:space:]]*\$" | head -n 400 | cut -c1-512 && head -c 262144 "$f" 2>/dev/null | tr "\000" x | LC_ALL=C awk "length > 500 || NR > 390 { print \"#DK-CUT\"; exit }"
 done
-for f in /etc/pam.d/* /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf /etc/update-motd.d/* /etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/* /etc/cron.monthly/* /etc/periodic/*/* /etc/dnf/plugins/post-transaction-actions.d/*.action /etc/yum/post-actions/*.action /etc/dnf/libdnf5-plugins/actions.d/*.actions; do
+for f in /etc/pam.d/* /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf /etc/update-motd.d/* /etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/* /etc/cron.monthly/* /etc/periodic/*/* /etc/dnf/plugins/post-transaction-actions.d/*.action /etc/yum/post-actions/*.action /etc/dnf/libdnf5-plugins/actions.d/*.actions /etc/modules-load.d/*.conf /etc/modprobe.d/*.conf; do
   case $f in */.placeholder) continue;; esac
   h && l
 done

@@ -109,7 +109,7 @@ func AuthorizedKeys() Command {
 	return script("authorized-keys", authorizedKeysScript, true)
 }
 
-// WatchedFiles prints shell startup files, /etc/ld.so.preload and the sudo
+// WatchedFiles prints shell and SSH startup files, /etc/ld.so.preload and the sudo
 // rules with their hash, size, owner and mode.
 func WatchedFiles() Command {
 	return script("watched-files", watchedFilesScript, true)

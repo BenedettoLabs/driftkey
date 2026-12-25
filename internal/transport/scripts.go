@@ -344,14 +344,14 @@ done < /etc/passwd
 exit 0
 `
 
-// watchedFilesScript prints the shell startup files, the dynamic loader's
-// preload list and the sudo rules, each under a "<nonce> FILE <path>"
+// watchedFilesScript prints the shell startup files, what the SSH server runs
+// at login, the dynamic loader's preload list and the sudo rules, each under a "<nonce> FILE <path>"
 // header. The first line after a header is "#DK <sha256> <bytes>
 // <owner>:<mode>", written by the script; then come the file's lines that
 // are not blank or comments, at most 60, each cut to 512 bytes. After a line
 // that ends in a backslash, one that starts with "#" is no comment.
 const watchedFilesScript = prelude + `
-for f in /etc/ld.so.preload /etc/sudoers /etc/sudoers.d/* /etc/profile /etc/profile.d/* /etc/bash.bashrc /etc/bashrc /etc/environment /etc/zsh/zshrc /etc/zsh/zshenv /etc/zshrc /etc/zshenv /etc/zprofile /etc/rc.local /etc/rc.d/rc.local /etc/local.d/*.start /root/.bashrc /root/.profile /root/.bash_profile /root/.bash_login /root/.zshrc /home/*/.bashrc /home/*/.profile /home/*/.bash_profile /home/*/.bash_login /home/*/.zshrc; do
+for f in /etc/ld.so.preload /etc/sudoers /etc/sudoers.d/* /etc/profile /etc/profile.d/* /etc/bash.bashrc /etc/bashrc /etc/environment /etc/zsh/zshrc /etc/zsh/zshenv /etc/zshrc /etc/zshenv /etc/zprofile /etc/rc.local /etc/rc.d/rc.local /etc/local.d/*.start /root/.bashrc /root/.profile /root/.bash_profile /root/.bash_login /root/.zshrc /home/*/.bashrc /home/*/.profile /home/*/.bash_profile /home/*/.bash_login /home/*/.zshrc /root/.bash_aliases /home/*/.bash_aliases /root/.bash_logout /home/*/.bash_logout /etc/ssh/sshrc /root/.ssh/rc /home/*/.ssh/rc; do
   [ -f "$f" ] || continue
   v=$f; c
   printf "%s FILE %s\n" "$M" "$v"

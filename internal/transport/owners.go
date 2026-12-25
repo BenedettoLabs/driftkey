@@ -39,7 +39,7 @@ files() {
   for d in /usr/lib/systemd/system /usr/lib/systemd/user /lib/systemd/system /lib/systemd/user; do
     if [ -d "$H$d" ]; then find "$H$d/" -maxdepth 2 -type f $O \( -name "*.service" -o -name "*.timer" -o -name "*.socket" -o -name "*.path" -o -name "*.conf" \) 2>/dev/null; fi
   done
-  for d in cron.d cron.hourly cron.daily cron.weekly cron.monthly profile.d udev/rules.d update-motd.d apt/apt.conf.d pam.d ssh/sshd_config.d; do
+  for d in cron.d cron.hourly cron.daily cron.weekly cron.monthly profile.d udev/rules.d update-motd.d apt/apt.conf.d pam.d ssh/sshd_config.d modules-load.d modprobe.d; do
     if [ -d "$H/etc/$d" ]; then find "$H/etc/$d/" -maxdepth 1 -type f $O 2>/dev/null; fi
   done
 }

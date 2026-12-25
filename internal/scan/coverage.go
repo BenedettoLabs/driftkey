@@ -40,6 +40,8 @@ var groupCollector = map[string]string{
 	baseline.KindSSHKey + ":" + baseline.GroupUnreadable: "authorized_keys",
 	baseline.KindUser + ":" + baseline.GroupUnreadable:   "users",
 	baseline.KindSUID + ":" + baseline.GroupSystemDir:    "suid",
+	baseline.KindFile + ":" + baseline.GroupShellMore:    "files",
+	baseline.KindFile + ":" + baseline.GroupSSHRC:        "files",
 }
 
 func init() {
