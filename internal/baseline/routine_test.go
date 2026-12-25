@@ -38,6 +38,8 @@ func TestMovedPorts(t *testing.T) {
 		{"python", listener("127.0.0.1", "41999", "python3", "/usr/bin/python3.12"), []Item{listener("127.0.0.1", "40001", "python3", "/usr/bin/python3.12")}, false},
 		{"locally installed", listener("127.0.0.1", "41999", "a", "/usr/local/bin/a"), []Item{listener("127.0.0.1", "40001", "a", "/usr/local/bin/a")}, false},
 		{"unknown program", listener("127.0.0.1", "41999", "", ""), []Item{listener("127.0.0.1", "40001", "", "")}, false},
+		{"runs what it is told", listener("127.0.0.1", "41999", "socat1", "/usr/bin/socat1"), []Item{listener("127.0.0.1", "40001", "socat1", "/usr/bin/socat1")}, false},
+		{"an interpreter by another name", listener("127.0.0.1", "41999", "gawk", "/usr/bin/gawk"), []Item{listener("127.0.0.1", "40001", "gawk", "/usr/bin/gawk")}, false},
 	} {
 		if got := MovedPorts([]Item{tc.now}, tc.gone)[tc.now.ID()]; got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
@@ -81,6 +83,8 @@ func TestRoutineSeverity(t *testing.T) {
 		{"snap service", unit(snap, "", "ExecStart=/usr/bin/snap run lxd.daemon; ExecStop=/usr/bin/snap run --command=stop lxd.daemon"), checks.Medium},
 		{"snap name, other program", unit(snap, "", "ExecStart=/usr/bin/snap run lxd.daemon; ExecStartPost=/opt/x"), checks.High},
 		{"snap run with shell", unit(snap, "", "ExecStart=/usr/bin/snap run lxd.daemon $(id)"), checks.High},
+		{"snap run with a shell in the snap", unit(snap, "", "ExecStart=/usr/bin/snap run --shell lxd.daemon -c reboot"), checks.High},
+		{"snap run with arguments", unit(snap, "", "ExecStart=/usr/bin/snap run lxd.daemon reboot"), checks.High},
 		{"snap name, runs nothing known", unit(snap, "", ""), checks.High},
 		{"snap socket", unit("/etc/systemd/system/snap.lxd.daemon.unix.socket", "", ""), checks.Medium},
 		{"packaged cron line", cron("root", certbot), checks.Low},

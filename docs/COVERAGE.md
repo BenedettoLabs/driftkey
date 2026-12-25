@@ -82,8 +82,9 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   script a network socket.
 - Ordinary changes are rated lower, not hidden: a new kernel module without the kernel's mark for
   unsigned or outside modules, a service account with no login shell, and a second name for a
-  packaged service that the service itself asks for are low. A rootkit that clears its own mark would be rated low too. When an
-  installed program's accepted random port (UDP, or local TCP) is gone and it has another one, the new port is
+  packaged service that the service itself asks for are low. A rootkit that clears its own mark would be rated low too. When the
+  accepted random port (UDP, or local TCP) of a service known to do so, such as containerd, haproxy or
+  rpc.statd, is gone and it has another one, the new port is
   accepted without an alert, unless there are more new ones than are gone.
 - Changes that came with installed software are shown together, for example "Installed or updated
   docker-ce, containerd.io: 12 changes". A change belongs to an installation only when all of this holds:

@@ -10,12 +10,15 @@ import (
 // Rules for ordinary changes on a busy server: what installing software and
 // restarting a host do by themselves.
 
-// portUser matches programs that listen for whoever runs them, so the same
-// program on another port says nothing about who opened it.
-var portUser = regexp.MustCompile(`^(nc|ncat|netcat|nc\..*|socat|ssh|sshd.*|busybox|lua.*|tclsh.*|node|nodejs|java|deno|bun)$`)
+// portMovers are the services known to ask the kernel for a new port on every
+// start. A list of what to trust, because any program that listens for whoever
+// runs it (socat, gawk, an interpreter) would pass as itself.
+var portMovers = map[string]bool{"containerd": true, "dockerd": true, "kubelet": true, "haproxy": true, "squid": true,
+	"avahi-daemon": true, "rpc.statd": true, "rpc.mountd": true, "rpcbind": true, "named": true, "unbound": true, "dnsmasq": true,
+	"dhclient": true, "rsyslogd": true, "syslog-ng": true, "snmpd": true, "openvpn": true, "radiusd": true, "freeradius": true}
 
 // MovedPorts finds the new listeners that replace accepted ones that are gone:
-// the same installed program on another port of the range the kernel hands out
+// one of portMovers, as installed, on another port of the range the kernel hands out
 // at random, for TCP only on this computer's own address. Some services get a
 // new such port on every start: containerd for its own use, haproxy for the UDP
 // sockets it sends its log from. When more are new than are gone, nothing says
@@ -23,9 +26,7 @@ var portUser = regexp.MustCompile(`^(nc|ncat|netcat|nc\..*|socat|ssh|sshd.*|busy
 func MovedPorts(added, gone []Item) map[string]bool {
 	program := func(it Item) string {
 		d := it.Data
-		b := path.Base(d["exe"])
-		if it.Kind != KindListener || d["proto"] != "udp" && !loopback(d["addr"]) || !randomPort(d["port"]) || !distroProgram(d["exe"]) ||
-			interpreter.MatchString(b) || portUser.MatchString(b) {
+		if it.Kind != KindListener || d["proto"] != "udp" && !loopback(d["addr"]) || !randomPort(d["port"]) || !distroProgram(d["exe"]) || !portMovers[path.Base(d["exe"])] {
 			return ""
 		}
 		return strings.Join([]string{d["exe"], d["process"], d["proto"], d["addr"]}, "\x00")
@@ -76,7 +77,9 @@ func unitAlias(d map[string]string) bool {
 		(strings.HasPrefix(d["link"], "/lib/systemd/system/") || strings.HasPrefix(d["link"], "/usr/lib/systemd/system/"))
 }
 
-var snapCommand = regexp.MustCompile(`^/usr/bin/snap run [A-Za-z0-9=.+_ -]+$`)
+// snapCommand is how snapd starts and stops a snap's service. Other options of
+// "snap run", such as --shell, run whatever follows.
+var snapCommand = regexp.MustCompile(`^/usr/bin/snap run( --command=[a-z-]+)? [A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)?$`)
 
 // snapUnit reports a unit that snapd writes for an installed snap: everything
 // it runs goes through "snap run".
