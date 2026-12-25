@@ -3488,6 +3488,7 @@
               if (!confirming[r.step]) { confirming[r.step] = true; draw(); return; }
               delete confirming[r.step];
               delete normalError[inc.id];
+              delete closeError[inc.id];
               post(inc, 'normal', { step: r.step, seen: r.seen }).then(reload).catch(refused(inc, normalError));
             } }) : null);
       }));
@@ -3561,6 +3562,7 @@
       function closeAs(kind) {
         if (confirming[inc.id] !== kind) { confirming[inc.id] = kind; delete closeError[inc.id]; draw(); return; }
         delete confirming[inc.id];
+        delete normalError[inc.id];
         var body = { status: kind, note: note.value };
         if (kind === 'false_alarm') body.seen = (data.seen || {})[inc.id];
         post(inc, 'close', body).then(function () { delete drafts[inc.id]; return reload(); }, function (err) {
