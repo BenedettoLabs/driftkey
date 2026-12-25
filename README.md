@@ -8,6 +8,15 @@ compares the host with its own known-good baseline to catch drift, and explains 
 findings in plain English using Claude, any OpenAI-compatible API, or a local Ollama model.
 Nothing is installed on the target.
 
+```sh
+curl -fsSL https://raw.githubusercontent.com/BenedettoLabs/driftkey/main/install.sh | sh
+~/.local/bin/driftkey demo   # a recorded break-in to look around in, no server needed
+```
+
+![Driftkey's incident page: a guessed password, a shell posing as nginx and a hidden process on two servers, explained in plain English](docs/img/incident.png)
+
+*The demo: scans of two test servers after a staged break-in, with names, addresses and a few details changed. The explanation was written by an AI assistant.*
+
 It is built for incident response, threat hunting and day-to-day blue team work: a solo
 admin checking a VPS, a homelab, a small IT team without a security operations center (SOC),
 or an analyst who wants a fast live-response first look before a full forensic collection.
@@ -26,9 +35,17 @@ added first are scanned.
 
 ## Install
 
-Driftkey runs on macOS and Linux. Download the archive for your computer from the
-[releases page](https://github.com/BenedettoLabs/driftkey/releases) and check it against
-`checksums.txt`. Then unpack it and put `driftkey` somewhere on your `PATH`:
+Driftkey is one file and runs on macOS and Linux. This downloads the latest release, checks its
+SHA-256 and puts it in `~/.local/bin`, without `sudo` ([read the script](install.sh) first if you like):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/BenedettoLabs/driftkey/main/install.sh | sh
+```
+
+With Go: `go install github.com/BenedettoLabs/driftkey/cmd/driftkey@latest`
+
+By hand: download the archive for your computer and `checksums.txt` from the
+[releases page](https://github.com/BenedettoLabs/driftkey/releases), then
 
 ```sh
 shasum -a 256 -c checksums.txt --ignore-missing
@@ -36,12 +53,11 @@ tar -xzf driftkey_*.tar.gz
 sudo install driftkey_*/driftkey /usr/local/bin/
 ```
 
-The macOS builds are not signed by Apple, so macOS blocks a download from a browser. Either
-allow it under System Settings → Privacy & Security, or install with Go instead:
+The macOS builds are not signed by Apple, so macOS blocks one downloaded with a browser until you
+allow it under System Settings → Privacy & Security. The first two ways are not affected.
 
-```sh
-go install github.com/BenedettoLabs/driftkey/cmd/driftkey@latest
-```
+`driftkey demo` shows a recorded break-in on two test servers. It connects to nothing and is gone
+when you stop it.
 
 Then `driftkey ui` opens the dashboard, and `driftkey scan myserver` scans a host from your
 SSH config.

@@ -4507,6 +4507,10 @@
     api('/api/info').then(function (d) {
       state.info = d;
       if (d && d.theme) applyTheme(d.theme);
+      if (d && d.notice) {
+        var app = document.getElementById('app');
+        app.insertBefore(el('div', { class: 'notice-bar', role: 'status', text: d.notice }), app.firstChild);
+      }
     }).catch(fail).then(function () {
       loadHosts().catch(fail);
       route();

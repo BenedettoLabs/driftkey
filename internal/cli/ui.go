@@ -56,7 +56,12 @@ func runUI(ctx context.Context, g *globalOpts, o *uiOpts) error {
 		return err
 	}
 	defer st.Close()
-	srv, err := ui.New(ui.Options{Config: cfg, Store: st, SSHConfigs: o.sshConfigs, Version: versionString()})
+	return serveUI(ctx, ui.Options{Config: cfg, Store: st, SSHConfigs: o.sshConfigs, Version: versionString()}, o)
+}
+
+// serveUI runs the web interface until ctx ends.
+func serveUI(ctx context.Context, opts ui.Options, o *uiOpts) error {
+	srv, err := ui.New(opts)
 	if err != nil {
 		return err
 	}

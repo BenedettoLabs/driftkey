@@ -74,6 +74,9 @@ type Options struct {
 	// ModelNeedsRespond keeps questions that would be sent to the AI model
 	// for people who may at least respond. Searches built by hand stay open.
 	ModelNeedsRespond bool
+	// Notice is a sentence shown on top of every page, such as that this is
+	// the demo.
+	Notice string
 }
 
 // Scan is one entry in the scan history.
@@ -277,6 +280,7 @@ func (s *Server) handleInfo(r *http.Request) (int, any) {
 	return http.StatusOK, map[string]any{
 		"version":     s.opts.Version,
 		"edition":     edition,
+		"notice":      s.opts.Notice,
 		"host_limit":  license.MaxHosts,
 		"hosts_used":  hosts,
 		"theme":       theme,

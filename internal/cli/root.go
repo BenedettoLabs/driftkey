@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -47,7 +48,7 @@ type globalOpts struct {
 
 // Execute runs the CLI and returns the process exit code.
 func Execute() int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx = store.WithActor(ctx, mcpserver.LocalUser())
 
@@ -78,7 +79,7 @@ func newRootCmd() *cobra.Command {
 
 	root.PersistentFlags().StringVar(&opts.storePath, "store", "", "database file (default from config store.path; env DRIFTKEY_STORE)")
 
-	root.AddCommand(newScanCmd(opts), newUICmd(opts), newTriageCmd(opts), newBaselineCmd(opts), newHostsCmd(opts), newExplainCmd(opts), newInitCmd(opts), newSetupCmd(), newWatchCmd(opts), newAlertsCmd(opts), newIncidentsCmd(opts), newInvestigateCmd(opts), newAskCmd(opts), newSweepCmd(opts), newMCPCmd(opts), newVersionCmd())
+	root.AddCommand(newScanCmd(opts), newUICmd(opts), newDemoCmd(), newTriageCmd(opts), newBaselineCmd(opts), newHostsCmd(opts), newExplainCmd(opts), newInitCmd(opts), newSetupCmd(), newWatchCmd(opts), newAlertsCmd(opts), newIncidentsCmd(opts), newInvestigateCmd(opts), newAskCmd(opts), newSweepCmd(opts), newMCPCmd(opts), newVersionCmd())
 	return root
 }
 
