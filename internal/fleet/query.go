@@ -46,6 +46,9 @@ var Fields = map[string][]string{
 	KindHost:                {"text", "target", "hostname", "kernel", "release", "group"},
 }
 
+// PodMeanings explains the fields about Kubernetes to every model.
+const PodMeanings = `Of a process_exe, image and workload are set only for a program in a Kubernetes pod; container holds only the Kubernetes containers with power over their host, workload being namespace/name and power what they can do.`
+
 // KindNames describe each kind for people and models.
 var KindNames = map[string]string{
 	KindAny: "anything a host has", baseline.KindListener: "listening ports", baseline.KindUser: "accounts",

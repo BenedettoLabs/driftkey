@@ -179,7 +179,7 @@ func kindList() string {
 	return schema.String()
 }
 
-const fieldMeanings = `Field meanings: cron source is the file the job is in (like /etc/cron.d/backup or a user crontab), schedule is its timing (like */5 * * * *), command is what it runs; listener addr is the local address and process the program name; sshkey file is the authorized_keys path, comment the text after the key; unit path is the unit file, exec_start the command it runs; file path is a startup file or sudo rule; process_exe exe is a program's full path.`
+const fieldMeanings = `Field meanings: cron source is the file the job is in (like /etc/cron.d/backup or a user crontab), schedule is its timing (like */5 * * * *), command is what it runs; listener addr is the local address and process the program name; sshkey file is the authorized_keys path, comment the text after the key; unit path is the unit file, exec_start the command it runs; file path is a startup file or sudo rule; process_exe exe is a program's full path. ` + fleet.PodMeanings
 
 func planPrompt() string {
 	return `You turn questions about a fleet of Linux servers into a search over Driftkey's records. Driftkey is a read-only tool that scans servers over SSH and keeps, per server, what it has: listening ports, accounts, scheduled jobs, services, SSH keys, startup files, kernel modules, root-power programs, programs seen running, and open security alerts.
