@@ -48,6 +48,12 @@ func TestImport(t *testing.T) {
 		return res, err
 	}
 	first := now.Add(-48 * time.Hour)
+	// One that was stopped can be tried again.
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	if _, _, err := Import(stopped, strings.NewReader(collectedFile(first, "web01", twoUsers)), ImportOptions{Now: now}); !errors.Is(err, context.Canceled) {
+		t.Errorf("stopped: %v", err)
+	}
 	res, err := in(first, "web01", twoUsers, "")
 	if err != nil {
 		t.Fatal(err)

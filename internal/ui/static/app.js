@@ -478,7 +478,7 @@
         // The box runs right to left to cut a long path at its start; bdi
         // keeps the path itself in order.
         imported ? el('div', { class: 'host-meta' }, el('span', { class: 'muted', text: 'Imported from a file' + (sum && sum.last_scan_id ? ', collected ' + fmtTime(sum.last_scan_at) : '') })) : null,
-        row.source ? el('div', { class: 'host-source', title: row.source }, el('bdi', { text: row.source })) : null,
+        row.source && !imported ? el('div', { class: 'host-source', title: row.source }, el('bdi', { text: row.source })) : null,
         line),
       el('td', { class: sum && sum.last_scan_id ? '' : 'muted', title: sum && sum.last_scan_id ? fmtTime(sum.last_scan_at) : null,
         text: sum && sum.last_scan_id ? relTime(sum.last_scan_at) : 'Never' }),

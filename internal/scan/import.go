@@ -22,11 +22,19 @@ import (
 // ErrImported is why nothing can be run on a host imported from a file.
 var ErrImported = errors.New("this host was imported from a file; to update it, run the collection script there again and import the new file")
 
-// importedError adds what to do when no such host was imported.
+// notImportedYet is ErrImported for a name nothing was imported under.
+type notImportedYet string
+
+func (n notImportedYet) Error() string {
+	return fmt.Sprintf("names that start with %q are for hosts imported from a file, and there is none named %q; for an SSH host named \"file\", write user@%[2]s", transport.ImportPrefix, string(n))
+}
+
+func (notImportedYet) Unwrap() error { return ErrImported }
+
 func importedError(ctx context.Context, st *store.Store, name string) error {
 	if st != nil {
 		if _, err := st.HostByTarget(ctx, name); errors.Is(err, store.ErrNotFound) {
-			return fmt.Errorf("%w (no host named %q was imported yet; to reach an SSH host named \"file\", write user@%[2]s)", ErrImported, name)
+			return notImportedYet(name)
 		}
 	}
 	return ErrImported
@@ -92,6 +100,10 @@ func Import(ctx context.Context, r io.Reader, o ImportOptions) (res *Result, not
 	}
 
 	facts, errs := collect.AllWith(ctx, t, collect.Options{})
+	if err := ctx.Err(); err != nil {
+		// Half of it kept would make the same file too old to import again.
+		return nil, nil, err
+	}
 	facts = collect.WithoutOwn(facts, t)
 	facts.CollectedAt = at
 	res, err = Process(ctx, o.Store, Meta{Target: target, StartedAt: at, Took: min(max(c.Ended.Sub(at), time.Millisecond), 24*time.Hour), ReviewAll: o.ReviewAll}, facts, errs)
