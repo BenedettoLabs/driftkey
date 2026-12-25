@@ -195,6 +195,7 @@ kind and its fields ("text" is the one-line description and works for every kind
 		}
 		fmt.Fprintf(&b, "- %s: %s. Fields: %s\n", name, fleet.KindNames[k], strings.Join(fleet.Fields[k], ", "))
 	}
+	b.WriteString("\n" + fleet.PodMeanings + "\n")
 	b.WriteString(`
 match: conditions that must all hold, each {field, op, value, not}; op is one of ` + strings.Join(fleet.Ops, ", ") + ` (lt and gt compare numbers, text comparisons ignore case; no wildcards). status: review states to keep (accepted, pending, suspicious); leave it out unless the question is about review. since_days: added in the last N days (what a host had at its first scan never counts). min_severity: for alerts. group, hosts: limit the hosts. without: true lists the hosts that have NO match (write the condition for what they lack, not its negation).
 

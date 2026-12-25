@@ -70,6 +70,57 @@ applications, a port forwarder, Postgres, nginx, Postfix, and developer tools su
 virtual environments, browser downloads and version managers. Everything left over is
 low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`.
 
+## Kubernetes nodes
+
+Driftkey looks at a node as a Linux host, over SSH. It does not talk to the cluster: it makes no API
+requests, does not run `kubectl`, and does not read or keep kubeconfig files or service account
+tokens (K5 looks only at who may read them). The credentials on a control plane node are usually those
+of the cluster's administrator. A tool that only looks should not use them, and a copy in Driftkey's
+database would be one more thing to steal. So Driftkey does not see roles, secrets, admission
+settings, the audit log, or pods on nodes you do not scan. Scan every node.
+
+| Set-up | Status |
+|---|---|
+| k3s 1.37, one node, containerd | **Tested** on Ubuntu 26.04 |
+| kubeadm, RKE2, MicroK8s, k0s with containerd | Code, from their documentation |
+| CRI-O | Code |
+| Docker as the runtime (cri-dockerd) | Containers are not named; K2 does not work |
+
+It reads the runtime's state files of running containers, the manifests folders, the CNI folders,
+the kubelet's settings and the rights of the credentials files. From the state files and manifests only names, images,
+rights and mounted folders leave the host, never environment variables or arguments. This needs root.
+On a host without Kubernetes the step ends at once.
+
+What to know:
+
+- Programs in pods are known by image name and program, without tags and numbers. Another program in an
+  image that is known is reported (X1, low). A changed image under the same name is not, and neither is
+  the same program in another workload or in a container that has no name.
+- An alert about a program in a container that you accept is accepted for the same program elsewhere on
+  that host too, as before.
+- Set-user-id programs in unpacked images are not looked at, as long as only root can enter the
+  runtime's folder. One that a container writes to a mounted folder of the host is found.
+- K1 (pod on the host) compares the process's root folder with the host's. Not noticed: a process that also leaves its
+  pod's control group (for example one started through cron, systemd or SSH on the host, which other
+  checks look for), one that ended before the scan, one that only reads or writes files through a mount, and a
+  program named like a container runtime in a system folder.
+- K2 (power over the host) knows mounts of `/`, the runtime's socket or a folder with it, a list of system folders,
+  privileged containers, CAP_SYS_ADMIN, and the host's processes. Not noticed: other rights (such as CAP_SYS_PTRACE or
+  CAP_SYS_MODULE), devices, folders that are not on the list, a container that ended before
+  the scan, and rights in the cluster itself. A new container that takes the namespace, workload, container and image name of
+  a known one passes when it has no more power.
+- K3 (manifests) reads the usual folders, not one set with `staticPodPath` or `--pod-manifest-path`,
+  nor manifests from a URL. A changed manifest that keeps its image and rights is medium, even if its
+  command changed; a changed one of k3s or RKE2 itself is then low.
+- K4 (kubelet) reads the usual settings files and the command line, not other files named with `--config`.
+  High needs both an anonymous login and no authorization. Firewalls are not considered.
+- K5 (credentials) knows the usual files. It does not notice files that a group can read, or copies in
+  home folders and backups.
+- K6 (CNI) compares the usual folders. A change is noticed, not judged: a program with a plugin's
+  name has to be compared with the right one. Settings with the credentials of a network add-on change often and are left out.
+- Someone with root on the node can change the state files, so that a container has another name
+  or seems to have no rights.
+
 ## Known gaps
 
 - A scan of the computer Driftkey runs on (`--local`) leaves out Driftkey's own processes: its

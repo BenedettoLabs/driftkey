@@ -40,18 +40,18 @@ func StepID(e incident.Event) string {
 var guideCheck = map[string]string{
 	baseline.KindListener: "N1", baseline.KindUser: "A1", baseline.KindCron: "S1", baseline.KindUnit: "S2",
 	baseline.KindSSHKey: "S3", baseline.KindFile: "S4", baseline.KindModule: "S6", baseline.KindSUID: "A3",
-	baseline.KindProcessExe: "X1",
+	baseline.KindProcessExe: "X1", baseline.KindContainer: "K2",
 }
 
 // responseOrder puts what is running first, then what would start it again,
 // then how someone gets back in.
 func responseOrder(check string) int {
 	switch check {
-	case "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "N1", "X1":
+	case "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "N1", "X1", "K1", "K2":
 		return 0
-	case "S1", "S2", "S4", "S5", "S6", "S7", "S8", "S9", "L2", "L3":
+	case "S1", "S2", "S4", "S5", "S6", "S7", "S8", "S9", "L2", "L3", "K3", "K6":
 		return 1
-	case "S3", "A1", "A2", "A3", "L1":
+	case "S3", "A1", "A2", "A3", "L1", "K4", "K5":
 		return 2
 	}
 	return 3

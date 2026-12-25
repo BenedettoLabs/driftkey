@@ -59,6 +59,10 @@ func SourceGroup(it Item) string {
 		if d["uid"] == strconv.Itoa(collect.UIDUnreadable) {
 			return GroupUnreadable
 		}
+	case KindProcessExe:
+		if d["image"] != "" {
+			return GroupContainer
+		}
 	case KindSUID:
 		if slices.ContainsFunc(newSUIDDirs, func(dir string) bool { return strings.HasPrefix(d["path"], dir) }) {
 			return GroupSystemDir

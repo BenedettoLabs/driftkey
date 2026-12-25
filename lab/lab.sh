@@ -31,7 +31,7 @@
 #   lab/lab.sh destroy         delete all lab VMs and their pinned host keys
 #
 # Set LAB_CONFIG to a Driftkey config file to scan with those settings and known
-# hosts instead of your own.
+# hosts instead of your own. test, record and ways use temporary ones anyway.
 #
 # VMs run in Lima "plain" mode: no host folders are mounted, so attack
 # scenarios inside a VM cannot touch the Mac.
@@ -103,6 +103,20 @@ driftkey_scan() {
   [[ $rc -eq 0 || $rc -eq 2 ]]
 }
 
+# own_config <folder>: from now on driftkey uses settings in this folder, so that
+# a test never writes to your own files, such as the pinned host keys. Your other
+# settings are copied, for tests with an AI model. A LAB_CONFIG you set stays.
+own_config() {
+  local mine="$HOME/.config/driftkey/config.yaml"
+  [[ -z "${LAB_CONFIG:-}" ]] || return 0
+  export LAB_CONFIG="$1/config.yaml"
+  (umask 077; : > "$LAB_CONFIG")
+  if [[ -z "${LAB_NO_AI:-}" && -f "$mine" ]]; then
+    awk '/^[^ \t#]/ { ssh = /^ssh[ \t]*:/ } !ssh' "$mine" >> "$LAB_CONFIG"
+  fi
+  printf '\nssh:\n  known_hosts: %s\n' "$1/known_hosts" >> "$LAB_CONFIG"
+}
+
 SCENARIOS="$ROOT/lab/scenarios"
 
 scenario_names() {
@@ -138,6 +152,15 @@ has_check() {
   fi
 }
 
+# cannot_plant <vm> <scenario>: prints what the VM lacks for it, if anything.
+cannot_plant() {
+  local run=(limactl shell "$(name "$1")" sudo)
+  [[ "$1" != local ]] || run=(sudo)
+  # A scenario with a "needs-systemd" file cannot be planted without systemd.
+  if [[ -e "$SCENARIOS/$2/needs-systemd" ]] && ! "${run[@]}" test -d /run/systemd/system; then echo systemd; return; fi
+  if [[ -e "$SCENARIOS/$2/needs-kubernetes" ]] && ! "${run[@]}" sh -c 'test -s /etc/rancher/k3s/k3s.yaml || test -s /etc/kubernetes/admin.conf'; then echo Kubernetes; fi
+}
+
 # finding_ids <json>: the distinct check IDs in the scan output, space separated.
 finding_ids() {
   if command -v jq >/dev/null 2>&1; then
@@ -148,10 +171,10 @@ finding_ids() {
 }
 
 test_scenario() {
-  local vm="$1" sc="$2" json missing="" id
-  # A scenario with a "needs-systemd" file cannot be planted without systemd.
-  if [[ -e "$SCENARIOS/$sc/needs-systemd" ]] && ! limactl shell "$vm" test -d /run/systemd/system; then
-    echo "SKIP  $sc (needs systemd, which $vm does not have)"; skipped=$((skipped + 1)); return 0
+  local vm="$1" sc="$2" json missing="" id lacks
+  lacks="$(cannot_plant "$vm" "$sc" < /dev/null)"
+  if [[ -n "$lacks" ]]; then
+    echo "SKIP  $sc (needs $lacks, which $vm does not have)"; skipped=$((skipped + 1)); return 0
   fi
   plant "$vm" "$sc" || { echo "FAIL  $sc (plant failed)"; cleanup "$vm" "$sc" || true; return 1; }
   sleep 2
@@ -268,6 +291,7 @@ case "$cmd" in
     store_dir="$(mktemp -d)"
     trap 'rm -rf "$store_dir"' EXIT
     export DRIFTKEY_STORE="$store_dir/lab.db"
+    own_config "$store_dir"
     # Start from a known state: remove leftovers from an interrupted run.
     for sc in $(scenario_names); do cleanup "$vm" "$sc" >/dev/null 2>&1 || true; done
 
@@ -287,7 +311,7 @@ case "$cmd" in
       echo "OK    clean $vm has no P findings"
     fi
     echo "==> Accepting the clean $vm as its baseline"
-    "$ROOT/bin/driftkey" baseline accept "$(driftkey_target "$vm")" || die "baseline accept failed"
+    "$ROOT/bin/driftkey" baseline accept --config "$LAB_CONFIG" "$(driftkey_target "$vm")" || die "baseline accept failed"
 
     failed=0 skipped=0
     for sc in $(scenario_names); do
@@ -307,17 +331,18 @@ case "$cmd" in
     [[ -z "$(ls -A "$out")" ]] || die "$out is not empty"
     export LAB_NO_AI=1
     base="$(mktemp -d)"
+    own_config "$base"
     ordinary() { run_script "$vm" "$ROOT/lab/ordinary/$1.sh"; }
     trap 'rm -rf "$base"; ordinary cleanup >/dev/null 2>&1 || true' EXIT
     for sc in $(scenario_names); do cleanup "$vm" "$sc" >/dev/null 2>&1 || true; done
     ordinary cleanup
     echo "==> Scanning clean $vm"
     DRIFTKEY_STORE="$base/base.db" driftkey_scan "$vm" --format json >/dev/null || die "scan of clean $vm failed"
-    DRIFTKEY_STORE="$base/base.db" "$ROOT/bin/driftkey" baseline accept "$(driftkey_target "$vm")" || die "baseline accept failed"
+    DRIFTKEY_STORE="$base/base.db" "$ROOT/bin/driftkey" baseline accept --config "$LAB_CONFIG" "$(driftkey_target "$vm")" || die "baseline accept failed"
     ordinary plant || die "could not make the ordinary changes"
     # guessed-login stays in the SSH log, so it comes last.
     for sc in ordinary $(scenario_names | grep -vx guessed-login) guessed-login; do
-      if [[ -e "$SCENARIOS/$sc/needs-systemd" ]] && ! limactl shell "$vm" test -d /run/systemd/system; then echo "SKIP  $sc"; continue; fi
+      if [[ -n "$(cannot_plant "$vm" "$sc" < /dev/null)" ]]; then echo "SKIP  $sc"; continue; fi
       cp "$base/base.db" "$out/$sc.db"
       if [[ "$sc" != ordinary ]]; then plant "$vm" "$sc" >/dev/null || die "could not plant $sc"; fi
       sleep 2
@@ -334,9 +359,7 @@ case "$cmd" in
     export LAB_NO_AI=1
     n="$(name "$vm")" dk="$ROOT/bin/driftkey" work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
-    # Its own settings and known hosts, so your Driftkey is left alone.
-    export LAB_CONFIG="$work/config.yaml"
-    printf 'ssh:\n  known_hosts: %s\n' "$work/known_hosts" > "$LAB_CONFIG"
+    own_config "$work"
     in_vm() { limactl shell --workdir / "$n" "$@"; }
     case "$(in_vm uname -m)" in aarch64) arch=arm64 ;; *) arch=amd64 ;; esac
     (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -o "$work/driftkey" ./cmd/driftkey)
@@ -375,7 +398,7 @@ case "$cmd" in
     "$dk" baseline accept --config "$LAB_CONFIG" file:lab --store "$work/file.db" >/dev/null
     echo "==> Every attack planted"
     for sc in $(scenario_names); do
-      if [[ -e "$SCENARIOS/$sc/needs-systemd" ]] && ! in_vm test -d /run/systemd/system; then continue; fi
+      if [[ -n "$(cannot_plant "$vm" "$sc" < /dev/null)" ]]; then continue; fi
       plant "$vm" "$sc" >/dev/null || { echo "FAIL  could not plant $sc"; result=1; }
     done
     sleep 2

@@ -140,10 +140,21 @@ For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
 | L1 | T1110 | critical when at least 10 were for the account that got in, and either 20 or more over 3 or more names, or 50 or more from a public address; high; medium for fewer than 20 on one name, for the same few again and again, and from a private address that was mostly trying other accounts | SSH login with a password after at least 10 wrong ones from the same address (last 7 days of the log) |
 | L2 | T1070.002, T1070.003, T1562.001 | high for a log or the systemd journal; medium for shell history, `auditd`, `rsyslog` and `syslog-ng` | shell history or a system log that is a link to `/dev/null`, or a logging service that is masked, or stopped though it should run |
 | L3 | T1070.002 | high for an open SSH session missing from the records; medium when the records from its time are gone altogether, or are overwritten with zeros | login records that were erased: someone is logged in over SSH and `/var/log/wtmp` has no trace of it, or records in it hold only zeros |
+| K1 | T1611 | high for a shell, a network tool or a program from an unusual place; else medium | Kubernetes pod whose process works in the host's own file system, so it left its container |
+| K2 | T1610 | high when it can write the host's disk, reach the container runtime, or is privileged and sees the host's processes; else medium | new container with power over its node, or one that gained more |
+| K3 | T1610 | high when new or when it gains power over the host; medium when changed; low when an update of k3s or RKE2 changed its own file | pod that the node starts by itself, from a file in `/etc/kubernetes/manifests` or the manifests folders of k3s, RKE2 and k0s |
+| K4 | T1133 | high when it lets anyone run commands; medium for the read-only port | kubelet that answers without a login |
+| K5 | T1552.001 | medium | cluster credentials that every account on the host can read |
+| K6 | T1554 | medium | new or changed container network (CNI) plugins or settings |
 
 L1, L2, L3, P1-P9, S5, S8, S9 and A3's folder rule look at one scan. N1, S1-S4, S6, S7, A1, A2, X1 and new
 set-user-id programs compare the scan with the host's baseline, so they only appear once a
 baseline exists.
+
+The K checks look at a Kubernetes **node**, over the same SSH connection; they do not talk to the
+cluster. K2, K3 and K6 compare with the baseline too. On a node, processes are shown with their pod,
+workload and image, and pods that come and go are not reported as changes. See
+[COVERAGE.md](docs/COVERAGE.md#kubernetes-nodes) for what this misses.
 
 ### Baselines and triage
 

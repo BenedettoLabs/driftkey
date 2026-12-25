@@ -59,6 +59,18 @@ var autorunPlaces = []struct{ prefix, group string }{
 	{"/etc/ssh/sshrc", GroupSSHRC},
 	{"/etc/modules-load.d/", GroupModLoad},
 	{"/etc/modprobe.d/", GroupModprobe},
+	{"/etc/kubernetes/manifests/", GroupManifest},
+	{"/var/lib/rancher/k3s/agent/pod-manifests/", GroupManifest},
+	{"/var/lib/rancher/rke2/agent/pod-manifests/", GroupManifest},
+	{"/var/lib/rancher/k3s/server/manifests/", GroupManifest},
+	{"/var/lib/rancher/rke2/server/manifests/", GroupManifest},
+	{"/var/lib/k0s/manifests/", GroupManifest},
+	{"/opt/cni/bin/", GroupCNI},
+	{"/etc/cni/net.d/", GroupCNI},
+	{"/var/lib/rancher/k3s/data/cni/", GroupCNI},
+	{"/var/lib/rancher/k3s/agent/etc/cni/net.d/", GroupCNI},
+	{"/var/snap/microk8s/current/opt/cni/bin/", GroupCNI},
+	{"/var/snap/microk8s/current/args/cni-network/", GroupCNI},
 }
 
 // AutorunGroup names the group of a watched file, "" for the shell startup
@@ -83,7 +95,11 @@ const maxRuns = 2000 // characters of the notable lines kept
 // for display.
 func autorunData(f collect.WatchedFile, d map[string]string) {
 	group := AutorunGroup(f.Path)
-	if group == "" {
+	switch group {
+	case "", GroupCNI:
+		return
+	case GroupManifest:
+		manifestData(f, d)
 		return
 	}
 	if group == GroupSkel && slices.Contains(f.Lines, collect.CutMark) {
@@ -431,6 +447,12 @@ func autorunCheck(group string) string {
 	if group == GroupCronScript || group == GroupAtJob {
 		return CheckCron
 	}
+	switch group {
+	case GroupManifest:
+		return CheckManifest
+	case GroupCNI:
+		return CheckPlugins
+	}
 	return CheckAutorun
 }
 
@@ -449,6 +471,13 @@ func autorunFinding(it Item, old *Item, f *checks.Finding) bool {
 	delete(f.Evidence, "content")
 	if d["content"] != "" {
 		f.Evidence["lines"] = d["content"]
+	}
+	if slices.Contains(KubeGroups, group) {
+		if old != nil {
+			f.Evidence["previous_sha256"] = old.Data["sha256"]
+		}
+		kubeFileFinding(group, it, old, f)
+		return true
 	}
 	f.Technique, f.Severity = w.technique, checks.Medium
 	verb := "New"
@@ -484,6 +513,9 @@ func autorunQuestion(d map[string]string) string {
 	group := AutorunGroup(d["path"])
 	if group == "" {
 		return ""
+	}
+	if slices.Contains(KubeGroups, group) {
+		return kubeFileQuestion(group, d)
 	}
 	q := fmt.Sprintf("%s in %s (owner %s). Is it expected?", strings.ToUpper(autorunWords[group].noun[:1])+autorunWords[group].noun[1:], d["path"], d["owner"])
 	if d["risky"] != "" {

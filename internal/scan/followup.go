@@ -564,14 +564,24 @@ func allowedArgs(inc incident.Incident) map[string]map[string][]string {
 	for _, e := range inc.Events {
 		add := addFor(out, e.Target)
 		ev := e.Evidence
+		// A path inside a container is another file on the host.
+		inside := ev["container"] != "" || ev["image"] != "" && ev["exe"] != ""
 		for _, k := range []string{"exe", "script", "parent_exe", "file", "path", "source", "home"} {
+			if inside {
+				break
+			}
 			p := strings.TrimSuffix(ev[k], " (deleted)")
 			add(transport.ArgPath, p)
 			add(transport.ArgDir, parentDir(p))
 		}
-		add(transport.ArgDir, ev["cwd"])
+		if !inside {
+			add(transport.ArgDir, ev["cwd"])
+		}
 		add(transport.ArgDir, ev["home"])
 		for _, k := range []string{"cmdline", "parent_cmdline", "command", "exec_start", "entries"} {
+			if inside {
+				break
+			}
 			for _, m := range absPathRe.FindAllStringSubmatch(ev[k], 10) {
 				add(transport.ArgPath, m[1])
 				add(transport.ArgDir, parentDir(m[1]))
@@ -635,6 +645,7 @@ func addFor(out map[string]map[string][]string, host string) func(kind, v string
 func (inv *Investigation) learn(results []FollowResult) {
 	for _, r := range results {
 		add := addFor(inv.Allowed, r.Host)
+		inside := strings.Contains(r.Output, "\n"+transport.OtherRoot)
 		for _, line := range strings.Split(r.Output, "\n") {
 			switch r.Check {
 			case "process_detail":
@@ -647,10 +658,10 @@ func (inv *Investigation) learn(results []FollowResult) {
 						add(transport.ArgPath, f[len(f)-1])
 					}
 				}
-				if v, ok := strings.CutPrefix(line, "exe: "); ok {
+				if v, ok := strings.CutPrefix(line, "exe: "); ok && !inside {
 					add(transport.ArgPath, strings.TrimSuffix(v, " (deleted)"))
 				}
-				if v, ok := strings.CutPrefix(line, "cwd: "); ok {
+				if v, ok := strings.CutPrefix(line, "cwd: "); ok && !inside {
 					add(transport.ArgDir, v)
 				}
 			case "dir_list":

@@ -48,6 +48,7 @@ func evidence(p collect.Process) map[string]string {
 	if p.Cwd != "" {
 		ev["cwd"] = p.Cwd
 	}
+	containerEvidence(ev, p.In)
 	return ev
 }
 

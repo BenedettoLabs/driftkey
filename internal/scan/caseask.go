@@ -205,6 +205,7 @@ var kindWords = map[string][]string{
 	baseline.KindModule:     {"module", "modules", "kernel"},
 	baseline.KindFile:       {"file", "files", "sudo", "startup", "profile"},
 	baseline.KindSUID:       {"setuid", "suid"},
+	baseline.KindContainer:  {"container", "containers", "pod", "pods", "kubernetes", "privileged"},
 }
 
 var plainWords = map[string]bool{}

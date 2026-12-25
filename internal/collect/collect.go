@@ -62,6 +62,8 @@ type Facts struct {
 	// Tracks lists places where logging was turned off, and the state of
 	// the logging services.
 	Tracks []Track `json:"tracks,omitempty"`
+	// Kube is set on a Kubernetes node.
+	Kube *Kube `json:"kubernetes,omitempty"`
 }
 
 // Options turns off the collectors that take the most time and work on a big
@@ -99,6 +101,7 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 		record(name, fn())
 	}
 
+	var kubeFiles []WatchedFile
 	info := t.OS()
 	f.Host = Host{Hostname: info.Hostname, Kernel: info.Kernel, Root: info.Root}
 	step("host", func() error {
@@ -109,6 +112,14 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 	// Users first: the process list resolves uids with it.
 	step("users", func() (err error) { f.Users, err = Users(ctx, t); return })
 	step("processes", func() (err error) { f.Processes, err = Processes(ctx, t, f.Users); return })
+	// Right after the processes, before short-lived containers are gone.
+	step("kubernetes", func() error {
+		k, files, err := Kubernetes(ctx, t, info.Hostname)
+		f.Kube = k
+		labelProcesses(f.Processes, k)
+		kubeFiles = files
+		return err
+	})
 	step("hidden_processes", func() (err error) { f.HiddenProcs, err = HiddenProcesses(ctx, t); return })
 	step("sockets", func() (err error) { f.Sockets, err = Sockets(ctx, t); return })
 	step("cron", func() (err error) { f.Cron, err = Cron(ctx, t); return })
@@ -116,6 +127,7 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 	step("authorized_keys", func() (err error) { f.Keys, err = AuthorizedKeys(ctx, t); return })
 	step("files", func() (err error) { f.Files, err = WatchedFiles(ctx, t); return })
 	step("autorun", func() error { files, err := AutorunFiles(ctx, t); f.Files = append(f.Files, files...); return err })
+	f.Files = append(f.Files, kubeFiles...)
 	step("logins", func() (err error) { f.Logins, err = SSHLogins(ctx, t); return })
 	step("tracks", func() (err error) { f.Tracks, err = Tracks(ctx, t); return })
 	step("modules", func() (err error) { f.Modules, err = Modules(ctx, t); return })

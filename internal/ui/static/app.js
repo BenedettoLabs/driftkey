@@ -234,13 +234,13 @@
 
   var KIND_LABELS = {
     listener: 'Listening ports', user: 'Accounts', cron: 'Scheduled jobs', unit: 'Services',
-    sshkey: 'SSH keys', file: 'Startup files, sudo rules and other files the system runs', suid: 'Programs with owner rights', module: 'Kernel modules',
+    sshkey: 'SSH keys', file: 'Startup files, sudo rules and other files the system runs', suid: 'Programs with owner rights', module: 'Kernel modules', container: 'Containers with power over the host',
     process_exe: 'Programs running', finding: 'Findings'
   };
-  var KIND_ORDER = ['listener', 'user', 'cron', 'unit', 'sshkey', 'file', 'suid', 'module', 'process_exe', 'finding'];
+  var KIND_ORDER = ['listener', 'user', 'cron', 'unit', 'sshkey', 'file', 'suid', 'module', 'container', 'process_exe', 'finding'];
   var KIND_SINGULAR = {
     listener: 'listening port', user: 'account', cron: 'scheduled job', unit: 'service',
-    sshkey: 'SSH key', file: 'startup file', suid: 'owner-rights program', module: 'kernel module',
+    sshkey: 'SSH key', file: 'startup file', suid: 'owner-rights program', module: 'kernel module', container: 'container',
     process_exe: 'program', finding: 'finding'
   };
 
@@ -4186,6 +4186,13 @@
     return (!p.exe && !p.cmdline) || p.pid === 2 || p.ppid === 2;
   }
 
+  // podName says which container a process runs in, '' for none.
+  function podName(c) {
+    if (!c) return '';
+    if (!c.pod) return 'container ' + String(c.id || '').slice(0, 12);
+    return 'pod ' + c.namespace + '/' + c.pod + (c.name ? ', container ' + c.name : '') + (c.image ? ' (' + c.image + ')' : '');
+  }
+
   function exportJSON(scan) {
     var blob = new Blob([JSON.stringify(scan, null, 2)], { type: 'application/json' });
     var url = URL.createObjectURL(blob);
@@ -4525,12 +4532,12 @@
       var q = {
         pid: Number(p.pid) || 0, ppid: Number(p.ppid) || 0,
         user: String(p.user || ''), comm: String(p.comm || ''), exe: String(p.exe || ''),
-        cmdline: String(p.cmdline || '')
+        cmdline: String(p.cmdline || ''), where: podName(p.in)
       };
       var k = isKernelThread(q);
       return {
         p: q, kernel: k, root: q.user === 'root' && !k, flagged: flagged[String(q.pid)] === true,
-        h: (q.pid + ' ' + q.ppid + ' ' + q.user + ' ' + q.comm + ' ' + q.exe + ' ' + q.cmdline).toLowerCase()
+        h: (q.pid + ' ' + q.ppid + ' ' + q.user + ' ' + q.comm + ' ' + q.exe + ' ' + q.cmdline + ' ' + q.where).toLowerCase()
       };
     });
     var tbody = el('tbody');
@@ -4583,7 +4590,8 @@
       var tr = el('tr', { class: (i.kernel ? 'kthread ' : '') + (i.flagged ? 'flagged ' : '') + (row && !row.match ? 'context' : ''),
           title: i.flagged ? 'Mentioned in a finding' : null },
         pidCell, cell('num', String(p.ppid)), userCell,
-        el('td', { class: 'exe', title: p.exe }, p.exe ? el('span', { class: 'cmd-text', text: p.exe }) : el('span', { class: 'cmd-text no-cmd', text: '-' })),
+        el('td', { class: 'exe', title: p.exe }, p.exe ? el('span', { class: 'cmd-text', text: p.exe }) : el('span', { class: 'cmd-text no-cmd', text: '-' }),
+          p.where ? el('span', { class: 'cmd-text muted', title: p.where, text: p.where }) : null),
         el('td', { class: 'cmd', title: p.cmdline }, cmd));
       return tr;
     }

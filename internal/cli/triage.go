@@ -64,6 +64,7 @@ var kindTitles = map[string]string{
 	baseline.KindFile:       "Startup files, sudo rules and other files the system runs",
 	baseline.KindSUID:       "Programs that run with their owner's rights",
 	baseline.KindModule:     "Kernel modules",
+	baseline.KindContainer:  "Containers with power over the host",
 	baseline.KindProcessExe: "Programs",
 	baseline.KindFinding:    "Detections",
 }
@@ -77,7 +78,7 @@ func toItem(it store.Item) baseline.Item {
 
 // persistKinds are the item kinds attackers use to keep access, plus
 // ports open to the network; a bulk accept names the ones it takes.
-var persistKinds = map[string]bool{baseline.KindCron: true, baseline.KindUnit: true, baseline.KindSSHKey: true, baseline.KindUser: true, baseline.KindListener: true, baseline.KindFile: true, baseline.KindSUID: true, baseline.KindModule: true}
+var persistKinds = map[string]bool{baseline.KindCron: true, baseline.KindUnit: true, baseline.KindSSHKey: true, baseline.KindUser: true, baseline.KindListener: true, baseline.KindFile: true, baseline.KindSUID: true, baseline.KindModule: true, baseline.KindContainer: true}
 
 // reviewInstalls groups the undecided items that came with installed software.
 // Those that skip reports are left to be asked about one by one.
