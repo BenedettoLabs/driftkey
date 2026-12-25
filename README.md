@@ -102,7 +102,8 @@ last scan is listed together at the end, by package.
 `--no-memory` skips the process memory checks, `--no-packages` the comparison of installed
 programs with their packages, and `--no-suid` the search for set-user-id programs, which is the
 slowest step on a big disk (`scan.memory_checks`, `scan.package_check` and `scan.suid_search`
-in the config file do the same, for scheduled scans too). A scan that skipped something says so.
+in the config file and the switches under Settings, Scans in the dashboard do the same, for scheduled
+scans too). A flag wins over both, and `--no-suid=false` runs a step that is turned off there. A scan that skipped something says so.
 It exits 0 when there
 are no findings, 2 when it reports findings, and 1 when the scan itself failed.
 For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
@@ -201,8 +202,8 @@ adds `mode`, `scan_id`, `baseline`, `items_added`, `removed` and `known_findings
 
 Screens are reached from the top bar (the address keeps your place, so a reload stays where you
 were). **Settings**, at the top right, holds the light or dark theme, which AI you use (including the
-built-in model), where notifications go, whether secrets are masked, what your assistant saves
-and how long scan data is kept. What you save there is kept in the database, overrides the config
+built-in model), where notifications go, whether secrets are masked, what your assistant saves,
+which of the slow scan steps run and how long scan data is kept. What you save there is kept in the database, overrides the config
 file, and applies to the command line and your assistant too. API keys are never typed into it:
 you name the environment variable that holds one.
 
