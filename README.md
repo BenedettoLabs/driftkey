@@ -392,6 +392,23 @@ over MCP has the same search as `sweep_indicators`.
 - **In scripts**: the exit code is 0 when the sweep ran, whatever it found. With
   `--fail-on-match` it is 3 if anything was seen. It is 1 if nothing could be searched.
 
+### Hunt for a threat report
+
+Paste a threat report or advisory and ask: is any of this on my hosts? Open **Hunt for a
+threat report** on the Assistant page, or run:
+
+```sh
+driftkey hunt --file report.txt     # --file - reads standard input; --no-ai, --json, --fail-on-match
+```
+
+Driftkey looks for the addresses, SHA-256 hashes, SSH key fingerprints, paths and file names
+in the text, as a sweep does. With AI (built in, or your own assistant with `hunt_report`), the
+behaviour the report describes also becomes searches of the stored scans. You see each search,
+why it was chosen, and one of three results: **seen**, **not seen in stored scans**, or
+**cannot be checked by Driftkey**. Names the AI adds must be in the report, word for word.
+Nothing runs on a host and no address in the report is contacted. The report is kept in
+Driftkey's activity log.
+
 ### Connect any AI assistant (MCP)
 
 `driftkey mcp` serves Driftkey's records to any AI assistant that supports the Model
@@ -403,7 +420,7 @@ front ends. Run `driftkey mcp --setup` for the settings to paste into your clien
   on this computer only, and every request needs the token from the token file.
 
 The tools only read: `fleet_overview`, `list_hosts`, `get_host`, `search_fleet` (the same
-structured search the built-in AI uses), `sweep_indicators`, `list_incidents`, `get_incident`,
+structured search the built-in AI uses), `sweep_indicators`, `get_threat_report`, `hunt_report`, `list_incidents`, `get_incident`,
 `incident_report`, `case_indicators`, `available_checks` and `get_check_results`. Nothing runs on a host and nothing changes.
 
 An assistant can also **propose** follow-up checks with `propose_checks` (for example,

@@ -47,7 +47,7 @@ func (s *Server) askGaps(ctx context.Context, k *mcpserver.Ask) ([]agent.Gap, er
 	var out []agent.Gap
 	seen := map[string]bool{}
 	for _, c := range k.Calls {
-		if k.Answer == "" || c.Tool != "search_fleet" {
+		if k.Answer == "" || c.Tool != "search_fleet" && c.Tool != scan.HuntTool {
 			continue
 		}
 		a, err := s.opts.Store.ActivityByID(ctx, c.ID)
@@ -56,11 +56,14 @@ func (s *Server) askGaps(ctx context.Context, k *mcpserver.Ask) ([]agent.Gap, er
 		}
 		var res struct {
 			NotChecked []agent.Gap `json:"not_checked"`
+			Hunt       struct {
+				NotChecked []agent.Gap `json:"not_checked"`
+			} `json:"hunt"`
 		}
 		if a == nil || json.Unmarshal(a.Result, &res) != nil {
 			continue
 		}
-		for _, g := range res.NotChecked {
+		for _, g := range append(res.NotChecked, res.Hunt.NotChecked...) {
 			if !seen[g.What] {
 				seen[g.What] = true
 				out = append(out, g)
