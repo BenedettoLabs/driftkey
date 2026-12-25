@@ -129,3 +129,19 @@ func TestProcessesInContainers(t *testing.T) {
 		t.Error(procs[0].In, procs[1].In)
 	}
 }
+
+// Any account can make a group with this name below its own.
+func TestBoxNamedByAnAccount(t *testing.T) {
+	id := strings.Repeat("ab", 32)
+	for group, want := range map[string]bool{
+		"/kubepods.slice/kubepods-pod1.slice/cri-containerd-" + id + ".scope":                          true,
+		"/kubepods/besteffort/pod1/" + id:                                                              true,
+		"/user.slice/user-1000.slice/user@1000.service/kubepods.slice/cri-containerd-" + id + ".scope": false,
+		"/user.slice/user-1000.slice/user@1000.service/app.slice/docker-" + id + ".scope":              false,
+		"0::/user.slice/user-1000.slice/user@1000.service/kubepods/" + id:                              false,
+	} {
+		if pid, in := parseBox("#BOX\t7\t" + group + "\thost"); (in != nil) != want || (pid == 7) != want {
+			t.Errorf("%s: %d %+v", group, pid, in)
+		}
+	}
+}

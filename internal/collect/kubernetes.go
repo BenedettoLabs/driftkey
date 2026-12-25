@@ -93,6 +93,11 @@ func parseBox(line string) (pid int, in *InContainer) {
 		return 0, nil
 	}
 	group := f[2]
+	// An account may name the groups below its own as it likes, also like
+	// somebody's container, so they say nothing.
+	if strings.Contains(group, "/user.slice/") || strings.Contains(group, "/user@") {
+		return 0, nil
+	}
 	i := strings.Index(group, "kubepods")
 	if i > 0 {
 		group = group[i:]
