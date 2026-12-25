@@ -63,6 +63,8 @@ type FollowInput struct {
 	Allowed map[string]map[string][]string
 	Roles   map[string]string
 	Redact  bool
+	// NotChecked is what the scans of these hosts could not see.
+	NotChecked []Gap
 	// MaxChecks bounds how many checks to ask for.
 	MaxChecks int
 }
@@ -82,7 +84,7 @@ func ProposeChecks(ctx context.Context, p ai.Provider, in FollowInput) ([]CheckP
 	nonce := nonceFor(data)
 	tag := "host-data-" + nonce
 	user := fmt.Sprintf("Choose follow-up checks.\n\n<%s>\n%s\n</%s>\n\nReply with the JSON object only.", tag, data, tag)
-	text, err := p.Complete(ctx, ai.Request{System: proposePrompt(nonce, max(1, in.MaxChecks)), User: user, MaxTokens: 3000, JSON: true})
+	text, err := p.Complete(ctx, ai.Request{System: gapRule(proposePrompt(nonce, max(1, in.MaxChecks)), len(in.NotChecked)), User: user, MaxTokens: 3000, JSON: true})
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +114,7 @@ func AnalyzeChecks(ctx context.Context, p ai.Provider, in FollowInput, results [
 	nonce := nonceFor(data)
 	tag := "host-data-" + nonce
 	user := fmt.Sprintf("Read these follow-up results.\n\n<%s>\n%s\n</%s>\n\nReply with the JSON object only.", tag, data, tag)
-	text, err := p.Complete(ctx, ai.Request{System: analyzePrompt(nonce, max(0, in.MaxChecks)), User: user, MaxTokens: 5000, JSON: true})
+	text, err := p.Complete(ctx, ai.Request{System: gapRule(analyzePrompt(nonce, max(0, in.MaxChecks)), len(in.NotChecked)), User: user, MaxTokens: 5000, JSON: true})
 	if err != nil {
 		return nil, err
 	}
@@ -232,6 +234,9 @@ func followData(in FollowInput, results []CheckResult, share int) ([]byte, bool)
 		hosts[clip(h, 160)] = e
 	}
 	doc := map[string]any{"events": events, "hosts": hosts, "checks_available": catalog}
+	if len(in.NotChecked) > 0 {
+		doc["not_checked"] = in.NotChecked
+	}
 	if len(rows) > n {
 		doc["events_not_shown"] = len(rows) - n
 	}

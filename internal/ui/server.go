@@ -90,6 +90,8 @@ type Scan struct {
 	Mode    string       `json:"mode,omitempty"`
 	// AI is the saved AI triage report, if one was made.
 	AI *agent.Report `json:"ai,omitempty"`
+	// NotChecked is what this scan could not see, shown by the AI's words.
+	NotChecked []string `json:"not_checked,omitempty"`
 }
 
 // Summary is a history entry without the full results.
@@ -498,6 +500,10 @@ func (s *Server) handleScan(r *http.Request) (int, any) {
 	} else {
 		sc.Status, sc.Result = "ok", res
 		sc.ID, sc.Mode = int(res.ScanID), res.Mode
+		if s.opts.Store == nil {
+		} else if h, err := s.opts.Store.HostByTarget(r.Context(), target); err == nil {
+			sc.NotChecked, _ = scan.HostGaps(r.Context(), s.opts.Store, h.ID, time.Now())
+		}
 		// A host's first scan is when to ask what it is for.
 		if s.opts.Store != nil && res.Mode == store.ModeDeep && res.ScanID != 0 {
 			if rec, _, _, err := s.opts.Store.GetScan(r.Context(), res.ScanID); err == nil {
@@ -533,6 +539,11 @@ func (s *Server) storedScan(ctx context.Context, id int64) (*Scan, error) {
 	sc := &Scan{ID: int(rec.ID), Target: rec.Target, Status: rec.Status, Error: rec.Error, Started: rec.StartedAt, Result: res, Mode: rec.Mode}
 	if sc.AI, err = scan.LoadExplanation(ctx, s.opts.Store, id); err != nil {
 		return nil, err
+	}
+	if rec.Status == store.ScanOK {
+		if sc.NotChecked, err = scan.ScanGaps(ctx, s.opts.Store, rec, time.Now()); err != nil {
+			return nil, err
+		}
 	}
 	return sc, nil
 }

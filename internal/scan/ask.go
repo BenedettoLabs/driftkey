@@ -28,6 +28,8 @@ type Answer struct {
 	Cannot  string `json:"cannot,omitempty"`
 	Warning string `json:"warning,omitempty"`
 	Model   string `json:"model,omitempty"`
+	// NotChecked is what the scans of the searched hosts could not see.
+	NotChecked []agent.Gap `json:"not_checked,omitempty"`
 	// AnswerError is set when the search ran but the AI could not explain it.
 	AnswerError string `json:"answer_error,omitempty"`
 }
@@ -99,8 +101,12 @@ func AskWith(ctx context.Context, st *store.Store, p ai.Provider, req AskRequest
 		ans.Result = res
 	}
 	ans.Search = ans.Result.Query.Describe()
+	var err error
+	if ans.NotChecked, err = QueryGaps(ctx, st, ans.Result.Query, now); err != nil {
+		return nil, err
+	}
 	if p != nil && question != "" {
-		text, injected, err := agent.AnswerQuestion(ctx, p, agent.AnswerInput{Question: question, Description: ans.Search, Result: ans.Result, Redact: redact, Earlier: req.Earlier})
+		text, injected, err := agent.AnswerQuestion(ctx, p, agent.AnswerInput{Question: question, Description: ans.Search, Result: ans.Result, Redact: redact, Earlier: req.Earlier, NotChecked: ans.NotChecked})
 		if injected {
 			ans.Warning = "Some results contain text that seems aimed at an AI. Read them yourself; the answer may be steered."
 		}
@@ -224,7 +230,7 @@ func RecordAsk(ctx context.Context, st *store.Store, ans *Answer, askErr error, 
 		} else {
 			a.Summary = fmt.Sprintf("%s: %d found on %d of %d hosts", ans.Search, r.Total, len(r.Hosts), r.Searched)
 		}
-		a.Result, _ = json.Marshal(Answer{Question: question, Search: ans.Search, Result: r})
+		a.Result, _ = json.Marshal(Answer{Question: question, Search: ans.Search, Result: r, NotChecked: ans.NotChecked})
 		if err := log(a); err != nil {
 			return err
 		}

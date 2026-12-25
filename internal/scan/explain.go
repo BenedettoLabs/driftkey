@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/ai"
@@ -81,7 +82,12 @@ func TriageInput(ctx context.Context, st *store.Store, scanID int64, redact bool
 			about[agent.FindingID(checks.Finding{CheckID: f.CheckID, Title: f.Title, Key: f.Key})] = f.ItemKind + "\x00" + f.ItemKey
 		}
 	}
+	gaps, err := ScanGaps(ctx, st, rec, time.Now())
+	if err != nil {
+		return agent.Input{}, err
+	}
 	return agent.Input{
+		NotChecked: gaps,
 		Host: agent.Host{Target: rec.Target, Hostname: res.Hostname, Kernel: res.Kernel, Release: res.Release,
 			Role: roleFor(ctx, st, rec.HostID)},
 		Findings:  active,

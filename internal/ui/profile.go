@@ -33,7 +33,11 @@ func (s *Server) profileReply(ctx context.Context, id int64) (int, any) {
 	s.mu.Lock()
 	working := s.profiling[id]
 	s.mu.Unlock()
-	return http.StatusOK, map[string]any{"profile": p, "role": role, "working": working}
+	gaps, err := scan.HostGaps(ctx, s.opts.Store, id, time.Now())
+	if err != nil {
+		return storeError(err)
+	}
+	return http.StatusOK, map[string]any{"profile": p, "role": role, "working": working, "not_checked": gaps}
 }
 
 func (s *Server) handleProfile(r *http.Request) (int, any) {

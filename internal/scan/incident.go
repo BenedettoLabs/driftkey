@@ -130,7 +130,11 @@ func TellIncident(ctx context.Context, st *store.Store, p ai.Provider, inc incid
 	if err != nil {
 		return nil, err
 	}
-	story, err := agent.TellIncident(ctx, p, agent.StoryInput{Incident: inc, Roles: hostRoles(ctx, st, inc.Hosts), Logins: logins, Redact: redact})
+	gaps, err := GapsOn(ctx, st, inc.Hosts, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	story, err := agent.TellIncident(ctx, p, agent.StoryInput{Incident: inc, Roles: hostRoles(ctx, st, inc.Hosts), Logins: logins, NotChecked: gaps, Redact: redact})
 	if err != nil {
 		return nil, err
 	}
@@ -214,6 +218,9 @@ func caseReport(ctx context.Context, st *store.Store, inc incident.Incident, sco
 		Generated: at, Version: version, Redact: redact, Status: status, Note: note, HostCase: host,
 	}
 	if in.Logins, err = IncidentLogins(ctx, st, inc); err != nil {
+		return "", err
+	}
+	if in.NotChecked, err = GapsOn(ctx, st, inc.Hosts, at); err != nil {
 		return "", err
 	}
 	inv, err := LoadInvestigation(ctx, st, "", scope)

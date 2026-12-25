@@ -33,6 +33,8 @@ type ProfileInput struct {
 	Host   Host
 	Items  []baseline.Item
 	Redact bool
+	// NotChecked is what the scan could not see.
+	NotChecked []string
 }
 
 // profileSections are the kinds of item that say what a server is for, with
@@ -75,7 +77,7 @@ func ProfileHost(ctx context.Context, p ai.Provider, in ProfileInput) (*Profile,
 	nonce := nonceFor(data)
 	tag := "host-data-" + nonce
 	user := fmt.Sprintf("Describe this server.\n\n<%s>\n%s\n</%s>\n\nReply with the JSON object only.", tag, data, tag)
-	text, err := p.Complete(ctx, ai.Request{System: profilePrompt(nonce), User: user, MaxTokens: 4000, JSON: true})
+	text, err := p.Complete(ctx, ai.Request{System: gapRule(profilePrompt(nonce), len(in.NotChecked)), User: user, MaxTokens: 4000, JSON: true})
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +129,9 @@ func profileData(in ProfileInput, share int) ([]byte, bool) {
 		if len(list) > 0 {
 			doc[sec.name] = list
 		}
+	}
+	if len(in.NotChecked) > 0 {
+		doc["not_checked"] = in.NotChecked
 	}
 	data, _ := json.MarshalIndent(doc, "", " ")
 	return data, injected

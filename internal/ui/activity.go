@@ -3,8 +3,10 @@ package ui
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/mcpserver"
+	"github.com/BenedettoLabs/driftkey/internal/scan"
 )
 
 // handleThreads groups the latest assistant calls into topics, each with
@@ -21,7 +23,11 @@ func (s *Server) handleThreads(r *http.Request) (int, any) {
 	if len(list) > 0 {
 		last = list[0].ID
 	}
-	return http.StatusOK, map[string]any{"threads": mcpserver.Threads(list), "last": last}
+	gaps, err := scan.FleetGaps(r.Context(), s.opts.Store, nil, time.Now())
+	if err != nil {
+		return storeError(err)
+	}
+	return http.StatusOK, map[string]any{"threads": mcpserver.Threads(list), "last": last, "not_checked": gaps}
 }
 
 // handleActivity lists what AI assistants asked through `driftkey mcp`,

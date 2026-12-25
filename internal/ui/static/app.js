@@ -1465,6 +1465,7 @@
       } else if (d.working) {
         card.appendChild(el('p', { class: 'muted', role: 'status', text: 'The AI is looking at this host…' }));
       }
+      appendChild(card, gapLine(d.not_checked));
       var actions = el('div', { class: 'item-actions' });
       card.appendChild(actions);
       var group = p && p.suggested_group;
@@ -1495,7 +1496,7 @@
       }
       card.appendChild(handoff('Use Driftkey to tell me what the host "' + String(target) + '" is for. Call get_host, then search_fleet limited to that host for its listening ports, services and accounts. ' +
         'Say what it most likely does, the evidence, what it offers to the network, who can get in and what is worth checking. ' +
-        'Then post it with save_host_profile so it shows on the host page.'));
+        'Then post it with save_host_profile so it shows on the host page.' + gapPrompt(d.not_checked)));
     }
     // Pick up a description an assistant posted while the page was open.
     function onFocus() {
@@ -2504,6 +2505,26 @@
     });
   }
 
+  // What the scans could not see, in Driftkey's own words: phrases, or
+  // {what, hosts, more_hosts} across hosts.
+  function gapText(gaps) {
+    return (gaps || []).map(function (g) {
+      if (typeof g === 'string') return g;
+      var hosts = (g.hosts || []).slice(0, 5);
+      var more = (g.more_hosts || 0) + (g.hosts || []).length - hosts.length;
+      return String(g.what) + ' (' + hosts.join(', ') + (more ? ' and ' + more + ' more' : '') + ')';
+    }).join('; ');
+  }
+
+  function gapLine(gaps) {
+    return gaps && gaps.length ? el('p', { class: 'muted small', text: 'Not checked: ' + gapText(gaps) + '.' }) : null;
+  }
+
+  function gapPrompt(gaps) {
+    return gaps && gaps.length ? ' Driftkey could not check everything: ' + gapText(gaps) +
+      '. Do not call a host clean, and say what was not checked where it matters.' : '';
+  }
+
   function handoff(prompt, heading) {
     if (!usesOwn()) return document.createDocumentFragment();
     var text = prompt + UNTRUSTED;
@@ -2648,7 +2669,7 @@
     };
     var about = box._start.incident ? 'incident "' + String(box._start.incident) + '"' : 'host "' + String(box._start.host) + '"';
     var propose = 'Use Driftkey to look closer at ' + about + '. Call available_checks for it, then propose the most useful follow-up checks with propose_checks. ' +
-      'I will approve them in the dashboard. Tell me what you proposed and why.';
+      'I will approve them in the dashboard. Tell me what you proposed and why.' + gapPrompt(d.not_checked);
     if (!inv) {
       box.appendChild(el('p', { class: 'muted small', text: (useAI ? 'The AI suggests' : 'Driftkey suggests') +
         ' a few read-only follow-up checks, such as who started a process, whether a package owns a program, or who logged in with a key. ' +
@@ -2664,6 +2685,7 @@
       el('summary', { text: 'Earlier checks (' + plural(latest, 'round') + ')' })) : null;
     if (earlier) box.appendChild(earlier);
     rounds.forEach(function (r, ri) { (ri < latest ? earlier : box).appendChild(roundView(scope, inv, r, ri, ri === rounds.length - 1)); });
+    if (rounds.some(function (r) { return r.analysis; })) appendChild(box, gapLine(d.not_checked));
     var busy = INV_BUSY[inv.status] || (d.working ? 'Working' : '');
     if (busy) {
       box.appendChild(el('p', { class: 'muted', role: 'status' }, el('span', { class: 'spinner spinner-inline' }), ' ' + busy + '…'));
@@ -2674,12 +2696,12 @@
       box.appendChild(handoff('Use Driftkey to review the follow-up checks I ran on incident "' + String(box._start.incident) + '". Call get_check_results with investigation "' + String(inv.id) + '", ' +
         'and get_incident for the events. Tell me what the results confirm or rule out, how serious it is and what I should do next. ' +
         'If a closer look would help, propose more checks and I will approve them in the dashboard. ' +
-        'Then post your verdict with save_check_review, with a note on each important result, and update your account with save_incident_story.', 'Have your assistant review these results'));
+        'Then post your verdict with save_check_review, with a note on each important result, and update your account with save_incident_story.' + gapPrompt(d.not_checked), 'Have your assistant review these results'));
     } else if (ran) {
       box.appendChild(handoff('Use Driftkey to review the follow-up checks I ran. Call get_check_results with investigation "' + String(inv.id) + '". ' +
         'Tell me what the results show, how serious it is and what I should do next. ' +
         'If a closer look would help, propose more checks and I will approve them in the dashboard. ' +
-        'Then post your verdict with save_check_review, with a note on each important result.'));
+        'Then post your verdict with save_check_review, with a note on each important result.' + gapPrompt(d.not_checked)));
     } else if (!inIncident && (inv.status === 'done' || inv.status === 'failed')) {
       box.appendChild(handoff(propose));
     }
@@ -2776,6 +2798,7 @@
     if (a.warning) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: a.warning }));
     if (a.text) box.appendChild(el('p', { class: 'ask-text', text: a.text }));
     else if (a.answer_error) box.appendChild(el('p', { class: 'muted', text: 'The AI could not explain the results (' + a.answer_error + '). They are below.' }));
+    appendChild(box, gapLine(a.not_checked));
     var r = a.result || { rows: [], hosts: [] };
     var hosts = r.hosts || [];
     box.appendChild(el('details', { class: 'ask-search' },
@@ -3005,6 +3028,7 @@
     var details = {};
     var errText = '';
     var aiReady = null;
+    var notChecked = []; // across every host, as of the last look
     var model = String((state.info && state.info.ai && state.info.ai.model) || 'the AI');
 
     api('/api/ask').then(function (d) {
@@ -3020,6 +3044,7 @@
         var changed = threads === null || (d && d.last) !== last || !!errText;
         threads = (d && d.threads) || [];
         last = d && d.last;
+        notChecked = (d && d.not_checked) || [];
         errText = '';
         if (ui.openTitle) {
           threads.forEach(function (t) { if (t.title === ui.openTitle && t.client === DASHBOARD_CLIENT) { ui.topics[t.key] = true; changed = true; } });
@@ -3082,7 +3107,7 @@
           onclick: function () {
             copyPrompt(function () {
               var q = input.value.trim();
-              return q ? 'Use Driftkey to answer this about my hosts: ' + q + (title ? '\nIt follows up on the topic "' + String(title) + '".' : '') + '\nSave your answer with save_answer so it shows in Driftkey.\n' + UNTRUSTED.trim() : '';
+              return q ? 'Use Driftkey to answer this about my hosts: ' + q + (title ? '\nIt follows up on the topic "' + String(title) + '".' : '') + '\nSave your answer with save_answer so it shows in Driftkey.\n' + (UNTRUSTED + gapPrompt(notChecked)).trim() : '';
             }, note, fallback);
           } }),
         note);
@@ -3224,7 +3249,8 @@
           el('span', { class: 'muted topic-meta', text: countText(nq, asks) + ' · ' + String(t.who || '') + (t.client ? ' · ' + String(t.client) : '') + ' · ' + span }));
         var followUp = open && aiReady !== null && (aiReady || usesOwn()) && t.client === DASHBOARD_CLIENT ? questionForm(t.key, 'Ask a follow-up', t.key, t.title) : null;
         list.appendChild(el('section', { class: 'card topic' }, head,
-          open ? el('div', { class: 'topic-body' }, asks.map(function (k, i) { return askView(t, k, i); }), followUp) : null));
+          open ? el('div', { class: 'topic-body' }, asks.map(function (k, i) { return askView(t, k, i); }),
+            asks.some(function (k) { return k.answer; }) ? gapLine(notChecked) : null, followUp) : null));
       });
     }
 
@@ -3355,6 +3381,7 @@
       box.appendChild(el('p', { class: 'muted small' }, 'From ' + String(story.model || 'the AI') + ', ' + String(story.confidence || 'low') + ' confidence, ' + relTime(story.created_at) +
         '. The AI only advises: Driftkey decided which events belong together, and nothing is changed for you. ',
         data.ai ? el('button', { class: 'btn btn-small need-respond', type: 'button', text: 'Ask again', onclick: function () { tell(inc); } }) : null));
+      appendChild(box, gapLine((data.not_checked || {})[inc.id]));
       return box;
     }
 
@@ -3655,7 +3682,8 @@
           handoff('Use Driftkey to help me with incident "' + String(inc.id) + '". Call get_incident, and get_check_results for that incident to see any checks I have run. ' +
             'Tell me what most likely happened and how confident you are, what the checks show, and what I should do next. ' +
             'If a closer look would help, propose checks and I will approve them in the dashboard. ' +
-            'Save your account of what happened with save_incident_story, including a note for each important event, how to respond and a draft closing note, so it shows on the incident.'),
+            'Save your account of what happened with save_incident_story, including a note for each important event, how to respond and a draft closing note, so it shows on the incident.' +
+            gapPrompt((data.not_checked || {})[inc.id])),
           storyBox(inc),
           el('h3', { text: 'Timeline' }),
           el('p', { class: 'muted small', text: 'Times are when a scan first saw each event, not when it happened.' }),
@@ -3948,7 +3976,7 @@
     }
 
     var own = handoff('Use Driftkey to triage the host "' + String(scan.target) + '". Call get_host and explain its open alerts and the items waiting for review in plain English: ' +
-      'which look normal, which look suspicious, which need my confirmation, and what to do next. Then post it with save_triage so it shows on these pages.');
+      'which look normal, which look suspicious, which need my confirmation, and what to do next. Then post it with save_triage so it shows on these pages.' + gapPrompt(scan.not_checked));
 
     function draw() {
       clear(box);
@@ -3977,6 +4005,7 @@
       }
       box.appendChild(el('p', { class: 'muted small', text: 'From ' + String(rep.model || 'the AI') + '. The AI only advises: findings come from Driftkey\'s own checks, and nothing is changed for you.' }));
       if (rep.summary) box.appendChild(el('p', { class: 'ai-summary', text: String(rep.summary) }));
+      appendChild(box, gapLine(scan.not_checked));
       var byKey = {};
       findings.forEach(function (f) { byKey[findingKey(f)] = f; });
       (rep.findings || []).forEach(function (n) {

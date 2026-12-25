@@ -178,7 +178,9 @@ func LoadInvestigation(ctx context.Context, st *store.Store, id, scope string) (
 }
 
 func (inv *Investigation) input(ctx context.Context, st *store.Store, redact bool, maxChecks int) agent.FollowInput {
-	return agent.FollowInput{Incident: inv.Incident, Allowed: inv.Allowed, Roles: hostRoles(ctx, st, inv.Incident.Hosts), Redact: redact, MaxChecks: maxChecks}
+	// A failed read leaves the gaps out rather than stopping the step.
+	gaps, _ := GapsOn(ctx, st, inv.Incident.Hosts, time.Now())
+	return agent.FollowInput{Incident: inv.Incident, Allowed: inv.Allowed, Roles: hostRoles(ctx, st, inv.Incident.Hosts), Redact: redact, MaxChecks: maxChecks, NotChecked: gaps}
 }
 
 // Propose asks for the first round of checks: from the AI when p is set,

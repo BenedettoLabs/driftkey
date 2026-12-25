@@ -71,6 +71,8 @@ type Input struct {
 	Review   []baseline.Item
 	// Redact masks secrets before anything is sent.
 	Redact bool
+	// NotChecked is what the scan could not see, in Driftkey's words.
+	NotChecked []string
 	// FirstScan tells the model the review items come from a host's first
 	// scan, where nearly everything is ordinary.
 	FirstScan bool
@@ -376,7 +378,7 @@ func ask(ctx context.Context, p ai.Provider, in Input) (*Report, error) {
 		some, omitted = mostSerious(in, max(n, 1))
 		user, nonce, fids, rids = buildPrompt(some)
 	}
-	text, err := p.Complete(ctx, ai.Request{System: systemPrompt(nonce), User: user, MaxTokens: 16000, JSON: true})
+	text, err := p.Complete(ctx, ai.Request{System: gapRule(systemPrompt(nonce), len(in.NotChecked)), User: user, MaxTokens: 16000, JSON: true})
 	if errors.Is(err, ai.ErrTruncated) {
 		return nil, fmt.Errorf("%w; try a model with a larger context window, or Claude", err)
 	}
@@ -613,7 +615,11 @@ func buildPrompt(in Input) (string, string, map[string]ref, map[string]ref) {
 	if in.Host.Role != "" {
 		host["server_role"] = clip(in.Host.Role)
 	}
-	data, _ := json.MarshalIndent(map[string]any{"scan": scanKind, "host": host, "items": items}, "", " ")
+	doc := map[string]any{"scan": scanKind, "host": host, "items": items}
+	if len(in.NotChecked) > 0 {
+		doc["not_checked"] = in.NotChecked
+	}
+	data, _ := json.MarshalIndent(doc, "", " ")
 	nonce := nonceFor(data)
 	tag := "host-data-" + nonce
 	user := fmt.Sprintf("Analyze this server.\n\n<%s>\n%s\n</%s>\n\nReply with the JSON object only.", tag, data, tag)

@@ -831,6 +831,25 @@ func (s *Store) HostScans(ctx context.Context, hostID int64, limit int) ([]ScanR
 	return s.queryScans(ctx, `WHERE s.host_id = ? ORDER BY s.started_at DESC, s.id DESC LIMIT ?`, hostID, limit)
 }
 
+// LastLooks returns a host's latest successful scan and its latest attempt,
+// successful or not. Either is nil when there is none.
+func (s *Store) LastLooks(ctx context.Context, hostID int64) (ok, last *ScanRecord, err error) {
+	const tail = `ORDER BY s.started_at DESC, s.id DESC LIMIT 1`
+	for _, q := range []struct {
+		where string
+		into  **ScanRecord
+	}{{`WHERE s.host_id = ? AND s.status = 'ok' `, &ok}, {`WHERE s.host_id = ? `, &last}} {
+		recs, err := s.queryScans(ctx, q.where+tail, hostID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(recs) > 0 {
+			*q.into = &recs[0]
+		}
+	}
+	return ok, last, nil
+}
+
 // FindingCounts returns, per scan id, the number of active findings (those
 // not already in the baseline) by severity.
 func (s *Store) FindingCounts(ctx context.Context, ids []int64) (map[int64]map[string]int, error) {
