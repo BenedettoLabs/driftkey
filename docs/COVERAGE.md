@@ -210,8 +210,11 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   older version, what is already in these places is not reported as new, only lines that look
   like an attacker's.
 - Package updates and new snap packages change some of these files, which is then reported.
-- Values that look like passwords or tokens are masked in the stored lines. The masking
-  goes by common patterns and will not catch every secret.
+- Values that look like passwords or tokens are masked in the stored lines, shell startup
+  files included (not sudo rules or the preload list). The masking goes by common patterns
+  and will not catch every secret, and a startup line where masking would hide part of a
+  command is kept as it is. Scans stored by an earlier version keep their startup lines
+  unmasked until `store.retention` removes their details.
 - systemd: only the `Exec` lines of unit and drop-in files are read. Timer schedules,
   `Environment=` and other settings are not, and units are not merged the way systemd
   merges them. Generators are read from the `/etc`, `/run` and `/usr/local` folders, not

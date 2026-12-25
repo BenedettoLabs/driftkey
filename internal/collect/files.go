@@ -51,7 +51,10 @@ func WatchedFiles(ctx context.Context, t transport.Transport) ([]WatchedFile, er
 }
 
 // ParseWatchedFiles parses the watched-files script output. A section whose
-// first line is not the script's "#DK" line is skipped.
+// first line is not the script's "#DK" line is skipped. Values that look like
+// secrets are masked in the lines of shell startup files; the hash still
+// covers the whole file. Sudo rules and the preload list hold none, and
+// masking would garble them ("NOPASSWD: ALL").
 func ParseWatchedFiles(out []byte) []WatchedFile {
 	var files []WatchedFile
 	for _, sec := range parseSections(out) {
@@ -70,6 +73,7 @@ func ParseWatchedFiles(out []byte) []WatchedFile {
 		if len(f) >= 4 {
 			wf.Owner, wf.Mode = splitOwnerMode(f[3])
 		}
+		startup := sec.Name != "/etc/ld.so.preload" && sec.Name != "/etc/sudoers" && !strings.HasPrefix(sec.Name, "/etc/sudoers.d/")
 		for _, l := range sec.Lines[1:] {
 			if len(wf.Lines) >= maxFileLines {
 				break
@@ -77,6 +81,9 @@ func ParseWatchedFiles(out []byte) []WatchedFile {
 			if l = strings.TrimSpace(clean(l)); l != "" {
 				if r := []rune(l); len(r) > maxFileLine {
 					l = string(r[:maxFileLine])
+				}
+				if startup {
+					l = maskShellLine(l)
 				}
 				wf.Lines = append(wf.Lines, l)
 			}

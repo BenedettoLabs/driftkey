@@ -94,3 +94,20 @@ func maskSecrets(l string) string {
 	}
 	return l
 }
+
+// RiskyShell matches shell startup or sudo lines that attackers write:
+// downloads piped to a shell, network redirections, decoders, programs in
+// temporary folders, preloads, and command hooks.
+var RiskyShell = regexp.MustCompile(`(?i)((curl|wget)\b[^|]*\|\s*(ba|z|da)?sh\b|/dev/(tcp|udp)/|\bnc(at)?\s+-[a-z]*e\b|\bsocat\b|base64\s+(-d|--decode)|/tmp/|/dev/shm/|/var/tmp/|LD_PRELOAD|PROMPT_COMMAND|trap\s+.*\bDEBUG\b|\balias\s+(sudo|su|ssh|passwd)=)`)
+
+// maskShellLine is maskSecrets for a line of shell. A line is left as it is
+// when masking would take away part of a command and not a secret, so that
+// calling a command a password does not hide it.
+func maskShellLine(l string) string {
+	m := maskSecrets(l)
+	if RiskyShell.MatchString(l) && !RiskyShell.MatchString(m) ||
+		strings.Count(l, "`") != strings.Count(m, "`") || strings.Count(l, "$(") != strings.Count(m, "$(") {
+		return l
+	}
+	return m
+}
