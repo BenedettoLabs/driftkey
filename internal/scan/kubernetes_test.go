@@ -21,7 +21,7 @@ func nodeFacts(pod, image string, named bool) collect.Facts {
 	id := strings.Repeat("a", 60) + pod
 	p := collect.Process{PID: 7, PPID: 1, Comm: "agent", Exe: "/agent", Cmdline: "/agent", In: &collect.InContainer{ID: id, Kube: true}}
 	f := collect.Facts{Kube: &collect.Kube{}, Files: []collect.WatchedFile{
-		{Path: "/etc/kubernetes/manifests/etcd.yaml", SHA256: "1", Size: 1, Owner: "root:600", Lines: []string{"image: etcd:1", "hostPath: /etc"}},
+		{Path: "/etc/kubernetes/manifests/etcd.yaml", SHA256: "1", Size: 1, Owner: "root:600", Lines: []string{"image: etcd:1", "hostPath: /etc/kubernetes/pki/etcd"}},
 		{Path: "/opt/cni/bin/", SHA256: "1", Size: 1, Lines: []string{"bridge 1"}},
 	}}
 	if named {
@@ -104,6 +104,15 @@ func TestPodChurnIsNoNews(t *testing.T) {
 		if p := planScan(base, derive(f), nil, true, covered, scanView{}); len(p.findings) != 1 || p.findings[0].CheckID != "X1" {
 			t.Errorf("named %v: %+v", named, p.findings)
 		}
+	}
+	// What waits for a person is not dropped and then new again.
+	waiting := kept(derive(nodeFacts("1", "agent:1", true)))
+	for i := range waiting {
+		waiting[i].Status = store.StatusPending
+	}
+	gone := collect.Facts{Kube: &collect.Kube{}, Files: nodeFacts("1", "agent:1", true).Files}
+	if p := planScan(append(waiting, stored(unitItem("/x"), store.StatusAccepted)), append(derive(gone), unitItem("/x")), nil, true, covered, scanView{}); len(p.ops) != 0 {
+		t.Errorf("waiting items: %+v", p.ops)
 	}
 	// Not when the names could not be read at all.
 	f := nodeFacts("7", "", false)

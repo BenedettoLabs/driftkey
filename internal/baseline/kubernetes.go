@@ -268,6 +268,12 @@ func kubeFileQuestion(group string, d map[string]string) string {
 	return q
 }
 
+// ComesAndGoes reports an item of a pod, which is often gone in one scan and
+// back in the next.
+func ComesAndGoes(it Item) bool {
+	return it.Kind == KindContainer || it.Kind == KindProcessExe && it.Data["image"] != ""
+}
+
 var imageLayers = regexp.MustCompile(`^(/var/lib/containerd|/var/lib/rancher/(k3s|rke2)/agent/containerd|/var/snap/microk8s/common/var/lib/containerd|/var/lib/k0s/containerd)/io\.containerd\.snapshotter\.v1\.[a-z-]+/`)
 
 // ImageLayer reports a set-user-id file in an unpacked container image.

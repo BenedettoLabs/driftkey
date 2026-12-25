@@ -379,7 +379,9 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	// Undecided items that are gone from the host leave nothing to review.
 	// Suspicious ones stay so an analyst still sees what was detected.
 	for _, it := range delta.Removed {
-		if !deep && baseline.ImageLayer(it) {
+		// What a pod runs or may do waits even while the pod is gone, or a job
+		// that runs now and then would be new each time it is seen.
+		if !deep && (baseline.ImageLayer(it) || baseline.ComesAndGoes(it)) {
 			continue
 		}
 		if status[it.ID()] == store.StatusPending && !view.cannotTell(it) {
