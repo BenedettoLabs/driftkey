@@ -21,6 +21,7 @@ const (
 	maxRecords   = 200_000 // per collector
 	maxValueLen  = 4096    // characters kept from one value
 	maxLineBytes = 1 << 20 // longer lines are cut before parsing
+	maxNonce     = 100     // of a framing script; every line is compared with it
 )
 
 // Host identifies the target.
@@ -246,7 +247,7 @@ func parseSections(out []byte) []section {
 	)
 	eachLine(out, func(line string) bool {
 		if nonce == "" {
-			if rest, ok := strings.CutPrefix(line, "DKMARK "); ok && rest != "" {
+			if rest, ok := strings.CutPrefix(line, "DKMARK "); ok && rest != "" && len(rest) <= maxNonce {
 				nonce = rest
 			}
 			return true

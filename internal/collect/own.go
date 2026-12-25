@@ -12,18 +12,24 @@ import (
 // a host it, or its collection script, ran on. Over SSH there are none.
 //
 // A copy of Driftkey that is being debugged, or has a library forced into
-// it, stays: that may be someone tampering with the scan.
+// it, stays: that may be someone tampering with the scan. So does a copy that
+// another account runs, which can make it do anything, or that was another
+// program when the processes were listed.
 func WithoutOwn(f Facts, t transport.Transport) Facts {
 	o, ok := t.(interface{ Own() transport.Own })
 	if !ok {
 		return f
 	}
 	own := o.Own()
+	alone := slices.Clone(own.Alone)
 	parent, started := map[int]int{}, map[int][]int{}
 	exe := map[int]string{}
 	for _, p := range f.Processes {
 		parent[p.PID], exe[p.PID] = p.PPID, p.Exe
 		started[p.PPID] = append(started[p.PPID], p.PID)
+		if slices.Contains(own.Copies, p.PID) && slices.Contains(own.Users, p.UID) && p.Exe == own.Exe {
+			alone = append(alone, p.PID)
+		}
 	}
 	out := map[int]bool{}
 	for next := slices.Clone(own.Tree); len(next) > 0; next = next[1:] {
@@ -32,17 +38,17 @@ func WithoutOwn(f Facts, t transport.Transport) Facts {
 			next = append(next, started[pid]...)
 		}
 	}
-	for _, pid := range own.Alone {
+	for _, pid := range alone {
 		out[pid] = true
 	}
 	// The sudo it was started with, which can be two processes.
-	for _, pid := range slices.Concat(own.Alone, own.Tree) {
+	for _, pid := range slices.Concat(alone, own.Tree) {
 		for pid = parent[pid]; !out[pid] && startsAsRoot(exe[pid]); pid = parent[pid] {
 			out[pid] = true
 		}
 	}
 	for _, a := range f.ProcMem {
-		if slices.Contains(own.Alone, a.PID) {
+		if slices.Contains(alone, a.PID) {
 			delete(out, a.PID)
 		}
 	}

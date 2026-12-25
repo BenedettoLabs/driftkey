@@ -122,9 +122,16 @@ func findProgram(name string) string {
 
 // Own names the processes that were Driftkey itself during a scan.
 type Own struct {
-	// Alone are left out by themselves: Driftkey, and other running copies of
-	// the same program file, such as its dashboard.
+	// Alone are left out by themselves: Driftkey.
 	Alone []int
+	// Copies are other running copies of the same program file, such as its
+	// dashboard. They are left out like Alone if the process list has them with
+	// the program Exe and one of Users.
+	Copies []int
+	Exe    string
+	// Users are the accounts that could change the scan anyway: root, the one
+	// Driftkey runs as and the owner of the program file.
+	Users []int
 	// Tree are left out with everything they started.
 	Tree []int
 }
@@ -140,11 +147,16 @@ func (l *localTransport) Own() Own {
 	if err != nil {
 		return own
 	}
+	own.Exe, _ = os.Readlink("/proc/self/exe")
+	own.Users = []int{0, os.Geteuid()}
+	if st, ok := self.Sys().(*syscall.Stat_t); ok {
+		own.Users = append(own.Users, int(st.Uid))
+	}
 	dirs, _ := filepath.Glob("/proc/[0-9]*")
 	for _, d := range dirs {
 		if fi, err := os.Stat(d + "/exe"); err == nil && os.SameFile(self, fi) {
 			if pid, err := strconv.Atoi(filepath.Base(d)); err == nil && pid != os.Getpid() {
-				own.Alone = append(own.Alone, pid)
+				own.Copies = append(own.Copies, pid)
 			}
 		}
 	}

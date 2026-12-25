@@ -63,3 +63,38 @@ func TestWithoutOwn(t *testing.T) {
 		t.Errorf("circle: %v", pids(got))
 	}
 }
+
+// An account on the host can run Driftkey's program too, change what it does
+// in memory, or start it in the place of its own program once the processes
+// were listed. Its copies stay in the facts.
+func TestWithoutOwnCopies(t *testing.T) {
+	const exe = "/usr/local/bin/driftkey"
+	f := Facts{
+		Processes: []Process{
+			{PID: 30, UID: 0, Exe: exe},
+			{PID: 40, UID: 0, Exe: exe},         // root's dashboard
+			{PID: 41, UID: 1000, Exe: exe},      // the dashboard of who may change the program
+			{PID: 50, UID: 1001, Exe: exe},      // another account's
+			{PID: 51, UID: 0, Exe: "/tmp/a"},    // was another program when listed
+			{PID: 52, UID: 0, Exe: exe},         // debugged
+			{PID: 60, PPID: 50, Exe: "/bin/sh"}, // started by a copy
+		},
+		ProcMem: []ProcAnomaly{{PID: 52}},
+		Sockets: []Socket{{LocalPort: 1, Procs: []SocketProc{{PID: 40}}}, {LocalPort: 2, Procs: []SocketProc{{PID: 50}}}, {LocalPort: 3, Procs: []SocketProc{{PID: 51}}}},
+	}
+	own := transport.Own{Alone: []int{30}, Copies: []int{40, 41, 50, 51, 52, 99}, Exe: exe, Users: []int{0, 1000}}
+	got := WithoutOwn(f, ownTransport{own: own})
+	var pids, ports []int
+	for _, p := range got.Processes {
+		pids = append(pids, p.PID)
+	}
+	for _, s := range got.Sockets {
+		ports = append(ports, s.LocalPort)
+	}
+	if want := []int{50, 51, 52, 60}; !slices.Equal(pids, want) {
+		t.Errorf("left %v, want %v", pids, want)
+	}
+	if want := []int{2, 3}; !slices.Equal(ports, want) {
+		t.Errorf("left ports %v, want %v", ports, want)
+	}
+}
