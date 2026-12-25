@@ -114,6 +114,14 @@ func readIndicators(path string, stdin io.Reader) (string, error) {
 }
 
 func printSweep(out io.Writer, res *sweep.Result) {
+	printIndicators(out, res)
+	fmt.Fprintln(out)
+	for _, line := range res.Coverage() {
+		fmt.Fprintln(out, oneLine(line))
+	}
+}
+
+func printIndicators(out io.Writer, res *sweep.Result) {
 	for _, m := range res.Indicators {
 		fmt.Fprintf(out, "%s (%s): %s\n", oneLine(m.Value), m.Type, m.Summary)
 		host := ""
@@ -139,10 +147,6 @@ func printSweep(out io.Writer, res *sweep.Result) {
 	}
 	for _, u := range res.Unusable {
 		fmt.Fprintf(out, "Not searched: %s: %s\n", oneLine(u.Input), u.Reason)
-	}
-	fmt.Fprintln(out)
-	for _, line := range res.Coverage() {
-		fmt.Fprintln(out, oneLine(line))
 	}
 }
 
