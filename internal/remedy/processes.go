@@ -46,9 +46,6 @@ func programGuide(check string, e map[string]string, pid string, see Step) *Guid
 			break
 		}
 		g.Investigate[2] = Step{Text: "Save a copy of the script.", Command: copyTo(script, saved("copy", script))}
-		// The finding has the arguments joined by spaces, so a name with a
-		// space in it ends too early.
-		g.Investigate = append(g.Investigate, Step{Text: "See each argument on a line of its own. If the script's real name has a space in it, use that name, in quotes, in the commands here.", Command: show("sudo cat /proc/" + pid + "/cmdline | tr '\\0' '\\n'")})
 		g.Investigate = append(g.Investigate, Step{Text: "Read the copy.", Command: show("sudo cat " + saved("copy", script))})
 		g.Contain = append(g.Contain, move(script, "Move the script out of the way (do not delete it yet)."))
 	case systemPath(exe) || systemPath(script):

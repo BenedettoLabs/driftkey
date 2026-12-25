@@ -298,3 +298,12 @@ func TestCloseWhileAnotherProcessRemembers(t *testing.T) {
 		}
 	}
 }
+
+// Until a lock is off, every step that changes the file fails.
+func TestLockedFilesComeFirst(t *testing.T) {
+	for _, check := range []string{"P2", "S1", "S3", "A2", "K3"} {
+		if responseOrder("S10") >= responseOrder(check) {
+			t.Errorf("S10 comes after %s", check)
+		}
+	}
+}

@@ -88,16 +88,21 @@ func keep(p string) Step {
 // it from moving into a folder that an earlier link of that name leads to.
 func moveAway(p string) string {
 	mv := "sudo mv -T " + file(p) + " " + saved("removed", p)
+	return inPlace(p, makeDir+mv, "Nothing moved")
+}
+
+// inPlace runs a command on a file only while the folders above it are no
+// links: root would then reach another file.
+func inPlace(p, cmd, refused string) string {
 	if rootOnly(p) {
-		return makeDir + mv
+		return cmd
 	}
 	dir := "/"
 	if i := strings.LastIndexByte(p, '/'); i > 0 {
 		dir = p[:i]
 	}
-	// A folder swapped for a link would make root move another file.
-	return "if [ \"$(sudo readlink -f " + file(dir) + ")\" = " + Quote(dir) + " ]; then " + makeDir + mv +
-		"; else echo 'Nothing moved: a folder in this path is a link. See where it leads first.'; fi"
+	return "if [ \"$(sudo readlink -f " + file(dir) + ")\" = " + Quote(dir) + " ]; then " + cmd +
+		"; else echo '" + refused + ": a folder in this path is a link. See where it leads first.'; fi"
 }
 
 func move(p, text string) Step { return Step{Text: text, Command: moveAway(p)} }
@@ -232,6 +237,23 @@ func stop(pid, text string) Step {
 		return Step{Text: "This is process 1, which runs the whole host: do not stop it. Restart the host at a time you choose, once you have the evidence."}
 	}
 	return Step{Text: text + " Numbers are used again, so check first that it is still the same program.", Command: "sudo kill -9 " + pid}
+}
+
+// stopOrRestart ends a process that may be one the host needs.
+func stopOrRestart(pid, exe, text string) []Step {
+	name := base(exe)
+	switch {
+	case pid == "1" || !systemPath(exe):
+	case name == "sshd" || strings.HasPrefix(name, "sshd-"):
+		return []Step{
+			{Text: "This is the SSH service. Keep a second session open, check the settings and restart the service: sessions that are open stay.",
+				Command: "sudo sshd -t && { sudo systemctl restart ssh || sudo systemctl restart sshd || sudo rc-service sshd restart; }"},
+			stop(pid, "If the process is still there after that, stop it. If it is the session you are using, do this from another one."),
+		}
+	case strings.HasPrefix(name, "systemd") || strings.HasPrefix(name, "dbus-") || name == "init" || name == "NetworkManager":
+		return []Step{{Text: "The host cannot work without " + name + ", so do not stop it. Restart the host at a time you choose, once you have the evidence."}}
+	}
+	return []Step{stop(pid, text)}
 }
 
 func base(p string) string {

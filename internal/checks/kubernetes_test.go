@@ -109,3 +109,11 @@ func TestK5OpenCredentials(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+func TestP10InAPodKeepsTheContainersID(t *testing.T) {
+	f := facts(inPod(proc(9, 1, "x", "/tmp/x", "/tmp/x"), false))
+	f.PacketSocks = []collect.PacketSocket{{Kind: "packet", Proto: "0003", PID: 9, Comm: "x", Exe: "/tmp/x", OtherRoot: true}}
+	if got := runCheck(t, "P10", f); len(got) != 1 || got[0].Evidence["container"] != strings.Repeat("a", 12) {
+		t.Errorf("%+v", got)
+	}
+}
