@@ -245,7 +245,7 @@ func pamLine(line string) (run, risky bool) {
 			}
 			risky = risky || riskyRun(strings.Join(args, " "))
 		}
-		if path.Base(w) == "pam_permit.so" && letsAnyoneIn(f[0], strings.Join(f[1:i], " ")) {
+		if letsAnyoneIn(f[0], strings.Join(f[1:i], " "), path.Base(w), strings.Join(f[i+1:], " ")) {
 			return true, true
 		}
 		return run, risky
@@ -253,13 +253,46 @@ func pamLine(line string) (run, risky bool) {
 	return false, false
 }
 
-// letsAnyoneIn reports a control word that ends the login check with success
-// at a module that always succeeds. Stock files use pam_permit.so only as
-// "required", after the modules that decide.
-func letsAnyoneIn(kind, control string) bool {
+// letsAnyoneIn reports a login rule that ends the check with success, or skips
+// the rules after it, without asking for a password. pam_permit.so always
+// succeeds; stock files use it for logins only as "required", after the modules
+// that decide. pam_succeed_if.so only compares the account's name, group and
+// the like. Stock files skip rules with it (Red Hat: smart cards for some
+// services), so only ending the check counts there, except for the group that
+// Debian's and Ubuntu's login screens let in without a password.
+func letsAnyoneIn(kind, control, module, args string) bool {
+	if !strings.EqualFold(strings.TrimPrefix(kind, "-"), "auth") {
+		return false
+	}
+	act := onSuccess(control)
+	switch module {
+	case "pam_permit.so":
+		n, err := strconv.Atoi(act)
+		return act == "done" || err == nil && n > 0
+	case "pam_succeed_if.so":
+		return act == "done" && !strings.Contains(" "+args+" ", " user ingroup nopasswdlogin ")
+	}
+	return false
+}
+
+// onSuccess is what a PAM control field does when the module succeeds: "done"
+// ends the check, a number skips that many rules.
+func onSuccess(control string) string {
 	control = strings.ToLower(control)
-	return strings.EqualFold(strings.TrimPrefix(kind, "-"), "auth") &&
-		(control == "sufficient" || strings.Contains(control, "success=done") || strings.Contains(control, "default=done"))
+	if control == "sufficient" {
+		return "done"
+	}
+	act := ""
+	for _, w := range strings.Fields(strings.Trim(control, "[] ")) {
+		k, v, _ := strings.Cut(w, "=")
+		if k == "success" {
+			return v
+		}
+		if k == "default" {
+			act = v
+		}
+	}
+	return act
 }
 
 // sshdLine reports a server setting that runs a program or widens who may

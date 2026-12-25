@@ -19,8 +19,25 @@ func autorunItem(t *testing.T, path string, lines ...string) Item {
 // Lines as distributions ship them must not look like an attacker's.
 func TestStockAutorunLinesAreQuiet(t *testing.T) {
 	stock := map[string][]string{
-		"/etc/pam.d/common-auth":   {"auth [success=1 default=ignore] pam_unix.so nullok", "auth requisite pam_deny.so", "auth required pam_permit.so", "@include common-account"},
-		"/etc/pam.d/system-auth":   {"auth required pam_env.so", "session [success=1 default=ignore] pam_succeed_if.so service in crond quiet use_uid", "password sufficient /usr/lib64/security/pam_unix.so sha512 shadow use_authtok"},
+		"/etc/pam.d/common-auth": {"auth [success=1 default=ignore] pam_unix.so nullok", "auth requisite pam_deny.so", "auth required pam_permit.so", "@include common-account"},
+		"/etc/pam.d/system-auth": {"auth required pam_env.so", "session [success=1 default=ignore] pam_succeed_if.so service in crond quiet use_uid", "password sufficient /usr/lib64/security/pam_unix.so sha512 shadow use_authtok"},
+		// Debian and Ubuntu.
+		"/etc/pam.d/su":                     {"auth sufficient pam_rootok.so", "session required pam_env.so readenv=1", "session optional pam_mail.so nopen", "@include common-auth"},
+		"/etc/pam.d/login":                  {"auth optional pam_faildelay.so delay=3000000", "auth requisite pam_nologin.so", "auth optional pam_group.so"},
+		"/etc/pam.d/lightdm":                {"auth requisite pam_nologin.so", "auth sufficient pam_succeed_if.so user ingroup nopasswdlogin", "@include common-auth"},
+		"/etc/pam.d/gdm-launch-environment": {"auth requisite pam_nologin.so", "auth required pam_permit.so"},
+		"/etc/pam.d/gdm-password":           {"auth required pam_succeed_if.so user != root quiet_success"},
+		"/etc/pam.d/common-account":         {"account [success=1 new_authtok_reqd=done default=ignore] pam_unix.so", "account requisite pam_deny.so", "account required pam_permit.so"},
+		// Rocky, by authselect or authconfig.
+		"/etc/pam.d/password-auth": {"auth required pam_faildelay.so delay=2000000", "auth [default=1 ignore=ignore success=ok] pam_usertype.so isregular",
+			"auth [default=1 ignore=ignore success=ok] pam_localuser.so", "auth sufficient pam_unix.so nullok", "auth sufficient pam_sss.so forward_pass", "auth required pam_deny.so",
+			"account sufficient pam_usertype.so issystem", "session optional pam_oddjob_mkhomedir.so"},
+		"/etc/pam.d/smartcard-auth": {"auth [success=1 default=ignore] pam_succeed_if.so service notin login:gdm:xdm:kdm:kde:xscreensaver:gnome-screensaver:kscreensaver quiet use_uid",
+			"auth [success=done authinfo_unavail=ignore ignore=ignore default=die] pam_pkcs11.so nodebug", "auth requisite pam_succeed_if.so uid >= 1000 quiet_success",
+			"account sufficient pam_succeed_if.so uid < 1000 quiet"},
+		"/etc/pam.d/config-util": {"auth sufficient pam_rootok.so", "auth sufficient pam_timestamp.so", "auth include system-auth", "account required pam_permit.so"},
+		// Alpine.
+		"/etc/pam.d/base-auth":     {"auth required pam_env.so", "auth required pam_nologin.so successok", "auth required pam_unix.so nullok"},
 		"/etc/pam.d/base-password": {"password required pam_unix.so nullok sha512 shadow"},
 		"/etc/ssh/sshd_config": {"Include /etc/ssh/sshd_config.d/*.conf", "UsePAM yes", "AcceptEnv LANG LC_*", "Subsystem sftp /usr/lib/openssh/sftp-server",
 			"AuthorizedKeysFile .ssh/authorized_keys", "PermitRootLogin prohibit-password"},
@@ -127,14 +144,23 @@ func TestAutorunFindings(t *testing.T) {
 
 func TestPAMRuleThatLetsAnyoneIn(t *testing.T) {
 	for line, want := range map[string]bool{
-		"auth sufficient pam_permit.so":                      true,
-		"-auth sufficient /lib/security/pam_permit.so":       true,
-		"auth [success=done default=ignore] pam_permit.so":   true,
-		"auth required pam_permit.so":                        false,
-		"account sufficient pam_permit.so":                   false,
-		"session [default=1] pam_permit.so":                  false,
-		"auth sufficient pam_rootok.so":                      false,
-		"auth [success=1 default=ignore] pam_unix.so nullok": false,
+		"auth sufficient pam_permit.so":                                       true,
+		"-auth sufficient /lib/security/pam_permit.so":                        true,
+		"auth [success=done default=ignore] pam_permit.so":                    true,
+		"auth required pam_permit.so":                                         false,
+		"account sufficient pam_permit.so":                                    false,
+		"session [default=1] pam_permit.so":                                   false,
+		"auth sufficient pam_rootok.so":                                       false,
+		"auth [success=1 default=ignore] pam_permit.so":                       true,
+		"auth [default=1] pam_permit.so":                                      true,
+		"auth [success=ok default=done] pam_permit.so":                        false,
+		"auth sufficient pam_succeed_if.so user = www-data":                   true,
+		"auth [success=done default=ignore] pam_succeed_if.so uid >= 0 quiet": true,
+		"auth [success=1 default=ignore] pam_succeed_if.so service notin login:gdm:xdm:kdm:xscreensaver quiet use_uid": false,
+		"auth sufficient pam_succeed_if.so user ingroup nopasswdlogin":                                                 false,
+		"auth sufficient pam_succeed_if.so user ingroup nopasswdlogins":                                                true,
+		"account sufficient pam_succeed_if.so uid < 1000 quiet":                                                        false,
+		"auth [success=1 default=ignore] pam_unix.so nullok":                                                           false,
 	} {
 		if _, risky := pamLine(line); risky != want {
 			t.Errorf("%q: risky = %v, want %v", line, risky, want)

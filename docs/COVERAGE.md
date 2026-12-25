@@ -182,6 +182,10 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   (in the first 256 KB), and in the first 512 bytes of each line. Any change to a file
   still shows. A script that hides what it runs, for example behind a variable, is not
   marked risky; it is still reported when it is new or changes.
+- A PAM rule that lets someone in without a password is marked risky when it uses `pam_permit.so`,
+  or ends the check with `pam_succeed_if.so` (except for the group `nopasswdlogin` of Debian's and
+  Ubuntu's login screens). One that skips the password rule with `pam_succeed_if.so` or another
+  module is not: stock files do that too, for example for smart cards.
 - Package updates and new snap packages change some of these files, which is then reported.
 - Values that look like passwords or tokens are masked in the stored lines. The masking
   goes by common patterns and will not catch every secret.
