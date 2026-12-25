@@ -219,14 +219,21 @@ login and root access work before you scan. The web interface asks before it
 trusts a new host key.
 
 To prepare a target, create a key for Driftkey and run the generated script on
-the host. It adds a key-only `driftkey` user that may run any command as root without a
-password (`NOPASSWD` sudo). Driftkey itself only runs read-only commands, but whoever holds
-the key can do anything on the host, so protect it as you would a root password.
+the host. It adds a key-only `driftkey` user. With `--locked` (recommended), that user can run one
+program as root, `/usr/local/sbin/driftkey-read`, which runs Driftkey's own read-only scripts and
+refuses everything else. Whoever steals the key can read what a scan reads, but cannot change the
+host. Two things to know: the "start of a text file" check is not available, and after updating
+Driftkey you make the script again and run it on each host (until then, scans leave out the parts
+that changed and say so).
+
+Without `--locked`, the user may run any command as root without a password (`NOPASSWD` sudo).
+Driftkey itself still only runs read-only commands, but whoever holds the key can do anything on
+the host, so protect it as you would a root password.
 
 ```bash
 ssh-keygen -t ed25519 -f ~/.ssh/driftkey_ed25519
 ssh-add ~/.ssh/driftkey_ed25519
-driftkey setup --from <this computer's IP> > setup-target.sh
+driftkey setup --locked --from <this computer's IP> > setup-target.sh
 ssh admin@server sudo sh < setup-target.sh
 ```
 

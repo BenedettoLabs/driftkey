@@ -214,11 +214,13 @@ func (s *Server) handleSetup(r *http.Request) (int, any) {
 		Key  string `json:"key"`
 		From string `json:"from"`
 		User string `json:"user"`
+		// Locked allows only Driftkey's own scripts as root.
+		Locked bool `json:"locked"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		return http.StatusBadRequest, apiError(err.Error())
 	}
-	script, err := setupScript(strings.TrimSpace(req.Key), req.From, req.User)
+	script, err := setupScript(strings.TrimSpace(req.Key), req.From, req.User, req.Locked)
 	if err != nil {
 		return http.StatusBadRequest, apiError(err.Error())
 	}
@@ -227,7 +229,7 @@ func (s *Server) handleSetup(r *http.Request) (int, any) {
 
 // setupScript reads a public key file and builds the script around it. Only
 // *.pub files are read, and only a key found in one reaches the reply.
-func setupScript(keyPath, from, user string) (string, error) {
+func setupScript(keyPath, from, user string, locked bool) (string, error) {
 	if !strings.HasSuffix(keyPath, ".pub") {
 		return "", errors.New("give the public key file, ending in .pub")
 	}
@@ -243,5 +245,5 @@ func setupScript(keyPath, from, user string) (string, error) {
 	if err != nil {
 		return "", errors.New("that key file cannot be read")
 	}
-	return inventory.SetupScript(string(data), from, user)
+	return inventory.SetupScript(string(data), from, user, locked)
 }

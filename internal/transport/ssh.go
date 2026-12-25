@@ -72,6 +72,8 @@ type sshTransport struct {
 	hops    []*ssh.Client // jump connections under client, outermost first
 	useSudo bool
 	os      OSInfo
+	// locked holds the scripts a locked host runs as root; nil on others.
+	locked map[string]bool
 }
 
 // maxJumps bounds a chain of jump hosts.
@@ -267,10 +269,20 @@ func DialSSH(ctx context.Context, t Target, opts SSHOptions) (Transport, error) 
 	}
 	st := &sshTransport{client: clients[len(clients)-1], hops: clients[:len(clients)-1]}
 
-	switch opts.Sudo {
-	case "always":
+	if opts.Sudo == "always" || opts.Sudo == "auto" {
+		// Asked first: on a locked host, trying sudo with anything else is
+		// refused and written to the log on every scan.
+		if r, err := st.run(ctx, lockedHere(), false); err == nil && r.ExitCode == 0 {
+			if r, err := st.run(ctx, lockedList(), false); err == nil && r.ExitCode == 0 {
+				st.useSudo, st.locked = true, parseLockedList(string(r.Stdout))
+			}
+		}
+	}
+	switch {
+	case st.useSudo:
+	case opts.Sudo == "always":
 		st.useSudo = true
-	case "auto":
+	case opts.Sudo == "auto":
 		r, err := st.run(ctx, sudoProbe(), false)
 		st.useSudo = err == nil && r.ExitCode == 0
 	}
@@ -352,7 +364,11 @@ func (s *sshTransport) run(ctx context.Context, cmd Command, sudo bool) (Result,
 	defer sess.Close()
 
 	line, stdin := cmd.wire()
-	if sudo {
+	if sudo && s.locked != nil {
+		if line, stdin, err = cmd.lockedWire(s.locked); err != nil {
+			return Result{}, err
+		}
+	} else if sudo {
 		line = "sudo -n " + line
 	}
 	// A fixed locale keeps parsers stable across hosts.
@@ -383,6 +399,9 @@ func (s *sshTransport) run(ctx context.Context, cmd Command, sudo bool) (Result,
 	case runErr == nil:
 	case errors.As(runErr, &exitErr):
 		res.ExitCode = exitErr.ExitStatus()
+		if sudo && s.locked != nil && res.ExitCode == refusedExit {
+			return res, fmt.Errorf("%s: the host's locked setup refused it: %s", cmd.id, printable(stderr.buf.String()))
+		}
 	default:
 		return res, fmt.Errorf("%s: %w", cmd.id, runErr)
 	}

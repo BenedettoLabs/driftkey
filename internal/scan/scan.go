@@ -85,12 +85,18 @@ type Result struct {
 	AutoAccepted int             `json:"auto_accepted"`
 	Removed      []baseline.Item `json:"removed"`
 	// Root says whether the scan could read what needs root.
-	Root        bool `json:"-"`
+	Root bool `json:"-"`
+	// Limited is set when it could not: "no findings" then says little.
+	Limited     bool `json:"limited,omitempty"`
 	FactsPruned bool `json:"facts_pruned,omitempty"`
 	// Fixes holds a response guide per finding, by finding key (or
 	// "<check>:<title>" for findings without one).
 	Fixes map[string]*remedy.Guide `json:"fixes"`
 }
+
+// LimitedNote is shown with every result of a scan without root.
+const LimitedNote = "This scan had no root access, so it missed most of what other accounts run and many files. " +
+	"No findings here does not mean the host is clean. Give the scan user root access with the script from driftkey setup --locked."
 
 // fillFixes writes the response guide of every finding.
 func (r *Result) fillFixes() {
@@ -113,6 +119,7 @@ func NewResult(f collect.Facts, errs []error, findings []checks.Finding) *Result
 		Hostname: f.Host.Hostname, Kernel: f.Host.Kernel, Release: f.Host.Release,
 		CollectedAt: f.CollectedAt,
 		Root:        f.Host.Root,
+		Limited:     !f.Host.Root,
 		Errors:      []string{},
 		Findings:    findings,
 		Processes:   f.Processes, Sockets: f.Sockets, Users: f.Users,

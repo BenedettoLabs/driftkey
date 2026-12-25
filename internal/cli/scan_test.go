@@ -15,7 +15,7 @@ import (
 
 func sampleReport(findings []checks.Finding, errs ...error) report {
 	f := collect.Facts{
-		Host:        collect.Host{Hostname: "web", Kernel: "Linux", Release: "6.14.0-27-generic"},
+		Host:        collect.Host{Hostname: "web", Kernel: "Linux", Release: "6.14.0-27-generic", Root: true},
 		CollectedAt: time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC),
 		Processes:   make([]collect.Process, 3),
 		Keys:        make([]collect.AuthKey, 2),
@@ -61,6 +61,25 @@ func TestTextFindingsGroupedBySeverityWithWarnings(t *testing.T) {
 	}
 	if strings.Index(out, "[P1]") > strings.Index(out, "[P2]") || !strings.Contains(out, "connection:") || strings.Contains(out, "empty:") {
 		t.Errorf("finding layout wrong:\n%s", out)
+	}
+}
+
+// A scan without root sees little, so its result must say so.
+func TestScanWithoutRootSaysSo(t *testing.T) {
+	r := newReport(scan.NewResult(collect.Facts{Host: collect.Host{Hostname: "web"}}, nil, nil))
+	var b bytes.Buffer
+	if err := r.writeText(&b); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "Warning: "+scan.LimitedNote) {
+		t.Errorf("no warning:\n%s", b.String())
+	}
+	if data, _ := json.Marshal(r); !strings.Contains(string(data), `"limited":true`) {
+		t.Errorf("JSON: %s", data)
+	}
+	b.Reset()
+	if err := sampleReport(nil).writeText(&b); err != nil || strings.Contains(b.String(), scan.LimitedNote) {
+		t.Errorf("a scan with root warns too: %v\n%s", err, b.String())
 	}
 }
 
