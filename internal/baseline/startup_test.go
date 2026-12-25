@@ -24,6 +24,8 @@ func TestModprobeLines(t *testing.T) {
 		"install a sysctl -w kernel.modprobe=/opt/x":                 "run",
 		"install a echo x > /etc/cron.d/x":                           "run",
 		"install a echo x | xargs evil":                              "run",
+		"install a echo $(/opt/evil)":                                "run",
+		"install a echo `/opt/evil`":                                 "run",
 		"install a $X":                                               "run",
 		"install a /tmp/x":                                           "risky",
 		"remove a /bin/sh /dev/shm/x":                                "risky",

@@ -336,7 +336,8 @@ func modprobeLine(line string) (run, risky bool) {
 	}
 	cmd := noOutput.ReplaceAllString(strings.Join(f[2:], " "), " ")
 	risky = riskyRun(cmd)
-	run = strings.Contains(cmd, ">") // it writes a file
+	// It writes a file, or runs a command inside another one's words.
+	run = strings.Contains(cmd, ">") || strings.Contains(cmd, "$(") || strings.Contains(cmd, "`") || strings.Contains(cmd, "<(")
 	for _, seg := range segments.Split(cmd, 64) {
 		words := strings.Fields(seg)
 		if len(words) == 0 {
