@@ -103,8 +103,9 @@ func (in *Installs) holders(it Item) []collect.OwnedFile {
 	switch it.Kind {
 	case KindUnit:
 		if l := d["link"]; l != "" {
-			// A second name for a unit that is itself the package's.
-			if unitAlias(d) || packaged(d["path"]) && packaged(l) {
+			// A second name for a unit that is itself the package's, and that the
+			// unit asks for. The records do not say who made any other link.
+			if unitAlias(d) {
 				return in.file(l)
 			}
 			return nil

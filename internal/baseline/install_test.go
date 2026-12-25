@@ -2,6 +2,7 @@ package baseline
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func owners() *collect.Owners {
 
 func TestExplain(t *testing.T) {
 	unit := func(p, cmd, link string) Item {
-		return Item{Kind: KindUnit, Key: p, Data: map[string]string{"name": "x.service", "path": p, "commands": cmd, "exec_start": cmd, "link": link, "alias": map[bool]string{true: "yes"}[link != ""]}}
+		return Item{Kind: KindUnit, Key: p, Data: map[string]string{"name": "x.service", "path": p, "commands": cmd, "exec_start": cmd, "link": link, "alias": map[bool]string{true: "yes"}[strings.HasPrefix(p, "/etc/") && link != ""]}}
 	}
 	port := func(exe string) Item {
 		return Item{Kind: KindListener, Key: exe, Data: map[string]string{"proto": "tcp", "addr": "0.0.0.0", "port": "3000", "process": "x", "exe": exe}}
@@ -53,6 +54,7 @@ func TestExplain(t *testing.T) {
 		"unit of an old package":       {unit("/lib/systemd/system/old.service", "ExecStart=/usr/bin/old", ""), ""},
 		"second name":                  {unit("/etc/systemd/system/d.service", "", "/lib/systemd/system/docker.service"), "docker-ce"},
 		"second name of something":     {unit("/etc/systemd/system/d.service", "", "/opt/docker.service"), ""},
+		"second name nobody asked for": {unit("/usr/lib/systemd/system/evil.service", "", "/usr/lib/systemd/system/docker.service"), ""},
 		"drop-in":                      {unit("/etc/systemd/system/docker.service.d/a.conf", "", ""), ""},
 		"path with dots":               {unit("/lib/systemd/system/../system/docker.service", "ExecStart=/usr/bin/dockerd", ""), ""},
 		"snap":                         {unit("/etc/systemd/system/snap.lxd.daemon.service", "ExecStart=/usr/bin/snap run lxd.daemon", ""), ""},

@@ -90,7 +90,8 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   docker-ce, containerd.io: 12 changes". A change belongs to an installation only when all of this holds:
   it is rated low or medium and is not a detection; the package was installed or updated since the
   scan before; and the file is exactly what the package holds, by the host's dpkg or rpm records
-  (for a running program, its program file), belongs to root and is not writable for others. A
+  (for a running program, its program file), belongs to root and is not writable for others. A link to
+  a unit counts only in `/etc/systemd/system` and when the unit asks for that name. A
   service account belongs to the package of the same name. Packages installed within 5 minutes of each
   other are one installation. Open ports stay on their own, because any user can have an installed program open one, and so
   do the services of snaps. Newly loaded kernel modules that are
