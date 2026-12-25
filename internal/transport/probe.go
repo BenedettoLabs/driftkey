@@ -2,7 +2,6 @@ package transport
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"unicode"
 )
@@ -15,23 +14,9 @@ type ProbeResult struct {
 	Root bool `json:"root"`
 }
 
-// Probe connects to a target and reports whether scanning it will work.
-func Probe(ctx context.Context, target Target, opts SSHOptions) (ProbeResult, error) {
-	var r ProbeResult
-	t, err := DialSSH(ctx, target, opts)
-	if err != nil {
-		return r, err
-	}
-	defer t.Close()
-	r.Hostname = printable(t.OS().Hostname)
-	if s, ok := t.(*sshTransport); ok {
-		r.Root = s.useSudo
-	}
-	if res, err := t.Run(ctx, UserID()); err == nil {
-		if uid, err := strconv.Atoi(strings.TrimSpace(string(res.Stdout))); err == nil && uid == 0 {
-			r.Root = true
-		}
-	}
+// Probe reports whether scanning a connected host will work.
+func Probe(ctx context.Context, t Transport) ProbeResult {
+	r := ProbeResult{Hostname: printable(t.OS().Hostname), Root: t.OS().Root}
 	if res, err := t.Run(ctx, OSRelease()); err == nil && res.ExitCode == 0 {
 		for _, line := range strings.Split(string(res.Stdout), "\n") {
 			if v, ok := strings.CutPrefix(line, "PRETTY_NAME="); ok {
@@ -40,13 +25,14 @@ func Probe(ctx context.Context, target Target, opts SSHOptions) (ProbeResult, er
 			}
 		}
 	}
-	return r, nil
+	return r
 }
 
-// printable bounds text from a target and drops control characters.
+// printable bounds text from a target and drops control characters and marks
+// that reorder text on screen.
 func printable(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
 			return -1
 		}
 		return r

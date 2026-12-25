@@ -80,6 +80,8 @@ SSH config.
 ## How it works
 
 1. **Connect** over SSH with your existing keys. Nothing is installed on the target.
+   Driftkey can also scan [the Linux computer it runs on, or a server it cannot
+   reach](#this-computer-and-servers-you-cannot-reach).
 2. **Collect** facts with a fixed allowlist of read-only commands.
 3. **Check** for attacker techniques (mapped to MITRE ATT&CK) and diff against the host's baseline.
 4. **Explain** findings with the AI model of your choice: Claude, any OpenAI-compatible API, or a local model.
@@ -190,6 +192,27 @@ how many it left. Decide those one by one with `driftkey triage <host>`;
 adds `mode`, `scan_id`, `baseline`, `items_added`, `removed` and `known_findings`.
 `findings` holds the active ones.
 
+### This computer and servers you cannot reach
+
+```sh
+sudo "$(command -v driftkey)" scan --local    # the Linux computer Driftkey runs on
+driftkey collect-script > collect.sh          # for a server Driftkey cannot reach:
+sudo sh collect.sh                            #   run it there, bring back the one file it writes
+driftkey import driftkey-web01-20270102-1a2b3c4d.gz
+```
+
+Both run the same fixed, read-only commands and the same checks as a scan over SSH, and keep a
+baseline. The dashboard has them under **Hosts**, **Add hosts**.
+
+This computer is listed as `this-computer`. With `sudo`, Driftkey uses root's settings and database;
+to keep your own, run `sudo -v` first and then `driftkey scan --local`. If an SSH host of yours is
+called `this-computer`, Driftkey refuses the name instead of guessing which one you mean. A tool that
+runs on a hacked computer is easier to fool than one looking from outside: if you suspect a break-in,
+scan it over SSH from another computer too.
+
+An imported host is listed as `file:<name>`. It cannot be rescanned, scheduled or given follow-up
+checks; import a newer file instead. See [docs/OFFLINE.md](docs/OFFLINE.md).
+
 ### Web interface
 
 ```sh
@@ -275,6 +298,20 @@ interface is running, and only scan hosts you have already scanned once by hand.
 Alpine and Debian (mostly arm64). See the
 [coverage matrix](docs/COVERAGE.md) for other distributions and known gaps.
 
+### Briefing
+
+"What needs my attention?" The dashboard's start page opens with it, and in a terminal:
+
+```sh
+driftkey briefing                 # --since 7d, --no-ai, --json, --mark-read
+```
+
+It lists what is new on every host since the last briefing you marked as read (24 hours before
+the first one), most urgent first: incidents, serious alerts, hosts that cannot be scanned, new
+gaps in what scans see, and items to review. Driftkey works out the list and its order, so it
+needs no AI. The AI, or your own assistant with `get_briefing` and `save_briefing`, can add a
+short summary on top. A sentence that names something not in the list is left out.
+
 ### Incidents across hosts
 
 `driftkey incidents` (and the dashboard's **Incidents** page) links alerts and unreviewed
@@ -335,6 +372,15 @@ result revealed, so text an attacker plants cannot steer it elsewhere. Files tha
 secrets (private keys, shadow, cloud credentials) are never read, and links are not followed.
 Every command and its output is saved with the investigation.
 
+### Questions on an incident or a host
+
+An incident and a host's page each have a question box: "Could this be our backup job?" The AI
+answers from the records of that incident or host only and shows which ones it used. If a
+read-only follow-up check would settle it, you can propose it from there, and it waits for your
+approval like any other. Your own assistant does the same with `get_case_records`,
+`save_case_answer` and `propose_checks`. The answer can be wrong, and a job called "backup" is
+not proof of one.
+
 ### Ask your fleet
 
 Ask about every scanned host in plain words. There are two ways, and every question and
@@ -392,6 +438,23 @@ over MCP has the same search as `sweep_indicators`.
 - **In scripts**: the exit code is 0 when the sweep ran, whatever it found. With
   `--fail-on-match` it is 3 if anything was seen. It is 1 if nothing could be searched.
 
+### Hunt for a threat report
+
+Paste a threat report or advisory and ask: is any of this on my hosts? Open **Hunt for a
+threat report** on the Assistant page, or run:
+
+```sh
+driftkey hunt --file report.txt     # --file - reads standard input; --no-ai, --json, --fail-on-match
+```
+
+Driftkey looks for the addresses, SHA-256 hashes, SSH key fingerprints, paths and file names
+in the text, as a sweep does. With AI (built in, or your own assistant with `hunt_report`), the
+behaviour the report describes also becomes searches of the stored scans. You see each search,
+why it was chosen, and one of three results: **seen**, **not seen in stored scans**, or
+**cannot be checked by Driftkey**. Names the AI adds must be in the report, word for word.
+Nothing runs on a host and no address in the report is contacted. The report is kept in
+Driftkey's activity log.
+
 ### Connect any AI assistant (MCP)
 
 `driftkey mcp` serves Driftkey's records to any AI assistant that supports the Model
@@ -402,8 +465,8 @@ front ends. Run `driftkey mcp --setup` for the settings to paste into your clien
 - Clients that connect to a URL can use `driftkey mcp --http 127.0.0.1:8767`. It listens
   on this computer only, and every request needs the token from the token file.
 
-The tools only read: `fleet_overview`, `list_hosts`, `get_host`, `search_fleet` (the same
-structured search the built-in AI uses), `sweep_indicators`, `list_incidents`, `get_incident`,
+The tools only read: `fleet_overview`, `get_briefing`, `list_hosts`, `get_host`, `search_fleet` (the same
+structured search the built-in AI uses), `sweep_indicators`, `get_threat_report`, `hunt_report`, `list_incidents`, `get_incident`, `get_case_records`,
 `incident_report`, `case_indicators`, `available_checks` and `get_check_results`. Nothing runs on a host and nothing changes.
 
 An assistant can also **propose** follow-up checks with `propose_checks` (for example,
@@ -416,8 +479,9 @@ profile, scan triage and the question box), it also offers a prompt to copy into
 assistant. After checks run, the assistant reads the results with `get_check_results`.
 It can post everything the built-in AI would show, to the same place and credited to it:
 incident stories (`save_incident_story`), verdicts on check results (`save_check_review`),
-host descriptions (`save_host_profile`) and triage hints (`save_triage`). Hints decide
-nothing.
+host descriptions (`save_host_profile`), triage hints (`save_triage`), what a hunt found
+(`save_hunt_summary`), the briefing's summary (`save_briefing`) and answers to questions on an
+incident or host (`save_case_answer`). Hints decide nothing.
 
 The dashboard's **AI in Driftkey** setting (top right) picks what you see: the built-in
 AI, your own assistant, or both. With your own assistant chosen, Driftkey does not call
@@ -481,6 +545,8 @@ lab/lab.sh destroy     # remove the lab VMs
 warns about any P findings (false positives), accepts that scan as the baseline, then runs
 every scenario in `lab/scenarios/` and prints PASS or FAIL for each, or SKIP for one the VM cannot run. To try one by hand: `lab/lab.sh attack webshell`, `lab/lab.sh scan web`,
 `lab/lab.sh cleanup webshell`. `lab/lab.sh scenarios` lists them.
+`lab/lab.sh ways web` plants every attack at once and checks that a scan over SSH, one on the VM
+itself and an imported file agree.
 
 ## License
 

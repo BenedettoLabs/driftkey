@@ -168,15 +168,21 @@ func ScanGaps(ctx context.Context, st *store.Store, rec store.ScanRecord, now ti
 	if now.Sub(rec.StartedAt) > staleAfter {
 		out = append(out, gapStale)
 	}
+	return append(out, ownGaps(rec)...), nil
+}
+
+// ownGaps lists what a scan could not see when it ran.
+func ownGaps(rec store.ScanRecord) []string {
+	var out []string
 	var sum summary
-	err = json.Unmarshal(rec.Summary, &sum)
+	err := json.Unmarshal(rec.Summary, &sum)
 	if err != nil || !sum.Root {
 		out = append(out, gapNoRoot)
 	}
 	if older := olderGap(sum, rec.Errors); err == nil && older != "" {
 		out = append(out, older)
 	}
-	return append(out, errorGaps(rec.Errors)...), nil
+	return append(out, errorGaps(rec.Errors)...)
 }
 
 // HostGaps is ScanGaps of the host's latest successful scan.

@@ -72,6 +72,11 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
 
 ## Known gaps
 
+- A scan of the computer Driftkey runs on (`--local`) leaves out Driftkey's own processes: its
+  scripts, the `sudo` that started it, and every process running the same program file. Someone who
+  controls that computer can hide behind this or change what Driftkey says; scan it over SSH too.
+- A collected file ([OFFLINE.md](OFFLINE.md)) leaves out the collection script and what it started,
+  as the file itself names them. Whoever controls the server controls what the file says.
 - A program replaced by a package update or a deploy while it is still running is
   reported at low or medium severity until it is restarted. If the update removed the
   file or moved it, as a new version folder does, it still shows as a deleted program.
