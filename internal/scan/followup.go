@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -117,6 +118,8 @@ func NewInvestigation(ctx context.Context, st *store.Store, incidentID, target s
 			return nil, err
 		}
 		inc, scope = found, IncidentScope(found.ID)
+	case transport.IsImported(target):
+		return nil, fmt.Errorf("%w, so no follow-up check can run on it", ErrImported)
 	case target != "":
 		sigs, _, err := Signals(ctx, st)
 		if err != nil {
@@ -138,12 +141,22 @@ func NewInvestigation(ctx context.Context, st *store.Store, incidentID, target s
 	default:
 		return nil, errors.New("name an incident or a host")
 	}
+	// Nothing can run on an imported host, so none is offered for it.
+	allowed := allowedArgs(inc)
+	for _, h := range inc.Hosts {
+		if transport.IsImported(h) {
+			delete(allowed, h)
+		}
+	}
+	if !slices.ContainsFunc(inc.Hosts, func(h string) bool { return !transport.IsImported(h) }) {
+		return nil, fmt.Errorf("%w, so no follow-up check can run on it", ErrImported)
+	}
 	var b [12]byte
 	_, _ = rand.Read(b[:])
 	now := time.Now().UTC()
 	return &Investigation{
 		ID: hex.EncodeToString(b[:]), Scope: scope, Title: inc.Title, Incident: inc,
-		Rounds: []Round{}, Status: InvProposing, Allowed: allowedArgs(inc), CreatedAt: now, UpdatedAt: now,
+		Rounds: []Round{}, Status: InvProposing, Allowed: allowed, CreatedAt: now, UpdatedAt: now,
 	}, nil
 }
 
@@ -251,6 +264,8 @@ func (inv *Investigation) acceptWhy(props []agent.CheckProposal) ([]FollowCheck,
 			reason = "no such check"
 		case !hosts[p.Host]:
 			reason = "that host is not part of this case"
+		case transport.IsImported(p.Host):
+			reason = ErrImported.Error() + ", so no check can run on it"
 		case done[k]:
 			reason = "already proposed or run"
 		case len(out) >= room:
@@ -378,7 +393,8 @@ func contains(list []string, v string) bool {
 // Runner runs follow-up commands on one host.
 type Runner func(ctx context.Context, host string, cmds []transport.Command) ([]transport.Result, []error)
 
-// SSHRunner runs follow-up commands over SSH. It trusts only host keys that
+// SSHRunner runs follow-up commands over SSH, or directly when the host is
+// this computer. It trusts only host keys that
 // are already pinned: a follow-up never meets a host for the first time.
 func SSHRunner(cfg *config.Config, st *store.Store, sshConfigs []string) Runner {
 	return func(ctx context.Context, host string, cmds []transport.Command) ([]transport.Result, []error) {
@@ -390,13 +406,7 @@ func SSHRunner(cfg *config.Config, st *store.Store, sshConfigs []string) Runner 
 			}
 			return res, errs
 		}
-		files := append(append([]string{}, sshConfigs...), cfg.SSH.ConfigFiles...)
-		target, err := Resolve(ctx, st, host, files)
-		if err != nil {
-			return fail(err)
-		}
-		t, err := transport.DialSSH(ctx, target, transport.SSHOptions{
-			KnownHosts: cfg.SSH.KnownHosts, Sudo: cfg.Scan.Sudo,
+		t, _, err := Open(ctx, cfg, st, host, sshConfigs, transport.SSHOptions{
 			Approve: func(string, ssh.PublicKey) bool { return false },
 		})
 		if err != nil {

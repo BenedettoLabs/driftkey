@@ -12,6 +12,7 @@ import (
 
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/incident"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // Story is the model's account of one incident across hosts. The incident
@@ -169,6 +170,9 @@ func storyData(in StoryInput, share int) ([]byte, int, bool) {
 		if r := in.Roles[h]; r != "" {
 			e["server_role"] = clip(r, 300)
 			injected = injected || aimedAtAI(r)
+		}
+		if note := transport.SourceNote(h); note != "" {
+			e["how_collected"] = note
 		}
 		hosts = append(hosts, e)
 	}

@@ -220,6 +220,9 @@ func followData(in FollowInput, results []CheckResult, share int) ([]byte, bool)
 			e["server_role"] = clip(r, 300)
 			injected = injected || aimedAtAI(r)
 		}
+		if note := transport.SourceNote(h); note != "" {
+			e["how_collected"] = note
+		}
 		allowed := map[string][]string{}
 		for kind, vals := range in.Allowed[h] {
 			var vs []string

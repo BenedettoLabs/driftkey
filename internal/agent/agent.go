@@ -28,6 +28,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/checks"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // Limits on what is sent and what is accepted back.
@@ -612,6 +613,9 @@ func buildPrompt(in Input) (string, string, map[string]ref, map[string]ref) {
 	}
 	if in.Host.Role != "" {
 		host["server_role"] = clip(in.Host.Role)
+	}
+	if note := transport.SourceNote(in.Host.Target); note != "" {
+		host["how_collected"] = note
 	}
 	data, _ := json.MarshalIndent(map[string]any{"scan": scanKind, "host": host, "items": items}, "", " ")
 	nonce := nonceFor(data)

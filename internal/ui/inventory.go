@@ -41,10 +41,6 @@ func unknownKey(err error) (int, any, bool) {
 	}, true
 }
 
-func (s *Server) sshFiles() []string {
-	return append(append([]string{}, s.opts.SSHConfigs...), s.opts.Config.SSH.ConfigFiles...)
-}
-
 func (s *Server) needStore() (int, any, bool) {
 	if s.opts.Store == nil {
 		return http.StatusServiceUnavailable, apiError("the store is disabled"), false
@@ -184,20 +180,17 @@ func (s *Server) handleCheck(r *http.Request) (int, any) {
 	if !isAdmin(r.Context()) && !s.savedHost(r.Context(), target) {
 		return http.StatusForbidden, apiError("only an admin can connect to a host that is not saved yet")
 	}
+	if transport.IsImported(target) {
+		return http.StatusBadRequest, apiError(scan.ErrImported.Error())
+	}
 	select {
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()
 	default:
 		return http.StatusTooManyRequests, apiError("other scans are running; wait for one to finish")
 	}
-	t, err := scan.Resolve(r.Context(), s.opts.Store, target, s.sshFiles())
-	if err != nil {
-		return http.StatusOK, map[string]any{"ok": false, "error": err.Error()}
-	}
-	res, err := transport.Probe(r.Context(), t, transport.SSHOptions{
-		KnownHosts: s.opts.Config.SSH.KnownHosts,
-		Sudo:       s.opts.Config.Scan.Sudo,
-		Approve:    approveListed(req.Trust),
+	t, _, err := scan.Open(r.Context(), s.opts.Config, s.opts.Store, target, s.opts.SSHConfigs, transport.SSHOptions{
+		Approve: approveListed(req.Trust),
 	})
 	if err != nil {
 		if code, body, ok := unknownKey(err); ok {
@@ -205,7 +198,8 @@ func (s *Server) handleCheck(r *http.Request) (int, any) {
 		}
 		return http.StatusOK, map[string]any{"ok": false, "error": err.Error()}
 	}
-	return http.StatusOK, map[string]any{"ok": true, "result": res}
+	defer t.Close()
+	return http.StatusOK, map[string]any{"ok": true, "result": transport.Probe(r.Context(), t)}
 }
 
 // handleSetup writes the script the user runs on a target to prepare it.

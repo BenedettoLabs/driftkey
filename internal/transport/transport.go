@@ -42,14 +42,20 @@ const runner = `_dk=$(cat); case $_dk in *"#driftkey-end") eval "$_dk";; *) echo
 // would push out the very lines an investigation needs. The name after the
 // runner tells whoever reads that log what ran.
 func (c Command) wire() (line, stdin string) {
+	argv, stdin := c.sent()
+	return Command{argv: argv}.String(), stdin
+}
+
+// sent is wire before the command line is quoted into one string.
+func (c Command) sent() (argv []string, stdin string) {
 	if len(c.argv) < 3 || c.argv[0] != "sh" || c.argv[1] != "-c" {
-		return c.String(), ""
+		return c.argv, ""
 	}
-	argv := []string{"sh", "-c", runner, "driftkey-" + strings.TrimPrefix(c.id, "followup-")}
+	argv = []string{"sh", "-c", runner, "driftkey-" + strings.TrimPrefix(c.id, "followup-")}
 	if len(c.argv) > 4 {
 		argv = append(argv, c.argv[4:]...)
 	}
-	return Command{argv: argv}.String(), c.argv[2] + scriptEnd
+	return argv, c.argv[2] + scriptEnd
 }
 
 // Result is the output of one command.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // Profile is the model's description of what a host is. It is advice: it
@@ -102,10 +103,14 @@ func profileData(in ProfileInput, share int) ([]byte, bool) {
 		return truncate(s, maxProfileLabel)
 	}
 	injected := false
-	doc := map[string]any{"host": map[string]string{
+	host := map[string]string{
 		"name": clip(in.Host.Target), "hostname": clip(in.Host.Hostname),
 		"kernel": clip(in.Host.Kernel), "release": clip(in.Host.Release),
-	}}
+	}
+	if note := transport.SourceNote(in.Host.Target); note != "" {
+		host["how_collected"] = note
+	}
+	doc := map[string]any{"host": host}
 	for _, sec := range profileSections {
 		limit := max(1, sec.max*share/100)
 		var list []string

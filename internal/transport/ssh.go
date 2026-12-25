@@ -23,6 +23,8 @@ import (
 // MaxOutput caps how much stdout Driftkey accepts from one command.
 const MaxOutput = 16 << 20
 
+const maxStderr = 64 << 10
+
 // SSHOptions configures an SSH connection.
 type SSHOptions struct {
 	// KnownHosts is Driftkey's pinned host key file.
@@ -65,15 +67,17 @@ type Target struct {
 }
 
 // Addr is host:port.
-func (t Target) Addr() string { return net.JoinHostPort(t.HostName, t.Port) }
+func (t Target) Addr() string {
+	if t.Port == "" { // this computer
+		return t.HostName
+	}
+	return net.JoinHostPort(t.HostName, t.Port)
+}
 
 type sshTransport struct {
-	client  *ssh.Client
-	hops    []*ssh.Client // jump connections under client, outermost first
-	useSudo bool
-	os      OSInfo
-	// locked holds the scripts a locked host runs as root; nil on others.
-	locked map[string]bool
+	session
+	client *ssh.Client
+	hops   []*ssh.Client // jump connections under client, outermost first
 }
 
 // maxJumps bounds a chain of jump hosts.
@@ -268,43 +272,13 @@ func DialSSH(ctx context.Context, t Target, opts SSHOptions) (Transport, error) 
 		clients = append(clients, c)
 	}
 	st := &sshTransport{client: clients[len(clients)-1], hops: clients[:len(clients)-1]}
-
-	if opts.Sudo == "always" || opts.Sudo == "auto" {
-		// Asked first: on a locked host, trying sudo with anything else is
-		// refused and written to the log on every scan.
-		if r, err := st.run(ctx, lockedHere(), false); err == nil && r.ExitCode == 0 {
-			if r, err := st.run(ctx, lockedList(), false); err == nil && r.ExitCode == 0 {
-				st.useSudo, st.locked = true, parseLockedList(string(r.Stdout))
-			}
-		}
-	}
-	switch {
-	case st.useSudo:
-	case opts.Sudo == "always":
-		st.useSudo = true
-	case opts.Sudo == "auto":
-		r, err := st.run(ctx, sudoProbe(), false)
-		st.useSudo = err == nil && r.ExitCode == 0
-	}
-
-	r, err := st.Run(ctx, Uname())
-	if err != nil {
+	st.send = st.sendSSH
+	if err := st.probe(ctx, opts.Sudo); err != nil {
 		st.Close()
 		return nil, err
 	}
-	if f := strings.Fields(string(r.Stdout)); len(f) >= 2 {
-		st.os = OSInfo{Kernel: f[0], Hostname: f[1]}
-	}
-	st.os.Root = st.useSudo
-	if !st.useSudo {
-		if r, err := st.run(ctx, UserID(), false); err == nil && strings.TrimSpace(string(r.Stdout)) == "0" {
-			st.os.Root = true
-		}
-	}
 	return st, nil
 }
-
-func (s *sshTransport) OS() OSInfo { return s.os }
 
 // Close closes the connection, then the jump connections under it.
 func (s *sshTransport) Close() error {
@@ -352,30 +326,18 @@ func dialHop(ctx context.Context, via *ssh.Client, t Target, pin string, hostKey
 	return ssh.NewClient(c, chans, reqs), nil
 }
 
-func (s *sshTransport) Run(ctx context.Context, cmd Command) (Result, error) {
-	return s.run(ctx, cmd, s.useSudo && cmd.needsRoot)
-}
-
-func (s *sshTransport) run(ctx context.Context, cmd Command, sudo bool) (Result, error) {
+func (s *sshTransport) sendSSH(ctx context.Context, _ string, argv []string, stdin string) (Result, error) {
 	sess, err := s.client.NewSession()
 	if err != nil {
-		return Result{}, fmt.Errorf("%s: open session: %w", cmd.id, err)
+		return Result{}, fmt.Errorf("open session: %w", err)
 	}
 	defer sess.Close()
 
-	line, stdin := cmd.wire()
-	if sudo && s.locked != nil {
-		if line, stdin, err = cmd.lockedWire(s.locked); err != nil {
-			return Result{}, err
-		}
-	} else if sudo {
-		line = "sudo -n " + line
-	}
 	// A fixed locale keeps parsers stable across hosts.
-	line = "LC_ALL=C " + line
+	line := "LC_ALL=C " + Command{argv: argv}.String()
 
 	stdout := &limitedBuffer{max: MaxOutput}
-	stderr := &limitedBuffer{max: 64 << 10}
+	stderr := &limitedBuffer{max: maxStderr}
 	sess.Stdout = stdout
 	sess.Stderr = stderr
 	if stdin != "" {
@@ -399,11 +361,8 @@ func (s *sshTransport) run(ctx context.Context, cmd Command, sudo bool) (Result,
 	case runErr == nil:
 	case errors.As(runErr, &exitErr):
 		res.ExitCode = exitErr.ExitStatus()
-		if sudo && s.locked != nil && res.ExitCode == refusedExit {
-			return res, fmt.Errorf("%s: the host's locked setup refused it: %s", cmd.id, printable(stderr.buf.String()))
-		}
 	default:
-		return res, fmt.Errorf("%s: %w", cmd.id, runErr)
+		return res, runErr
 	}
 	return res, nil
 }
