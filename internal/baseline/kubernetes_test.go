@@ -54,6 +54,8 @@ func TestPodProgramsAreKnownByImage(t *testing.T) {
 	if item(host).Key != item(docker).Key {
 		t.Error("the key of a Docker program changed")
 	}
+	// One that ended during the scan is not a program of its own.
+	item(podProc("", "", "", "/usr/lib/v1.28/nginx"), podProc("web-1", "web", "nginx:1", "/usr/lib/v1.28/nginx"))
 	f, ok := DriftFinding(first, nil)
 	if !ok || f.Severity != checks.Low || !strings.Contains(f.Title, "containers of nginx") || f.Evidence["workload"] != "shop/web" {
 		t.Errorf("%+v", f)

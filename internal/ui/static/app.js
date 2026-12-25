@@ -4590,8 +4590,9 @@
       var tr = el('tr', { class: (i.kernel ? 'kthread ' : '') + (i.flagged ? 'flagged ' : '') + (row && !row.match ? 'context' : ''),
           title: i.flagged ? 'Mentioned in a finding' : null },
         pidCell, cell('num', String(p.ppid)), userCell,
-        el('td', { class: 'exe', title: p.exe }, p.exe ? el('span', { class: 'cmd-text', text: p.exe }) : el('span', { class: 'cmd-text no-cmd', text: '-' })),
-        el('td', { class: 'cmd', title: p.cmdline }, cmd, p.where ? el('div', { class: 'muted', text: 'in ' + p.where }) : null));
+        el('td', { class: 'exe', title: p.exe }, p.exe ? el('span', { class: 'cmd-text', text: p.exe }) : el('span', { class: 'cmd-text no-cmd', text: '-' }),
+          p.where ? el('span', { class: 'cmd-text muted', title: p.where, text: p.where }) : null),
+        el('td', { class: 'cmd', title: p.cmdline }, cmd));
       return tr;
     }
 

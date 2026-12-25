@@ -75,6 +75,17 @@ func programPlace(d map[string]string) string {
 	return "containers of " + d["image"]
 }
 
+// podPrograms are the programs of the pods that have a name.
+func podPrograms(procs []collect.Process) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range procs {
+		if inPod(p) && p.In.Workload != "" {
+			out[p.Exe] = true
+		}
+	}
+	return out
+}
+
 // inPod reports a process of a Kubernetes pod.
 func inPod(p collect.Process) bool { return p.In != nil && p.In.Kube }
 

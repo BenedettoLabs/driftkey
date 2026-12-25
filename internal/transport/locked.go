@@ -23,8 +23,9 @@ const refusedExit = 98
 // file_head is left out: it would show any file on the host to whoever holds
 // the key, and the check for secret files is only made on this side.
 func lockedCommands() []Command {
-	cmds := []Command{Processes(), Sockets(), CronTabs(), SystemdUnits(), AuthorizedKeys(), WatchedFiles(), ProcessMemory(), SUIDFiles(),
-		HiddenProcesses(), AutorunFiles(), FileOwners(), Logins(), Tracks(), ChangedPrograms(), StrayPrograms(), Kubernetes()}
+	// Kubernetes comes right after the processes, while their pods still run.
+	cmds := []Command{Processes(), Kubernetes(), Sockets(), CronTabs(), SystemdUnits(), AuthorizedKeys(), WatchedFiles(), ProcessMemory(), SUIDFiles(),
+		HiddenProcesses(), AutorunFiles(), FileOwners(), Logins(), Tracks(), ChangedPrograms(), StrayPrograms()}
 	for _, s := range FollowUps {
 		if s.ID != "file_head" {
 			cmds = append(cmds, Command{id: s.Arg, argv: []string{"sh", "-c", s.script}})

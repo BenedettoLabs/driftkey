@@ -203,12 +203,16 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 	}
 
 	// Programs whose file was deleted are findings, never baseline.
+	named := podPrograms(f.Processes)
 	for _, p := range f.Processes {
 		if p.Exe == "" || strings.HasSuffix(p.Exe, " (deleted)") {
 			continue
 		}
 		if inPod(p) {
-			add(containerProgram(p))
+			// A pod that ended between two steps has no name any more.
+			if p.In.Workload != "" || !named[p.Exe] {
+				add(containerProgram(p))
+			}
 			continue
 		}
 		add(Item{
