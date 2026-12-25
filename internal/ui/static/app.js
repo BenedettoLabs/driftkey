@@ -107,10 +107,11 @@
       text: 'The full zip holds passwords, tokens and private keys found on the hosts, unmasked. Share it only with people who may see them.' });
     var full = el('button', { class: 'btn btn-small need-respond', type: 'button', text: 'Download full case (unmasked)' });
     function get(suffix) {
-      note.textContent = 'Building the zip…';
+      var what = suffix === '/html' ? 'report' : 'zip';
+      note.textContent = 'Building the ' + what + '…';
       download(path + suffix).then(function (name) { note.textContent = 'Saved ' + name + '.'; }, function (err) {
         if (err.status === 401) { showAuthScreen(); return; }
-        note.textContent = 'Could not build the zip: ' + err.message;
+        note.textContent = 'Could not build the ' + what + ': ' + err.message;
       });
     }
     full.addEventListener('click', function () {
@@ -125,7 +126,8 @@
       full.textContent = 'Download full case (unmasked)';
       get('/export-full');
     });
-    return [el('button', { class: 'btn btn-small', type: 'button', text: 'Download case', title: 'A zip with secrets masked', onclick: function () { get('/export'); } }), full, warn];
+    return [el('button', { class: 'btn btn-small', type: 'button', text: 'Download report (HTML)', title: 'One page to read, print or send, with secrets masked', onclick: function () { get('/html'); } }),
+      el('button', { class: 'btn btn-small', type: 'button', text: 'Download case', title: 'A zip with secrets masked', onclick: function () { get('/export'); } }), full, warn];
   }
 
   function showAuthScreen() {
@@ -3413,7 +3415,7 @@
         el('h3', { text: 'Report' }),
         el('p', { class: 'muted small', text: 'A draft incident report in Markdown: summary, affected hosts, timeline, indicators (defanged), follow-up checks and verdict, what you marked done, next steps, open questions and evidence. ' +
           (story ? 'It includes the AI story above.' : ownOnly() ? '' : 'Ask for the AI story first to include it.') + ' Secrets are masked in it when ai.redact is on.' }),
-        el('p', { class: 'muted small', text: 'Download case gives a zip to hand on or attach to a ticket: the report, the incident data, check outputs, host facts, indicators and an ATT&CK Navigator layer. Secrets are masked in it.' }),
+        el('p', { class: 'muted small', text: 'Download case gives a zip to hand on or attach to a ticket: the report (Markdown and HTML), the incident data, check outputs, host facts, indicators and an ATT&CK Navigator layer. Secrets are masked in it.' }),
         el('div', { class: 'item-actions' },
           el('button', { class: 'btn btn-small', type: 'button', text: 'Download report draft', onclick: function () {
             fetchReport().then(saveMarkdown).catch(function () {});

@@ -8,6 +8,7 @@ import (
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -166,7 +167,7 @@ func TestContentsAndMasking(t *testing.T) {
 	if len(res.Cut) != 0 || res.Closed {
 		t.Errorf("result %+v", res)
 	}
-	for _, name := range []string{"report.md", "incident.json", "indicators.csv", "attack-navigator-layer.json", "README.txt", "SHA256SUMS"} {
+	for _, name := range []string{"report.md", "report.html", "incident.json", "indicators.csv", "attack-navigator-layer.json", "README.txt", "SHA256SUMS"} {
 		if files[name] == "" {
 			t.Errorf("no %s", name)
 		}
@@ -327,7 +328,7 @@ func TestClosedCase(t *testing.T) {
 		t.Fatalf("find: %+v %v", c, err)
 	}
 	_, files, res := build(t, st, c, Options{})
-	if !res.Closed || len(files) != 4 {
+	if !res.Closed || len(files) != 5 {
 		t.Errorf("%+v %v", res, keys(files))
 	}
 	for name, text := range files {
@@ -339,4 +340,95 @@ func TestClosedCase(t *testing.T) {
 		t.Error(files["README.txt"])
 	}
 	checkSums(t, files)
+}
+
+func TestHTMLReport(t *testing.T) {
+	st, id := fixture(t)
+	ctx := context.Background()
+	o := Options{Version: "test", Now: exportTime}
+	page := func(c Case, o Options) string {
+		t.Helper()
+		b, err := HTML(ctx, st, c, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	host, err := FindHost(ctx, st, hostile[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]Case{"incident": open(t, st, id), "host": host} {
+		s := page(c, o)
+		for _, bad := range []string{secret, pemBody, "<script", "\x1b", "http://"} {
+			if strings.Contains(s, bad) {
+				t.Errorf("%s holds %q", name, bad)
+			}
+		}
+		for _, want := range []string{"not verified yet", "had no root access", "[REDACTED", "203.0.113[.]9", "What to do"} {
+			if !strings.Contains(s, want) {
+				t.Errorf("%s misses %q", name, want)
+			}
+		}
+		full := o
+		full.Full = true
+		if s := page(c, full); !strings.Contains(s, secret) || !strings.Contains(s, "NOT MASKED") {
+			t.Errorf("%s: the full report is masked", name)
+		}
+		if page(c, o) != s {
+			t.Errorf("%s: not the same twice", name)
+		}
+	}
+	if got := host.HTMLFilename(true); got != "report-host-_.._etc_x-full.html" {
+		t.Errorf("name %q", got)
+	}
+	c := open(t, st, id)
+	if err := scan.CloseIncident(ctx, st, *c.Open, store.CaseFalseAlarm, "password="+secret, "test", false); err != nil {
+		t.Fatal(err)
+	}
+	c, err = Find(ctx, st, id[:8])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := page(c, o); !strings.Contains(s, "Closed by a person as: False alarm") || strings.Contains(s, secret) || strings.Contains(s, pemBody) {
+		t.Errorf("closed page: %s", s)
+	}
+}
+
+func TestHTMLNamesWhatWasNotChecked(t *testing.T) {
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "dk.db"), "90d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	f := collect.Facts{Host: collect.Host{Kernel: "Linux", Root: true}}
+	bad := f
+	bad.Processes = []collect.Process{{PID: 4321, Exe: "/tmp/.x", Comm: ".x"}}
+	if _, err := scan.Process(ctx, st, scan.Meta{Target: "a", StartedAt: when0}, f, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scan.Process(ctx, st, scan.Meta{Target: "a", StartedAt: when0.Add(time.Hour)}, bad, []error{errors.New("suid: skipped by your settings")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RecordError(ctx, "a", when0.Add(2*time.Hour), 1, "connection refused"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := FindHost(ctx, st, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := HTML(ctx, st, c, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, want := range []string{"failed or was skipped: suid: skipped by your settings", "failed: connection refused", "No follow-up checks have been run", "-p 4321"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("misses %q", want)
+		}
+	}
+	if strings.Contains(s, "no root access") {
+		t.Error("says a root scan had no root")
+	}
 }

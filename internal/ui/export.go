@@ -18,13 +18,15 @@ import (
 type download struct {
 	file *os.File
 	name string
+	kind string // the content type
 }
 
 func (d download) send(w http.ResponseWriter) {
 	defer os.Remove(d.file.Name())
 	defer d.file.Close()
 	h := w.Header()
-	h.Set("Content-Type", "application/zip")
+	h.Set("Content-Type", d.kind)
+	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Disposition", `attachment; filename="`+d.name+`"`)
 	h.Set("Cache-Control", "no-store")
 	if info, err := d.file.Stat(); err == nil {
@@ -37,6 +39,26 @@ func (d download) send(w http.ResponseWriter) {
 // handleExport builds the zip of an open incident (by id), a closed one
 // (by record number) or one host's case (by target).
 func (s *Server) handleExport(full bool) func(*http.Request) (int, any) {
+	return s.caseFile("application/zip", func(ctx context.Context, w io.Writer, c export.Case) (string, error) {
+		_, err := export.Write(ctx, s.opts.Store, w, c, export.Options{Version: s.opts.Version, Full: full})
+		return c.Filename(full), err
+	})
+}
+
+// handleHTML builds the HTML report of the same cases, secrets masked.
+func (s *Server) handleHTML() func(*http.Request) (int, any) {
+	return s.caseFile("text/html; charset=utf-8", func(ctx context.Context, w io.Writer, c export.Case) (string, error) {
+		b, err := export.HTML(ctx, s.opts.Store, c, export.Options{Version: s.opts.Version})
+		if err == nil {
+			_, err = w.Write(b)
+		}
+		return c.HTMLFilename(false), err
+	})
+}
+
+// caseFile finds the case a request names and sends what write makes of it
+// as a file to save.
+func (s *Server) caseFile(kind string, write func(context.Context, io.Writer, export.Case) (string, error)) func(*http.Request) (int, any) {
 	return func(r *http.Request) (int, any) {
 		if s.opts.Store == nil {
 			return http.StatusServiceUnavailable, apiError("the store is disabled")
@@ -52,11 +74,11 @@ func (s *Server) handleExport(full bool) func(*http.Request) (int, any) {
 			return storeError(err)
 		}
 		// CreateTemp makes the file readable by this user only.
-		f, err := os.CreateTemp("", "driftkey-case-*.zip")
+		f, err := os.CreateTemp("", "driftkey-case-*")
 		if err != nil {
 			return storeError(err)
 		}
-		_, err = export.Write(r.Context(), s.opts.Store, f, c, export.Options{Version: s.opts.Version, Full: full})
+		name, err := write(r.Context(), f, c)
 		if err == nil {
 			_, err = f.Seek(0, io.SeekStart)
 		}
@@ -65,7 +87,7 @@ func (s *Server) handleExport(full bool) func(*http.Request) (int, any) {
 			os.Remove(f.Name())
 			return storeError(err)
 		}
-		return http.StatusOK, download{file: f, name: c.Filename(full)}
+		return http.StatusOK, download{file: f, name: name, kind: kind}
 	}
 }
 

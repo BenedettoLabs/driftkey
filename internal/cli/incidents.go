@@ -30,6 +30,8 @@ type incidentsOpts struct {
 	output string
 	full   bool
 	host   string // --export-host
+	// html and htmlHost are --html and --html-host.
+	html, htmlHost string
 }
 
 func newIncidentsCmd(g *globalOpts) *cobra.Command {
@@ -48,7 +50,9 @@ func newIncidentsCmd(g *globalOpts) *cobra.Command {
 			"Without a shared clue, only a critical alert and another serious one on the same\n" +
 			"host, within a day or both on its first scan, are listed as an incident. With\n" +
 			"--export-host <target>, it writes that host's current alerts and unreviewed changes\n" +
-			"to the same kind of zip file.",
+			"to the same kind of zip file.\n" +
+			"With --html <id> or --html-host <target>, it writes one HTML page to read, print or send:\n" +
+			"no scripts and no links, with the same masking.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := g.load()
@@ -67,24 +71,32 @@ func newIncidentsCmd(g *globalOpts) *cobra.Command {
 	cmd.Flags().StringVar(&o.report, "report", "", "print a draft incident report in Markdown for the incident with this ID (or the start of it)")
 	cmd.Flags().StringVar(&o.export, "export", "", "write the case with this ID (or the start of it) to a zip file")
 	cmd.Flags().StringVar(&o.host, "export-host", "", "write one host's current alerts and unreviewed changes to a zip file")
-	cmd.Flags().StringVarP(&o.output, "output", "o", "", "with --export or --export-host, the zip file to write (default case-<id>.zip or case-host-<target>.zip); an existing file is never replaced")
-	cmd.Flags().BoolVar(&o.full, "full", false, "with --export or --export-host, do not mask passwords, tokens and keys")
+	cmd.Flags().StringVar(&o.html, "html", "", "write the report of the case with this ID (or the start of it) to an HTML file")
+	cmd.Flags().StringVar(&o.htmlHost, "html-host", "", "write the report of one host's current alerts and unreviewed changes to an HTML file")
+	cmd.Flags().StringVarP(&o.output, "output", "o", "", "with an --export or --html flag, the file to write (default case-<id>.zip or report-<id>.html); an existing file is never replaced")
+	cmd.Flags().BoolVar(&o.full, "full", false, "with an --export or --html flag, do not mask passwords, tokens and keys")
 	cmd.Flags().StringVar(&o.story, "story", "", "ask the AI for the story of the incident with this ID (or the start of it)")
 	return cmd
 }
 
 func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out io.Writer, o incidentsOpts) error {
-	if o.export != "" || o.host != "" {
-		if o.report != "" || o.story != "" || o.json {
-			return errors.New("--export and --export-host cannot be used with --report, --story or --json")
+	files := 0
+	for _, v := range []string{o.export, o.host, o.html, o.htmlHost} {
+		if v != "" {
+			files++
 		}
-		if o.export != "" && o.host != "" {
-			return errors.New("use --export or --export-host, not both")
+	}
+	if files > 0 {
+		if o.report != "" || o.story != "" || o.json {
+			return errors.New("--export, --export-host, --html and --html-host cannot be used with --report, --story or --json")
+		}
+		if files > 1 {
+			return errors.New("use only one of --export, --export-host, --html and --html-host")
 		}
 		return runExport(ctx, st, out, o)
 	}
 	if o.full || o.output != "" {
-		return errors.New("--full and -o go with --export or --export-host")
+		return errors.New("--full and -o go with --export, --export-host, --html or --html-host")
 	}
 	incs, common, err := scan.Incidents(ctx, st)
 	if err != nil {
@@ -159,6 +171,7 @@ func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out 
 		fmt.Fprintln(out, "\nFor the AI's story of one: driftkey incidents --story <id>")
 		fmt.Fprintln(out, "For a draft report to share: driftkey incidents --report <id> > report.md")
 		fmt.Fprintln(out, "To hand the whole case on: driftkey incidents --export <id>")
+		fmt.Fprintln(out, "For one page to send or print: driftkey incidents --html <id>")
 	}
 	return nil
 }
@@ -166,10 +179,11 @@ func runIncidents(ctx context.Context, st *store.Store, cfg *config.Config, out 
 // runExport writes a case to a new zip file that only the person can read.
 func runExport(ctx context.Context, st *store.Store, out io.Writer, o incidentsOpts) (err error) {
 	var c export.Case
-	if o.host != "" {
-		c, err = export.FindHost(ctx, st, o.host)
+	page := o.html != "" || o.htmlHost != ""
+	if host := o.host + o.htmlHost; host != "" { // only one is set
+		c, err = export.FindHost(ctx, st, host)
 	} else {
-		c, err = export.Find(ctx, st, o.export)
+		c, err = export.Find(ctx, st, o.export+o.html)
 	}
 	if err != nil {
 		return err
@@ -177,6 +191,9 @@ func runExport(ctx context.Context, st *store.Store, out io.Writer, o incidentsO
 	path := o.output
 	if path == "" {
 		path = c.Filename(o.full)
+		if page {
+			path = c.HTMLFilename(o.full)
+		}
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
@@ -191,7 +208,16 @@ func runExport(ctx context.Context, st *store.Store, out io.Writer, o incidentsO
 			os.Remove(path)
 		}
 	}()
-	res, err := export.Write(ctx, st, f, c, export.Options{Version: version, Full: o.full})
+	opts := export.Options{Version: version, Full: o.full}
+	res := &export.Result{}
+	if page {
+		var b []byte
+		if b, err = export.HTML(ctx, st, c, opts); err == nil {
+			_, err = f.Write(b)
+		}
+	} else {
+		res, err = export.Write(ctx, st, f, c, opts)
+	}
 	if err != nil {
 		return err
 	}
