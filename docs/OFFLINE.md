@@ -7,16 +7,18 @@ break-in: run a script there, bring back one file, and import it.
 
 1. Make the script: `driftkey collect-script > collect.sh`, or **Hosts**, **Add hosts**,
    **A server Driftkey cannot reach** in the dashboard.
-2. Read it. Copy it to the server and run it as root in a folder you can write to:
-   `sudo sh collect.sh`. It takes seconds to a few minutes and prints the name and SHA-256
+2. Read it. Copy it to the server, compare its SHA-256 (`sha256sum collect.sh`) with the one Driftkey
+   showed, and run it as root: `sudo sh collect.sh`. Do this in a folder that only you or root can
+   write to, such as `/root`, not `/tmp`: whoever can write there could swap the script or the file. It takes seconds to a few minutes and prints the name and SHA-256
    of the file it wrote.
 3. Bring the file back, compare its SHA-256, and run `driftkey import <file>` or use the
-   same place in the dashboard. `--name` sets the host's name.
+   same place in the dashboard. `--name` sets the host's name; for a
+   host you already have, you must give it, because a hacked server can write any name in its file.
 4. Delete the file from the server and from whatever carried it.
 
 The script needs only `sh` and the usual tools, BusyBox included. It runs exactly the commands of a
 scan over SSH, changes nothing, and writes only the output file and a private folder in `/tmp`, which
-it removes. It never overwrites a file. Each step may take 5 minutes where the server has `timeout`.
+it removes. It never overwrites a file, and refuses a folder whose rules let others read new files. Each step may take 5 minutes where the server has `timeout`.
 
 **The file is confidential.** It lists accounts, running programs with their command lines, SSH
 public keys, sudo rules, scheduled jobs and logins, and is not encrypted. The script makes it readable only by the account
@@ -37,6 +39,8 @@ If the same server is also scanned over SSH, that is a separate host with its ow
 
 - Whoever controls the server can change what the script sees, and the file. The SHA-256 shows that
   the file was not changed on the way, not that it tells the truth.
+- `scan --local` leaves out Driftkey's own processes, and other running copies of it only when root, the
+  account that runs the scan or the owner of the program started them.
 - Without root the file lacks most of what other accounts run and many files.
 - A step that failed or is missing is reported, and nothing is taken as gone because of it.
 - A file from the script of another Driftkey version is read, with a note. Make the script again after

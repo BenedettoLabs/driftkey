@@ -13,7 +13,8 @@ import (
 // file it writes.
 
 func (s *Server) handleCollectScript(*http.Request) (int, any) {
-	return http.StatusOK, map[string]any{"script": transport.CollectScript(s.opts.Version)}
+	script := transport.CollectScript(s.opts.Version)
+	return http.StatusOK, map[string]any{"script": script, "sha256": transport.CollectScriptSum(script)}
 }
 
 // handleImportCollected takes the file as the request body, as it is.

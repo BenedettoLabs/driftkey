@@ -40,6 +40,13 @@ func collectSum() string {
 // such a line.
 const collectEnd = "DRIFTKEY_END_OF_SCRIPT"
 
+// CollectScriptSum is the SHA-256 of a collection script, to compare on the
+// host before running it.
+func CollectScriptSum(script string) string {
+	sum := sha256.Sum256([]byte(script))
+	return hex.EncodeToString(sum[:])
+}
+
 // CollectScript returns the collection script. version is only a comment.
 func CollectScript(version string) string {
 	var steps strings.Builder
@@ -83,7 +90,9 @@ const collectTemplate = `#!/bin/sh
 #
 #   sudo sh collect.sh
 #
-# Without root it still works, but misses most of what other accounts run.
+# First compare its SHA-256 with the one Driftkey showed (sha256sum collect.sh),
+# and run it in a folder only you or root can write to, such as /root. Without
+# root it still works, but misses most of what other accounts run.
 #
 # KEEP THE FILE PRIVATE: it lists accounts, running programs with their
 # command lines, SSH public keys, sudo rules, scheduled jobs and logins.
@@ -140,6 +149,34 @@ run() {
 }
 script() { run "$1" sh -c "$runner" "driftkey-$1"; }
 
+# save FILE FROM: writes a file that only this account can read. Rules on a
+# folder (a default ACL) can give new files to others whatever umask says, so
+# that is checked on the open file, before anything is in it.
+save() {
+  (
+    set -C
+    exec 3> "$1" || exit 2
+    case $(ls -lL /proc/self/fd/3) in -rw-------*) ;; *) exit 4;; esac
+    cat "$2" >&3 || exit 3
+  ) 2>/dev/null
+  case $? in
+    0) ;;
+    3) rm -f "./$1"; fail "cannot write all of $1; is the disk full?";;
+    4) rm -f "./$1"; fail "others could read a file in this folder; run the script from one of your own, such as /root, and copy the file from there";;
+    *) fail "cannot write in this folder; run the script from one you may write to";;
+  esac
+}
+
+# The names end in random characters, so nobody can have put a file or link
+# there before, and set -C refuses to write to anything that exists.
+random=
+read -r random 2>/dev/null < /proc/sys/kernel/random/uuid
+random=${random%%-*}
+[ -n "$random" ] || fail "cannot read /proc"
+# Better to learn now than at the end that this folder will not do.
+save "driftkey-test-$random" /dev/null
+rm -f "./driftkey-test-$random"
+
 say "Collecting. This can take a few minutes."
 printf "driftkey-collect @FORMAT@\nscripts @SUM@\ntime %s\npid %s\n" "$(date +%s)" "$$" > "$dir/all" || fail "cannot write to $dir"
 
@@ -148,18 +185,9 @@ printf "driftkey-collect @FORMAT@\nscripts @SUM@\ntime %s\npid %s\n" "$(date +%s
 # ------------------------------------------------------- Writing the file
 printf "end %s %s\n" "$steps" "$(date +%s)" >> "$dir/all" || fail "cannot write to $dir; is the disk full?"
 
-# The name ends in random characters, so nobody can have put a file or link
-# there before, and set -C refuses to write to anything that exists.
-random=
-read -r random 2>/dev/null < /proc/sys/kernel/random/uuid
-file=driftkey-$(uname -n | tr -cd "A-Za-z0-9._-" | head -c 60)-$(date -u +%Y%m%d)-${random%%-*}
+file=driftkey-$(uname -n | tr -cd "A-Za-z0-9._-" | head -c 60)-$(date -u +%Y%m%d)-$random
 if gzip -c < "$dir/all" > "$dir/send" 2>/dev/null; then file=$file.gz; else mv "$dir/all" "$dir/send"; fi
-( set -C; exec 3> "$file" || exit 2; cat "$dir/send" >&3 || exit 3 ) 2>/dev/null
-case $? in
-  0) ;;
-  3) rm -f "./$file"; fail "cannot write all of $file; is the disk full?";;
-  *) fail "cannot write in this folder; run the script from one you may write to";;
-esac
+save "$file" "$dir/send"
 sum=$(sha256sum < "$dir/send" 2>/dev/null)
 
 say ""

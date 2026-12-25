@@ -217,7 +217,7 @@
     trusted: [],               // host key fingerprints approved on this page
     hostForm: null,
     imp: { text: '', rows: null, good: 0 },
-    collected: { file: null, name: '', err: '', busy: false },
+    collected: { file: null, name: '', err: '', busy: false, sum: '' },
     setup: { key: '~/.ssh/driftkey_ed25519.pub', from: '', user: 'driftkey', locked: true, script: '' },
     openSections: {},
     loaded: false,
@@ -777,8 +777,11 @@
         a.download = 'collect.sh';
         a.click();
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+        c.sum = d.sha256;
+        redrawHosts();
       }).catch(fail);
     } })));
+    if (c.sum) det.appendChild(el('p', { class: 'hint', text: 'SHA-256 of collect.sh: ' + c.sum + '. Before you run it, compare this with what sha256sum collect.sh prints on the server.' }));
     det.appendChild(el('p', { class: 'hint', text: '2. Bring the file back and import it. It is confidential: it lists accounts, running programs, SSH public keys and logins. Import a new file whenever you want to update the host.' }));
     var file = el('input', { type: 'file', disabled: c.busy, 'aria-label': 'Choose the collected file', onchange: function (e) {
       c.file = (e.target.files && e.target.files[0]) || null;
@@ -786,13 +789,13 @@
       redrawHosts();
     } });
     det.appendChild(el('div', { class: 'field-grid' },
-      field('Name for the host', c.name, 'optional: the name in the file', function (v) { c.name = v; }),
+      field('Name for the host', c.name, 'optional for a new host: the name in the file', function (v) { c.name = v; }),
       el('div', { class: 'item-actions' }, file,
         el('button', { class: 'btn btn-primary', type: 'button', disabled: !c.file || c.busy, text: c.busy ? 'Importing…' : 'Import', onclick: function () {
           c.busy = true; c.err = '';
           redrawHosts();
           api('/api/collected?name=' + encodeURIComponent(c.name.trim()), { method: 'POST', file: c.file }).then(function (d) {
-            state.collected = { file: null, name: '', err: '', busy: false };
+            state.collected = { file: null, name: '', err: '', busy: false, sum: c.sum };
             return loadHosts().then(function () {
               if (state.route.page === 'hosts') go(scanHref(d.scan_id));
               notify('Imported ' + d.target + '. ' + (d.notes || []).join(' '), scanHref(d.scan_id), 'View result');

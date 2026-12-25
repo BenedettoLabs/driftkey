@@ -140,7 +140,7 @@ func FuzzReadCollected(f *testing.F) {
 // scan sends.
 func TestCollectScriptMatchesScan(t *testing.T) {
 	script := CollectScript("v1\nrm -rf /")
-	if strings.Contains(script, "\nrm") {
+	if strings.Contains(script, "\nrm -rf") {
 		t.Error("the version left its comment")
 	}
 	start := strings.Index(script, "\nrun uname ")

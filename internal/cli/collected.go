@@ -21,7 +21,9 @@ func newCollectScriptCmd() *cobra.Command {
 		Example: "  driftkey collect-script > collect.sh\n  sudo sh collect.sh          (on the server)\n  driftkey import driftkey-web01-20270102-1a2b3c4d.gz",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, err := fmt.Fprint(cmd.OutOrStdout(), transport.CollectScript(versionString()))
+			script := transport.CollectScript(versionString())
+			fmt.Fprintf(cmd.ErrOrStderr(), "SHA-256 of the script: %s\nCompare it with sha256sum collect.sh on the server before you run it.\n", transport.CollectScriptSum(script))
+			_, err := fmt.Fprint(cmd.OutOrStdout(), script)
 			return err
 		},
 	}
