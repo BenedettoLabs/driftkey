@@ -192,6 +192,8 @@ you name the environment variable that holds one.
   the baseline counts, what disappeared since the baseline, and the processes as a table or a tree.
 - **Incidents**: the place to start. Read what happened, run checks, work the
   response checklist, then close it as resolved or a false alarm.
+  "This is normal" and a false alarm accept only what the page showed: if a scan changed any
+  of it since (or, for a false alarm, added to it), nothing is accepted and the page says why.
 - **Alerts**: detections that are not part of an incident.
 - **Baseline**: after a host's first (deep) scan, go through what is on the machine in plain English
   and mark each item "This is normal" or "Suspicious". "Mark all normal" never touches high or

@@ -3242,6 +3242,7 @@
     var timer = null;
     var drafts = {};
     var closeError = {};
+    var normalError = {};
     var confirming = {};
     var openFix = {};
 
@@ -3254,12 +3255,35 @@
       return load();
     }
 
+    // take puts new data in place. A first click on "confirm" was about what
+    // was shown then, so it does not count for items that have changed.
+    function take(d) {
+      if (data && JSON.stringify((d || {}).seen) !== JSON.stringify(data.seen)) confirming = {};
+      data = d || {};
+    }
+
+    // refused reloads after a decision that did not go through, and says why
+    // next to where it was made, or on top if the incident is gone.
+    function refused(inc, errors) {
+      return function (err) {
+        if (!cur()) return;
+        if (err.status !== 409 && err.status !== 404) { fail(err); return; }
+        var why = err.status === 404 ? 'the incident changed after it was shown' : err.message;
+        var msg = 'Nothing was accepted or closed: ' + why + '. The page now shows the latest scans.';
+        return reload().then(function () {
+          if (!cur()) return;
+          if ((data.incidents || []).some(function (i) { return i.id === inc.id; })) errors[inc.id] = msg;
+          else errText = msg;
+          draw();
+        }).catch(fail);
+      };
+    }
+
     function load() {
       // The hosts tell an empty list apart from nothing scanned yet.
       return Promise.all([api('/api/incidents'), loadHosts().catch(function () {})]).then(function (got) {
-        var d = got[0];
         if (!cur()) return;
-        data = d || {};
+        take(got[0]);
         var incs = data.incidents || [];
         if (!Object.keys(incidentOpen).some(function (id) { return incs.some(function (i) { return i.id === id; }); }) && incs.length) incidentOpen[incs[0].id] = true;
         draw();
@@ -3428,8 +3452,10 @@
         var k = [e.source, e.kind, e.key, e.title].join('\u0000');
         var r = byKey[k];
         // The AI names a repeated event by its first occurrence.
-        if (!r) { r = byKey[k] = { e: e, step: ((data.steps || {})[inc.id] || [])[i], hosts: [], gone: 0, events: 0, last: e.seen, meaning: meaning[i] || '', unrelated: !!unrelated[i] }; rows.push(r); }
+        if (!r) { r = byKey[k] = { e: e, step: ((data.steps || {})[inc.id] || [])[i], seen: {}, hosts: [], gone: 0, events: 0, last: e.seen, meaning: meaning[i] || '', unrelated: !!unrelated[i] }; rows.push(r); }
         if (r.hosts.indexOf(e.target) < 0) r.hosts.push(e.target);
+        var step = ((data.steps || {})[inc.id] || [])[i];
+        r.seen[step] = (((data.seen || {})[inc.id] || {}).items || {})[step];
         r.events++;
         if (e.gone) r.gone++;
         r.last = e.seen;
@@ -3461,11 +3487,13 @@
             onclick: function () {
               if (!confirming[r.step]) { confirming[r.step] = true; draw(); return; }
               delete confirming[r.step];
-              post(inc, 'normal', { step: r.step }).then(reload).catch(fail);
+              delete normalError[inc.id];
+              post(inc, 'normal', { step: r.step, seen: r.seen }).then(reload).catch(refused(inc, normalError));
             } }) : null);
       }));
       var more = rows.length - limit;
-      return el('div', null, ol,
+      return el('div', null,
+        normalError[inc.id] ? el('div', { class: 'warn-banner', role: 'alert', text: normalError[inc.id] }) : null, ol,
         more > 0 ? el('button', { class: 'btn btn-small', type: 'button', text: 'Show ' + plural(more, 'more event'), onclick: function () { shown[inc.id] = true; draw(); } }) : null,
         inc.omitted ? el('p', { class: 'muted small', text: plural(inc.omitted, 'later event') + ' left out of this view.' }) : null);
     }
@@ -3533,8 +3561,11 @@
       function closeAs(kind) {
         if (confirming[inc.id] !== kind) { confirming[inc.id] = kind; delete closeError[inc.id]; draw(); return; }
         delete confirming[inc.id];
-        post(inc, 'close', { status: kind, note: note.value }).then(function () { delete drafts[inc.id]; return reload(); }, function (err) {
+        var body = { status: kind, note: note.value };
+        if (kind === 'false_alarm') body.seen = (data.seen || {})[inc.id];
+        post(inc, 'close', body).then(function () { delete drafts[inc.id]; return reload(); }, function (err) {
           if (err.status === 401) { showAuthScreen(); return; }
+          if (kind === 'false_alarm' && (err.status === 409 || err.status === 404)) return refused(inc, closeError)(err);
           closeError[inc.id] = err.message; draw();
         });
       }
@@ -3674,7 +3705,7 @@
     function onFocus() {
       if (!cur()) { window.removeEventListener('focus', onFocus); return; }
       api('/api/incidents').then(function (d) {
-        if (cur() && data && JSON.stringify(d) !== JSON.stringify(data)) { data = d; draw(); }
+        if (cur() && data && JSON.stringify(d) !== JSON.stringify(data)) { take(d); draw(); }
       }, function () {});
     }
     window.addEventListener('focus', onFocus);

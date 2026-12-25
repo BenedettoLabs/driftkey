@@ -436,6 +436,10 @@ type Decision struct {
 	Seen string `json:"seen,omitempty"`
 }
 
+// SeenSettled as Decision.Seen means the host had no such item waiting for a
+// decision or held as suspicious: it was gone, or already accepted.
+const SeenSettled = "settled"
+
 // Fingerprint changes when anything does that a person sees of an item before
 // deciding on it.
 func (it Item) Fingerprint() string {
@@ -449,10 +453,10 @@ func fingerprint(data, status, install string) string {
 }
 
 // ErrItemChanged is returned when an item is no longer what the analyst saw.
-type ErrItemChanged struct{ Label string }
+type ErrItemChanged struct{ Label, Host string }
 
 func (e ErrItemChanged) Error() string {
-	return fmt.Sprintf("%q changed in a scan after it was shown, so it needs another look", e.Label)
+	return fmt.Sprintf("%q on %s changed in a scan after it was shown, so it needs another look", e.Label, e.Host)
 }
 
 // ErrUnknownItem is returned when a decision names an item the host does not have.
@@ -490,17 +494,22 @@ func decide(ctx context.Context, tx *sql.Tx, hostID, latest int64, d Decision) e
 		decided, who = ms(time.Now()), Actor(ctx)
 	}
 	if d.Seen != "" {
-		var label, data, status, install string
-		err := tx.QueryRowContext(ctx, `SELECT label, data_json, status, install_json FROM baseline_items WHERE host_id=? AND kind=? AND key=?`,
-			hostID, d.Kind, d.Key).Scan(&label, &data, &status, &install)
+		var label, data, status, install, host string
+		err := tx.QueryRowContext(ctx, `SELECT label, data_json, status, install_json, (SELECT target FROM hosts WHERE id=host_id)
+			FROM baseline_items WHERE host_id=? AND kind=? AND key=?`,
+			hostID, d.Kind, d.Key).Scan(&label, &data, &status, &install, &host)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrUnknownItem{d.Kind, d.Key}
 		}
 		if err != nil {
 			return err
 		}
-		if fingerprint(data, status, install) != d.Seen {
-			return ErrItemChanged{label}
+		same := fingerprint(data, status, install) == d.Seen
+		if d.Seen == SeenSettled {
+			same = status == StatusAccepted
+		}
+		if !same {
+			return ErrItemChanged{Label: label, Host: host}
 		}
 	}
 	res, err := tx.ExecContext(ctx,

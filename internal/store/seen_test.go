@@ -46,3 +46,26 @@ func TestDecideOnWhatWasSeen(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// SeenSettled is for an item that was gone or accepted when it was shown.
+func TestDecideOnWhatWasSettled(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	op := func(key, status string) ItemOp {
+		return ItemOp{Op: OpInsert, Kind: "unit", Key: key, Label: key, Data: []byte(`{}`), Status: status}
+	}
+	id := saveScan(t, s, "web", time.Now(), Plan{Mode: "normal", Items: []ItemOp{op("back", StatusPending), op("known", StatusAccepted)}}).HostID
+	decide := func(key string) error {
+		return s.AcceptSignals(ctx, []ItemRef{{HostID: id, Kind: "unit", Key: key, Seen: SeenSettled}}, nil)
+	}
+	var changed ErrItemChanged
+	if err := decide("back"); !errors.As(err, &changed) || changed.Host != "web" {
+		t.Errorf("came back: %v", err)
+	}
+	if err := decide("known"); err != nil {
+		t.Errorf("still accepted: %v", err)
+	}
+	if err := decide("gone"); err != nil {
+		t.Errorf("still gone: %v", err)
+	}
+}

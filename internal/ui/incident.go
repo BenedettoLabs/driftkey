@@ -17,6 +17,10 @@ func (s *Server) handleIncidents(r *http.Request) (int, any) {
 	if s.opts.Store == nil {
 		return http.StatusServiceUnavailable, apiError("the store is disabled")
 	}
+	prints, err := scan.ItemPrints(r.Context(), s.opts.Store) // before the incidents
+	if err != nil {
+		return storeError(err)
+	}
 	incs, common, err := scan.Incidents(r.Context(), s.opts.Store)
 	if err != nil {
 		return storeError(err)
@@ -54,7 +58,9 @@ func (s *Server) handleIncidents(r *http.Request) (int, any) {
 	}
 	plans := map[string][]scan.Action{}
 	steps := map[string][]string{}
+	seen := map[string]scan.Shown{} // sent back with a decision
 	for _, inc := range incs {
+		seen[inc.ID] = scan.ShownOf(inc, prints)
 		plan, err := scan.ResponsePlan(r.Context(), s.opts.Store, inc)
 		if err != nil {
 			return storeError(err)
@@ -76,7 +82,7 @@ func (s *Server) handleIncidents(r *http.Request) (int, any) {
 		closed[i].Report = "" // fetched when asked for
 	}
 	_, aiErr := s.provider(r.Context())
-	return http.StatusOK, map[string]any{"plans": plans, "steps": steps, "notes": notes, "closed": closed, "incidents": incs, "stories": stories, "working": working, "failed": failed, "widespread": common, "ai": aiErr == nil}
+	return http.StatusOK, map[string]any{"plans": plans, "steps": steps, "seen": seen, "notes": notes, "closed": closed, "incidents": incs, "stories": stories, "working": working, "failed": failed, "widespread": common, "ai": aiErr == nil}
 }
 
 // handleTellIncident asks the AI for an incident's story, in the

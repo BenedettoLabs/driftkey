@@ -115,6 +115,7 @@ func CheckNote(note string) error {
 type ItemRef struct {
 	HostID    int64
 	Kind, Key string
+	Seen      string // as in Decision, for an item to accept
 }
 
 // SignalRef names a kept signal.
@@ -158,29 +159,11 @@ func (s *Store) CloseCase(ctx context.Context, c Closing) error {
 				return ErrNewScan
 			}
 		}
-		latest := map[int64]int64{}
-		for _, it := range c.Accept {
-			scan, ok := latest[it.HostID]
-			if !ok {
-				var err error
-				if scan, err = latestScanID(ctx, tx, it.HostID); err != nil && !errors.Is(err, ErrNotFound) {
-					return err
-				}
-				latest[it.HostID] = scan
-			}
-			// Something already gone from the host may have no item left.
-			err := decide(ctx, tx, it.HostID, scan, Decision{Kind: it.Kind, Key: it.Key, Status: StatusAccepted})
-			if err != nil && !errors.As(err, new(ErrUnknownItem)) {
-				return err
-			}
+		if err := acceptAndForget(ctx, tx, c.Accept, c.Forget); err != nil {
+			return err
 		}
 		for _, it := range c.Drop {
 			if _, err := tx.ExecContext(ctx, forgetItem, it.HostID, it.Kind, it.Key); err != nil {
-				return err
-			}
-		}
-		for _, r := range c.Forget {
-			if _, err := tx.ExecContext(ctx, forgetSignal, r.Source, r.Kind, r.Key, r.Target); err != nil {
 				return err
 			}
 		}
@@ -208,6 +191,42 @@ func (s *Store) CloseCase(ctx context.Context, c Closing) error {
 			(SELECT id FROM incident_cases WHERE status<>'open' ORDER BY id DESC LIMIT ?)`, maxClosed)
 		return err
 	})
+}
+
+// AcceptSignals accepts items into the baselines of their hosts and stops
+// keeping their signals, all of it or nothing.
+func (s *Store) AcceptSignals(ctx context.Context, accept []ItemRef, forget []SignalRef) error {
+	return s.tx(ctx, func(tx *sql.Tx) error { return acceptAndForget(ctx, tx, accept, forget) })
+}
+
+func acceptAndForget(ctx context.Context, tx *sql.Tx, accept []ItemRef, forget []SignalRef) error {
+	latest := map[int64]int64{}
+	done := map[ItemRef]bool{} // a detection and a change can be about one item
+	for _, it := range accept {
+		if done[it] {
+			continue
+		}
+		done[it] = true
+		scan, ok := latest[it.HostID]
+		if !ok {
+			var err error
+			if scan, err = latestScanID(ctx, tx, it.HostID); err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			latest[it.HostID] = scan
+		}
+		// Something already gone from the host may have no item left.
+		err := decide(ctx, tx, it.HostID, scan, Decision{Kind: it.Kind, Key: it.Key, Status: StatusAccepted, Seen: it.Seen})
+		if err != nil && !errors.As(err, new(ErrUnknownItem)) {
+			return err
+		}
+	}
+	for _, r := range forget {
+		if _, err := tx.ExecContext(ctx, forgetSignal, r.Source, r.Kind, r.Key, r.Target); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ClosedCases returns closed incidents, newest first.
@@ -300,10 +319,4 @@ func (s *Store) Remembered(ctx context.Context) ([]Remembered, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
-}
-
-// Forget drops a kept signal.
-func (s *Store) Forget(ctx context.Context, target, source, kind, key string) error {
-	_, err := s.db.ExecContext(ctx, forgetSignal, source, kind, key, target)
-	return err
 }
