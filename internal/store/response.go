@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 	"unicode/utf8"
+
+	"github.com/BenedettoLabs/driftkey/internal/collect"
 )
 
 // DoneSteps returns the response steps the person has ticked off.
@@ -249,7 +251,7 @@ func (s *Store) cases(ctx context.Context, where string) ([]Case, error) {
 		if err := rows.Scan(&c.ID, &c.IncidentID, &c.Status, &c.Note, &data, &at, &c.By); err != nil {
 			return nil, err
 		}
-		c.Data, c.At = json.RawMessage(data), fromMS(at)
+		c.Data, c.At = collect.MaskStored([]byte(data)), fromMS(at)
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -315,7 +317,7 @@ func (s *Store) Remembered(ctx context.Context) ([]Remembered, error) {
 		if err := rows.Scan(&r.Target, &r.Source, &r.Kind, &r.Key, &data); err != nil {
 			return nil, err
 		}
-		r.Signal = json.RawMessage(data)
+		r.Signal = collect.MaskStored([]byte(data))
 		out = append(out, r)
 	}
 	return out, rows.Err()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/ai"
@@ -21,10 +22,15 @@ func Profile(ctx context.Context, st *store.Store, p ai.Provider, scanID int64, 
 	if res == nil || res.FactsPruned {
 		return nil, errors.New("that scan has no collected data to describe; scan the host again")
 	}
+	gaps, err := ScanGaps(ctx, st, rec, time.Now())
+	if err != nil {
+		return nil, err
+	}
 	prof, err := agent.ProfileHost(ctx, p, agent.ProfileInput{
-		Host:   agent.Host{Target: rec.Target, Hostname: res.Hostname, Kernel: res.Kernel, Release: res.Release},
-		Items:  baseline.Derive(facts, res.Findings),
-		Redact: redact,
+		NotChecked: gaps,
+		Host:       agent.Host{Target: rec.Target, Hostname: res.Hostname, Kernel: res.Kernel, Release: res.Release},
+		Items:      baseline.Derive(facts, res.Findings),
+		Redact:     redact,
 	})
 	if err != nil {
 		return nil, err

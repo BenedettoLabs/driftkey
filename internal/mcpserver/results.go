@@ -105,6 +105,13 @@ func (h *handlers) checkResults(ctx context.Context, in resultsInput) (outcome, 
 	if inv.Error != "" {
 		data["error"] = inv.Error
 	}
+	gaps, err := scan.GapsOn(ctx, h.o.Store, inv.Incident.Hosts, h.o.Now())
+	if err != nil {
+		return outcome{}, err
+	}
+	if len(gaps) > 0 {
+		data["not_checked"] = gaps
+	}
 	return outcome{data: data, summary: fmt.Sprintf("Read the results of %s for %s", plural(ran, "check"), inv.Title)}, nil
 }
 

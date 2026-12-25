@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/BenedettoLabs/driftkey/internal/collect"
 )
 
 // Reads for the indicator sweep, which walks every stored scan.
@@ -68,7 +70,7 @@ func (s *Store) ScanFacts(ctx context.Context, scanID int64) (json.RawMessage, e
 	if err != nil {
 		return nil, fmt.Errorf("%w: scan %d: %v", ErrBadFacts, scanID, err)
 	}
-	return raw, nil
+	return collect.MaskStored(raw), nil
 }
 
 // ErrBadFacts reports stored facts that cannot be unpacked.

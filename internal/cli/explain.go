@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -65,7 +66,7 @@ func newExplainCmd(g *globalOpts) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			writeAI(cmd.OutOrStdout(), rep, args[0])
+			writeAI(cmd.OutOrStdout(), rep, args[0], scanGaps(cmd.Context(), st, id))
 			return nil
 		},
 	}
@@ -124,13 +125,30 @@ var verdictLabels = map[string]string{
 	agent.VerdictUnclear:    "unclear",
 }
 
+// scanGaps is what a stored scan could not see, for printing under the AI's
+// answer about it.
+func scanGaps(ctx context.Context, st *store.Store, id int64) []string {
+	rec, _, _, err := st.GetScan(ctx, id)
+	if err != nil {
+		return nil
+	}
+	gaps, err := scan.ScanGaps(ctx, st, rec, time.Now())
+	if err != nil {
+		return nil
+	}
+	return gaps
+}
+
 // writeAI prints an AI report.
-func writeAI(w io.Writer, rep *agent.Report, target string) {
+func writeAI(w io.Writer, rep *agent.Report, target string, notChecked []string) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n== AI triage (%s) ==\n", rep.Model)
 	b.WriteString("The AI only advises. Findings come from Driftkey's checks; check its reasoning before acting.\n")
 	if rep.Summary != "" {
 		fmt.Fprintf(&b, "\n%s\n", wrap(rep.Summary, "  "))
+	}
+	if len(notChecked) > 0 {
+		fmt.Fprintf(&b, "\n  Not checked: %s.\n", strings.Join(notChecked, "; "))
 	}
 	for _, f := range rep.Findings {
 		check, _, _ := strings.Cut(f.Key, ":")

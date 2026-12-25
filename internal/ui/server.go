@@ -90,6 +90,8 @@ type Scan struct {
 	Mode    string       `json:"mode,omitempty"`
 	// AI is the saved AI triage report, if one was made.
 	AI *agent.Report `json:"ai,omitempty"`
+	// NotChecked is what this scan could not see, shown by the AI's words.
+	NotChecked []string `json:"not_checked,omitempty"`
 }
 
 // Summary is a history entry without the full results.
@@ -408,7 +410,20 @@ func (s *Server) handleAlerts(r *http.Request) (int, any) {
 			scanned++
 		}
 	}
-	return http.StatusOK, map[string]any{"alerts": out, "scanned_hosts": scanned}
+	// The AI's notes are read beside what their hosts' scans could not see.
+	var noted []string
+	for _, a := range out {
+		if a.AI != nil {
+			noted = append(noted, a.Target)
+		}
+	}
+	var gaps []agent.Gap
+	if len(noted) > 0 {
+		if gaps, err = scan.GapsOn(r.Context(), s.opts.Store, noted, time.Now()); err != nil {
+			return storeError(err)
+		}
+	}
+	return http.StatusOK, map[string]any{"alerts": out, "scanned_hosts": scanned, "not_checked": gaps}
 }
 
 func (s *Server) handleListScans(r *http.Request) (int, any) {
@@ -498,6 +513,10 @@ func (s *Server) handleScan(r *http.Request) (int, any) {
 	} else {
 		sc.Status, sc.Result = "ok", res
 		sc.ID, sc.Mode = int(res.ScanID), res.Mode
+		if s.opts.Store == nil {
+		} else if h, err := s.opts.Store.HostByTarget(r.Context(), target); err == nil {
+			sc.NotChecked, _ = scan.HostGaps(r.Context(), s.opts.Store, h.ID, time.Now())
+		}
 		// A host's first scan is when to ask what it is for.
 		if s.opts.Store != nil && res.Mode == store.ModeDeep && res.ScanID != 0 {
 			if rec, _, _, err := s.opts.Store.GetScan(r.Context(), res.ScanID); err == nil {
@@ -533,6 +552,11 @@ func (s *Server) storedScan(ctx context.Context, id int64) (*Scan, error) {
 	sc := &Scan{ID: int(rec.ID), Target: rec.Target, Status: rec.Status, Error: rec.Error, Started: rec.StartedAt, Result: res, Mode: rec.Mode}
 	if sc.AI, err = scan.LoadExplanation(ctx, s.opts.Store, id); err != nil {
 		return nil, err
+	}
+	if rec.Status == store.ScanOK {
+		if sc.NotChecked, err = scan.ScanGaps(ctx, s.opts.Store, rec, time.Now()); err != nil {
+			return nil, err
+		}
 	}
 	return sc, nil
 }
@@ -758,7 +782,13 @@ func (s *Server) handleBaseline(r *http.Request) (int, any) {
 		row.Gone = seen != nil && !seen[it.Kind+"\x00"+it.Key]
 		out = append(out, row)
 	}
-	return http.StatusOK, map[string]any{"elsewhere": elsewhere, "target": h.Target, "counts": counts, "items": out}
+	var gaps []string
+	if len(hints) > 0 {
+		if gaps, err = scan.HostGaps(r.Context(), s.opts.Store, h.ID, time.Now()); err != nil {
+			return storeError(err)
+		}
+	}
+	return http.StatusOK, map[string]any{"not_checked": gaps, "elsewhere": elsewhere, "target": h.Target, "counts": counts, "items": out}
 }
 
 const (

@@ -190,7 +190,9 @@ func scanBatch(ctx context.Context, out io.Writer, cfg *config.Config, st *store
 				if res.Mode == store.ModeDeep {
 					profileAfterScan(ctx, cfg, st, res)
 				}
-				r.AI = explainAfterScan(ctx, cfg, st, res)
+				if r.AI = explainAfterScan(ctx, cfg, st, res); r.AI != nil {
+					r.NotChecked = scanGaps(ctx, st, res.ScanID)
+				}
 			}
 			ai.Unlock()
 		}

@@ -52,7 +52,9 @@ type StoryInput struct {
 	Roles map[string]string
 	// Logins are the SSH logins around the incident, per host.
 	Logins []incident.HostLogins
-	Redact bool
+	// NotChecked is what the scans of these hosts could not see.
+	NotChecked []Gap
+	Redact     bool
 }
 
 const (
@@ -83,7 +85,7 @@ func TellIncident(ctx context.Context, p ai.Provider, in StoryInput) (*Story, er
 	nonce := nonceFor(data)
 	tag := "host-data-" + nonce
 	user := fmt.Sprintf("Tell the story of this incident.\n\n<%s>\n%s\n</%s>\n\nReply with the JSON object only.", tag, data, tag)
-	text, err := p.Complete(ctx, ai.Request{System: storyPrompt(nonce), User: user, MaxTokens: 6000, JSON: true})
+	text, err := p.Complete(ctx, ai.Request{System: gapRule(storyPrompt(nonce), len(in.NotChecked)), User: user, MaxTokens: 6000, JSON: true})
 	if err != nil {
 		return nil, err
 	}
@@ -196,6 +198,9 @@ func storyData(in StoryInput, share int) ([]byte, int, bool) {
 		if rows != nil {
 			logins = append(logins, map[string]any{"host": clip(h.Target, 160), "logins": rows})
 		}
+	}
+	if len(in.NotChecked) > 0 {
+		doc["not_checked"] = in.NotChecked
 	}
 	if logins != nil {
 		doc["ssh_logins_around_the_incident"] = logins

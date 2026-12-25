@@ -114,6 +114,18 @@ func runAsk(ctx context.Context, st *store.Store, p ai.Provider, question string
 	}
 	r := ans.Result
 	fmt.Fprintf(out, "Searched: %s\n\n", ans.Search)
+	for _, g := range ans.NotChecked {
+		more := g.MoreHosts
+		hosts := g.Hosts
+		if len(hosts) > 5 {
+			hosts, more = hosts[:5], more+len(hosts)-5
+		}
+		names := oneLine(strings.Join(hosts, ", "))
+		if more > 0 {
+			names += fmt.Sprintf(" and %d more", more)
+		}
+		fmt.Fprintf(out, "Not checked on %s: %s\n", names, g.What)
+	}
 	if ans.Warning != "" {
 		fmt.Fprintf(out, "Warning: %s\n", ans.Warning)
 	}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -141,6 +142,11 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 			fmt.Fprintf(out, "Nothing to review on %s.\n", target)
 		}
 		return nil
+	}
+	if len(hints) > 0 {
+		if gaps, err := scan.HostGaps(ctx, st, host.ID, time.Now()); err == nil && len(gaps) > 0 {
+			fmt.Fprintf(out, "Not checked, so weigh the AI's suggestions with this in mind: %s.\n", strings.Join(gaps, "; "))
+		}
 	}
 	finish := func(accepted, suspicious, skipped int) error {
 		if o.suspicious {
