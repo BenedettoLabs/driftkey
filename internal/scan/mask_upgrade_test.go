@@ -55,6 +55,30 @@ func fileItems(t *testing.T, st *store.Store) (keys []string, content string) {
 	return keys, content
 }
 
+// shown is everything read back of a scan: facts, findings and its summary.
+func shown(t *testing.T, st *store.Store, id int64) string {
+	t.Helper()
+	rec, findings, facts, err := st.GetScan(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := st.ScanFacts(context.Background(), id)
+	if err != nil || !strings.Contains(string(again), ".bashrc") {
+		t.Fatalf("facts: %v %s", err, again)
+	}
+	b, _ := json.Marshal(findings)
+	return string(rec.Summary) + string(facts) + string(again) + string(b)
+}
+
+func noSecrets(t *testing.T, what, text string) {
+	t.Helper()
+	for _, secret := range []string{"ghp_abcdef", "sk-live", "abcdefgh12345678"} {
+		if strings.Contains(text, secret) {
+			t.Errorf("%s has %s: %s", what, secret, text)
+		}
+	}
+}
+
 // Masking the stored lines must not make an upgraded Driftkey report changes.
 func TestMaskingStartupFilesReportsNothingNew(t *testing.T) {
 	st := openStore(t)
@@ -62,8 +86,27 @@ func TestMaskingStartupFilesReportsNothingNew(t *testing.T) {
 	first := scanWith(t, st, Meta{}, startupFacts(old, true))
 	before := scanWith(t, st, Meta{}, startupFacts(old, true))
 	keys, content := fileItems(t, st)
-	if len(keys) != 3 || !strings.Contains(content, "ghp_abcdef123456") || first.ItemsAdded == 0 {
+	if len(keys) != 3 || first.ItemsAdded == 0 {
 		t.Fatalf("setup: %v %s", keys, content)
+	}
+	noSecrets(t, "what the old scan stored, as shown", content+shown(t, st, before.ScanID))
+
+	// A decision on an old item is checked against what was shown.
+	h, err := st.HostByTarget(context.Background(), "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := st.Baseline(context.Background(), h.ID, "", baseline.KindFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items {
+		if it.Status == store.StatusAccepted {
+			d := store.Decision{Kind: it.Kind, Key: it.Key, Status: it.Status, Seen: it.Fingerprint()}
+			if err := st.Decide(context.Background(), h.ID, []store.Decision{d}); err != nil {
+				t.Errorf("decide an old item as shown: %v", err)
+			}
+		}
 	}
 
 	for i := range 2 {
@@ -74,11 +117,7 @@ func TestMaskingStartupFilesReportsNothingNew(t *testing.T) {
 		if r.ItemsAdded != 0 || len(r.Removed) != 0 || r.Baseline != before.Baseline || string(a) != string(b) || !slices.Equal(now, keys) {
 			t.Errorf("scan %d after upgrading: added %d removed %d baseline %+v (was %+v)\n%s\n%s", i, r.ItemsAdded, len(r.Removed), r.Baseline, before.Baseline, a, b)
 		}
-		for _, secret := range []string{"ghp_abcdef", "sk-live", "abcdefgh12345678"} {
-			if strings.Contains(content, secret) {
-				t.Errorf("stored content still has %s: %s", secret, content)
-			}
-		}
+		noSecrets(t, "after upgrading", content+shown(t, st, r.ScanID))
 	}
 
 	// Only the secret changes: the lines look the same, the hash does not.
