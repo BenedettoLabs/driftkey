@@ -79,7 +79,7 @@ func newRootCmd() *cobra.Command {
 
 	root.PersistentFlags().StringVar(&opts.storePath, "store", "", "database file (default from config store.path; env DRIFTKEY_STORE)")
 
-	root.AddCommand(newScanCmd(opts), newUICmd(opts), newDemoCmd(), newTriageCmd(opts), newBaselineCmd(opts), newHostsCmd(opts), newExplainCmd(opts), newInitCmd(opts), newSetupCmd(), newWatchCmd(opts), newAlertsCmd(opts), newIncidentsCmd(opts), newInvestigateCmd(opts), newAskCmd(opts), newSweepCmd(opts), newHuntCmd(opts), newMCPCmd(opts), newVersionCmd())
+	root.AddCommand(newScanCmd(opts), newUICmd(opts), newDemoCmd(), newTriageCmd(opts), newBaselineCmd(opts), newHostsCmd(opts), newExplainCmd(opts), newInitCmd(opts), newSetupCmd(), newWatchCmd(opts), newAlertsCmd(opts), newIncidentsCmd(opts), newBriefingCmd(opts), newInvestigateCmd(opts), newAskCmd(opts), newSweepCmd(opts), newHuntCmd(opts), newMCPCmd(opts), newVersionCmd())
 	return root
 }
 

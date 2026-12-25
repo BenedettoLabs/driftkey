@@ -275,6 +275,20 @@ interface is running, and only scan hosts you have already scanned once by hand.
 Alpine and Debian (mostly arm64). See the
 [coverage matrix](docs/COVERAGE.md) for other distributions and known gaps.
 
+### Briefing
+
+"What needs my attention?" The dashboard's start page opens with it, and in a terminal:
+
+```sh
+driftkey briefing                 # --since 7d, --no-ai, --json, --mark-read
+```
+
+It lists what is new on every host since the last briefing you marked as read (24 hours before
+the first one), most urgent first: incidents, serious alerts, hosts that cannot be scanned, new
+gaps in what scans see, and items to review. Driftkey works out the list and its order, so it
+needs no AI. The AI, or your own assistant with `get_briefing` and `save_briefing`, can add a
+short summary on top. A sentence that names something not in the list is left out.
+
 ### Incidents across hosts
 
 `driftkey incidents` (and the dashboard's **Incidents** page) links alerts and unreviewed
@@ -419,7 +433,7 @@ front ends. Run `driftkey mcp --setup` for the settings to paste into your clien
 - Clients that connect to a URL can use `driftkey mcp --http 127.0.0.1:8767`. It listens
   on this computer only, and every request needs the token from the token file.
 
-The tools only read: `fleet_overview`, `list_hosts`, `get_host`, `search_fleet` (the same
+The tools only read: `fleet_overview`, `get_briefing`, `list_hosts`, `get_host`, `search_fleet` (the same
 structured search the built-in AI uses), `sweep_indicators`, `get_threat_report`, `hunt_report`, `list_incidents`, `get_incident`,
 `incident_report`, `case_indicators`, `available_checks` and `get_check_results`. Nothing runs on a host and nothing changes.
 
@@ -433,8 +447,8 @@ profile, scan triage and the question box), it also offers a prompt to copy into
 assistant. After checks run, the assistant reads the results with `get_check_results`.
 It can post everything the built-in AI would show, to the same place and credited to it:
 incident stories (`save_incident_story`), verdicts on check results (`save_check_review`),
-host descriptions (`save_host_profile`) and triage hints (`save_triage`). Hints decide
-nothing.
+host descriptions (`save_host_profile`), triage hints (`save_triage`), what a hunt found
+(`save_hunt_summary`) and the briefing's summary (`save_briefing`). Hints decide nothing.
 
 The dashboard's **AI in Driftkey** setting (top right) picks what you see: the built-in
 AI, your own assistant, or both. With your own assistant chosen, Driftkey does not call

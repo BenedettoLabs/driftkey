@@ -687,6 +687,13 @@ details.fleet-hosts { display: block; }
 .sweep-input { width: 100%; box-sizing: border-box; margin: 8px 0; font-family: var(--mono, ui-monospace, monospace); resize: vertical; }
 .sweep-table td { overflow-wrap: anywhere; }
 .sweep-table .sweep-group th { text-transform: none; letter-spacing: normal; text-align: left; font-size: 14px; color: var(--text); padding-top: 16px; }
+.briefing { margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
+.briefing-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.briefing-head h2 { margin: 0; }
+.briefing-head .input { width: auto; }
+.briefing-line { margin: 0; }
+.briefing-list { margin: 0; padding-left: 22px; }
+.briefing-list li { padding: 6px 0; overflow-wrap: anywhere; }
 .hunt-headline { margin: 0; font-weight: 700; }
 .hunt-list, .hunt-rows { list-style: none; margin: 0; padding: 0; }
 .hunt-list > li { padding: 10px 0; border-top: 1px solid var(--border); }

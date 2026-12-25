@@ -3113,7 +3113,7 @@
   // with the built-in AI, with `driftkey ask`, or by an outside assistant
   // through `driftkey mcp`. Each topic shows its questions and answers, with
   // the lookups behind them folded away.
-  var TOOL_NAMES = { fleet_overview: 'Fleet overview', list_hosts: 'Listed hosts', get_host: 'Looked at a host', search_fleet: 'Searched the fleet', sweep_indicators: 'Swept for indicators', get_threat_report: 'Read a threat report', hunt_report: 'Hunted for a threat report', save_hunt_summary: 'Posted what a hunt found',
+  var TOOL_NAMES = { fleet_overview: 'Fleet overview', list_hosts: 'Listed hosts', get_host: 'Looked at a host', search_fleet: 'Searched the fleet', sweep_indicators: 'Swept for indicators', get_briefing: 'Read the briefing', save_briefing: 'Posted a summary of the briefing', get_threat_report: 'Read a threat report', hunt_report: 'Hunted for a threat report', save_hunt_summary: 'Posted what a hunt found',
     list_incidents: 'Listed incidents', get_incident: 'Looked at an incident', incident_report: 'Drafted an incident report', case_indicators: 'Listed a case\'s indicators', save_answer: 'Saved an answer',
     ask: 'Asked the built-in AI', save_incident_story: 'Saved an incident story', save_check_review: 'Posted a verdict', save_host_profile: 'Described a host', save_triage: 'Posted triage advice', available_checks: 'Looked at follow-up checks', propose_checks: 'Proposed follow-up checks', get_check_results: 'Read check results' };
 
@@ -3379,12 +3379,99 @@
     poll();
   }
 
+  // briefingBox says what is new on the whole fleet since the last briefing,
+  // most urgent first, in one line when nothing is. openIncident shows an
+  // incident of the list below it.
+  var briefingState = { hours: 0, all: false };
+
+  function briefingBox(cur, openIncident) {
+    var st = briefingState;
+    var box = el('section', { class: 'card briefing', 'aria-label': 'Briefing' });
+    var d = null, err = '', busy = false;
+
+    function load() {
+      return api('/api/briefing' + (st.hours ? '?hours=' + st.hours : '')).then(take, fail);
+    }
+    function take(got) {
+      if (!cur()) return;
+      err = '';
+      if (d && JSON.stringify([d.briefing.key, d.briefing.text, d.briefing.since, d.briefing.counts]) === JSON.stringify([got.briefing.key, got.briefing.text, got.briefing.since, got.briefing.counts])) { d = got; return; }
+      d = got;
+      draw();
+    }
+    function fail(e) {
+      if (!cur()) return;
+      if (e.status === 401) { showAuthScreen(); return; }
+      err = e.message; draw();
+    }
+    function sumUp() {
+      busy = true; err = ''; draw();
+      api('/api/briefing/summary', { method: 'POST', body: { hours: st.hours } }).then(function (got) { busy = false; d = null; take(got); }, function (e) { busy = false; fail(e); });
+    }
+
+    function itemView(x) {
+      var hosts = x.hosts || [];
+      var more = hosts.length + (x.more_hosts || 0) - 5;
+      return el('li', null,
+        el('div', { class: 'briefing-title' }, x.severity ? [sevBadge(x.severity), ' '] : null, el('strong', { text: String(x.title) })),
+        el('div', { class: 'muted small' }, String(x.what) + ' On ', hosts.slice(0, 5).map(function (t, i) {
+          return [i ? ', ' : '', el('a', { class: 'mono', href: x.kind === 'review' ? triageHref(t) : hostHref(t), text: String(t) })];
+        }), more > 0 ? ' and ' + more + ' more' : '', '. ',
+          x.incident ? el('button', { class: 'btn btn-small', type: 'button', text: 'Open the incident', onclick: function () { openIncident(String(x.incident)); } }) : null));
+    }
+
+    function draw() {
+      clear(box);
+      var since = selectOf([['0', 'Since the last briefing'], ['24', 'Last 24 hours'], ['168', 'Last 7 days']], String(st.hours));
+      since.setAttribute('aria-label', 'Briefing covers');
+      since.onchange = function () { st.hours = parseInt(since.value, 10) || 0; st.all = false; load(); };
+      box.appendChild(el('div', { class: 'briefing-head' }, el('h2', { text: 'What needs your attention' }), since));
+      if (err) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: err }));
+      var b = d && d.briefing;
+      if (!b) { if (!err) box.appendChild(el('p', { class: 'muted small', role: 'status', text: 'Loading…' })); return; }
+      var items = b.items || [];
+      box.appendChild(el('p', { class: items.length ? 'briefing-line' : 'muted small briefing-line' }, String(b.headline),
+        el('span', { class: 'muted small', text: ' Since ' + fmtTime(b.since) + '.' })));
+      if (!items.length) return;
+      if (b.warning) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: String(b.warning) }));
+      if (b.text) box.appendChild(el('p', { class: 'ask-text' }, String(b.text), el('span', { class: 'muted small', text: ' From ' + String(b.model || 'the AI') + '.' })));
+      var limit = st.all ? items.length : 5;
+      box.appendChild(el('ol', { class: 'briefing-list' }, items.slice(0, limit).map(itemView)));
+      if (items.length > limit) box.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: 'Show ' + (items.length - limit) + ' more', onclick: function () { st.all = true; draw(); } }));
+      else if (b.more_items) box.appendChild(el('p', { class: 'muted small', text: 'And ' + b.more_items + ' less urgent.' }));
+      appendChild(box, gapLine(b.not_checked));
+      box.appendChild(el('div', { class: 'item-actions' },
+        el('button', { class: 'btn btn-small need-respond', type: 'button', text: 'Mark as read', title: 'The next briefing starts after this one', onclick: function () {
+          api('/api/briefing/read', { method: 'POST', body: b.mark }).then(function () { st.hours = 0; st.all = false; return load(); }, fail);
+        } }),
+        d.ai ? el('button', { class: 'btn btn-small need-respond', type: 'button', disabled: busy, text: busy ? 'Asking the AI…' : b.text ? 'Sum up again' : 'Sum up with AI', onclick: sumUp }) : null));
+      box.appendChild(handoff('Use Driftkey to tell me what needs my attention. Call get_briefing' + (st.hours ? ' with hours ' + st.hours : '') + '. Keep its order of urgency and add nothing that is not in it. ' +
+        'Tell me what to look at first and why, then post at most 4 short sentences with save_briefing' + (st.hours ? ', with hours ' + st.hours : '') + '.' + gapPrompt(b.not_checked)));
+    }
+
+    // A scan, or an assistant's summary, may come in while the person is away.
+    function onFocus() {
+      if (!cur()) { window.removeEventListener('focus', onFocus); return; }
+      if (!busy) load();
+    }
+    window.addEventListener('focus', onFocus);
+    draw();
+    load();
+    return box;
+  }
+
   // pageIncidents shows alerts and new changes that Driftkey linked across
   // hosts by a shared clue, with the AI's story of each when asked for.
   function pageIncidents(m, cur, wanted) {
     if (wanted) incidentOpen[wanted] = true;
     m.appendChild(el('h1', { class: 'page-title', text: 'Incidents' }));
     m.appendChild(el('p', { class: 'muted page-lede', text: 'Start here. Each incident is a set of alerts and changes that look connected: understand what happened, check it, respond, then close it.' }));
+    m.appendChild(briefingBox(cur, function (id) {
+      incidentOpen[id] = true;
+      draw();
+      var rows = list.querySelectorAll('[data-incident]');
+      for (var i = 0; i < rows.length; i++) if (rows[i].dataset.incident === id) rows[i].scrollIntoView();
+    }));
     var list = el('div', { class: 'incident-list' });
     m.appendChild(list);
     list.appendChild(el('p', { class: 'muted', role: 'status', text: 'Linking alerts across hosts…' }));
@@ -3791,7 +3878,7 @@
       var sev = sevClass(inc.severity);
       var hosts = inc.hosts || [];
       var n = (inc.events || []).length + (inc.omitted || 0);
-      return el('article', { class: 'alert-row incident-row sev-' + sev + (isOpen ? ' alert-open' : '') },
+      var box = el('article', { class: 'alert-row incident-row sev-' + sev + (isOpen ? ' alert-open' : '') },
         el('button', { class: 'alert-main', type: 'button', 'aria-expanded': isOpen ? 'true' : 'false',
           onclick: function () { incidentOpen[inc.id] = !isOpen; draw(); } },
           sevBadge(inc.severity),
@@ -3815,6 +3902,8 @@
           respondBox(inc),
           reportBar(inc),
           closeBox(inc)) : null);
+      box.dataset.incident = String(inc.id);
+      return box;
     }
 
     function draw() {

@@ -55,7 +55,7 @@ type Options struct {
 
 const instructionsBase = `Driftkey records what each scanned Linux host has (listening ports, accounts, scheduled jobs, services, SSH keys, startup files, kernel modules, programs) and the security alerts and incidents found on them. These tools only read those records; nothing runs on a host.
 
-Start with fleet_overview. Use search_fleet for questions across hosts, sweep_indicators to look for indicators from an alert, hunt_report to look for a whole threat report, get_host for one host, list_incidents and get_incident for linked attacks.
+Start with fleet_overview, or get_briefing for "what needs my attention?". Use search_fleet for questions across hosts, sweep_indicators to look for indicators from an alert, hunt_report to look for a whole threat report, get_host for one host, list_incidents and get_incident for linked attacks.
 
 With every call, pass "question" (the person's request in their words) and "thread" (a short title for the topic, the same for follow-up questions on it). Driftkey's dashboard groups your calls by these, so the person sees each question and its answer instead of every lookup.
 
@@ -63,7 +63,7 @@ With every call, pass "question" (the person's request in their words) and "thre
 
 Follow-up checks: Driftkey can run a fixed catalog of read-only checks on a host to look closer at an alert (file details, process details, logins, service logs). You cannot run them. When a closer look would help, call available_checks for the incident or host, then propose_checks; they wait in the dashboard for the person to approve, and the results appear there. Once the person has run them, read the results with get_check_results.
 
-Posting results: the person reads your work on the page it is about, so post it there. After explaining an incident, save_incident_story. After reading check results, save_check_review (it sets the verdict shown on the incident). After describing what a host is for, save_host_profile. After triaging a host's alerts and waiting items, save_triage. After hunting for a threat report, save_hunt_summary. These are advice only; the person makes every decision.
+Posting results: the person reads your work on the page it is about, so post it there. After explaining an incident, save_incident_story. After reading check results, save_check_review (it sets the verdict shown on the incident). After describing what a host is for, save_host_profile. After triaging a host's alerts and waiting items, save_triage. After hunting for a threat report, save_hunt_summary. After summing up get_briefing, save_briefing. These are advice only; the person makes every decision.
 
 "not_checked" in a result is what the scans could not see. Never call a host clean, and name those gaps when they matter to the answer.
 
@@ -111,6 +111,8 @@ func New(o Options) *mcp.Server {
 
 	add(h, s, &mcp.Tool{Name: "fleet_overview", Title: "Fleet overview", Annotations: read,
 		Description: "Counts of scanned hosts, open alerts by severity, items waiting for review, incidents and host groups. Call this first."}, h.overview)
+	add(h, s, &mcp.Tool{Name: "get_briefing", Title: "What needs attention", Annotations: read,
+		Description: briefingDescription}, h.briefing)
 	add(h, s, &mcp.Tool{Name: "list_hosts", Title: "List hosts", Annotations: read,
 		Description: "Scanned hosts with their last scan time, open alerts, worst severity and items waiting for review. Filter by group, or to hosts with alerts."}, h.listHosts)
 	add(h, s, &mcp.Tool{Name: "get_host", Title: "Host details", Annotations: read,
@@ -154,6 +156,9 @@ func New(o Options) *mcp.Server {
 			Description: "Post your advice on a host's open alerts and the items waiting for review. It shows as hints beside them; it decides nothing."}, h.saveTriage)
 	}
 	if !o.ReadOnly {
+		add(h, s, &mcp.Tool{Name: "save_briefing", Title: "Post the briefing's summary",
+			Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: new(bool)},
+			Description: "Post your summary of get_briefing to the top of the briefing on the dashboard's start page, credited to you. At most 4 short sentences, using only what the briefing says."}, h.saveBriefing)
 		add(h, s, &mcp.Tool{Name: "save_hunt_summary", Title: "Post what a hunt found",
 			Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: new(bool)},
 			Description: "Post your explanation of a hunt_report result to the threat report's box in the dashboard, credited to you: what was seen and where, what was not seen in stored scans, and what cannot be checked."}, h.saveHuntSummary)
