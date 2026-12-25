@@ -1,9 +1,11 @@
 package checks
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/collect"
 )
@@ -79,5 +81,46 @@ func TestChangedProgramMany(t *testing.T) {
 	f.Changed[5].SHA256 = "other"
 	if again := (changedProgram{}).Run(f); again[1].Key == got[1].Key {
 		t.Error("another change under the same key")
+	}
+}
+
+// Changing harmless files along with a program must not hide it: what services
+// run and scripts stay high, and the others are named with the latest first.
+func TestChangedProgramAmongDecoys(t *testing.T) {
+	at := time.Unix(1_800_000_000, 0)
+	f := collect.Facts{Processes: []collect.Process{{PID: 50, PPID: 1, Exe: "/usr/sbin/nginx"}, {PID: 51, PPID: 9, Exe: "/usr/bin/a01"}}}
+	add := func(p, kind string, ago time.Duration) {
+		f.Changed = append(f.Changed, collect.ChangedProgram{Path: p, Kind: kind, SHA256: strings.Repeat("a", 64), Changed: at.Add(-ago)})
+	}
+	for i := range 40 {
+		add(fmt.Sprintf("/usr/bin/a%02d", i), "elf", time.Duration(i+1)*time.Hour)
+	}
+	add("/usr/bin/wget", "elf", 0)
+	add("/usr/bin/which", "script", 90*time.Hour)
+	add("/usr/sbin/nginx", "elf", 90*time.Hour)
+	got := changedProgram{}.Run(f)
+	high := map[string]bool{}
+	for _, fd := range got[:len(got)-1] {
+		high[fd.Evidence["path"]] = fd.Severity == High
+	}
+	if len(got) != 3 || !high["/usr/bin/which"] || !high["/usr/sbin/nginx"] {
+		t.Fatalf("on their own: %v", high)
+	}
+	many := got[2]
+	if many.Severity != Medium || many.Evidence["count"] != "43" || !strings.HasPrefix(many.Evidence["paths"], "/usr/bin/wget, /usr/bin/a00, ") ||
+		!strings.Contains(many.Detail, "The 20 that changed last are listed; 21 more are not shown.") {
+		t.Errorf("the rest: %+v", many)
+	}
+	// What happens to run must not make the finding a new one.
+	f.Processes = nil
+	if again := (changedProgram{}).Run(f); again[len(again)-1].Key != many.Key {
+		t.Error("the key depends on what runs")
+	}
+	// Decoys that are scripts do not flood the alerts either.
+	for i := range 300 {
+		add(fmt.Sprintf("/usr/bin/s%03d", i), "script", time.Hour)
+	}
+	if n := len(changedProgram{}.Run(f)); n != maxAlone+1 {
+		t.Errorf("%d findings", n)
 	}
 }

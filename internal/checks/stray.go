@@ -39,20 +39,19 @@ func (c strayProgram) Run(f collect.Facts) []Finding {
 	}
 	h := sha256.New()
 	h.Write([]byte(set))
-	var paths []string
+	var files []lastChanged
 	slices.SortFunc(rest, func(a, b collect.StrayProgram) int { return strings.Compare(a.Path, b.Path) })
 	for _, p := range rest {
 		h.Write([]byte(p.Path + "\x00" + p.SHA256 + "\x00"))
-		if len(paths) < 20 {
-			paths = append(paths, p.Path)
-		}
+		files = append(files, lastChanged{p.Path, p.Changed})
 	}
+	paths, note := newestFirst(files, set != "")
 	return append(out, Finding{
 		CheckID: c.ID(), Technique: c.Technique(), Severity: Medium,
 		Title: strconv.Itoa(len(rest)) + " programs in system folders belong to no package",
 		Detail: "So many at once usually comes from how the host was built, such as an installer that copies its programs into /usr/bin. " +
-			"An intruder's program would hide well among them, so look through the list before you accept it.",
-		Evidence: map[string]string{"count": strconv.Itoa(len(rest)), "paths": strings.Join(paths, ", ")},
+			"An intruder's program would hide well among them, so look through the list before you accept it." + note,
+		Evidence: map[string]string{"count": strconv.Itoa(len(rest)), "paths": paths},
 		Key:      "S9:many:" + hex.EncodeToString(h.Sum(nil)[:8]),
 	})
 }

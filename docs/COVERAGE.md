@@ -130,6 +130,9 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   other systems without dpkg, rpm or apk. It reads every such file once per scan at low
   priority (up to 6 seconds on the test machines) and stops after about 35 seconds, with the
   programs and libraries that guard the host first; the scan says when it did not finish.
+  More than ten changed programs at once are one medium finding, which names the 20 that changed
+  last and says how many it leaves out. Up to 20 scripts and 20 programs of services running
+  now stay alerts of their own, so that changing many files at once does not hide them.
 - Programs no package installed (S9): the `bin` and `sbin` folders below `/` and `/usr`, and the
   folders of PAM modules. A packaged link that was replaced by a file, or now leads to a file no
   package installed, is reported as well. `/usr/local` is meant for such programs and is not looked at, nor are
