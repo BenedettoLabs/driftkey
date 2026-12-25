@@ -164,9 +164,14 @@ What to know:
   `LD_PRELOAD` or `LD_AUDIT` is set in its own environment (P8), as well as programs
   started from memory or whose file was deleted (P1), libraries forced in through
   `/etc/ld.so.preload` (S5), new kernel modules (S6), and a hijacked service that starts a
-  shell or hands one a network connection (P3, P5). It does not detect code injected into
-  anonymous memory, memory that is both writable and executable, or a process whose
-  program was hollowed out, and it does not scan for malware signatures.
+  shell or hands one a network connection (P3, P5). It does not scan for malware signatures.
+- Code in memory that comes from no file (P11): only its size and kind are read, never the code. Java, Node,
+  .NET, PHP, browsers, PCRE searches and many others make such code all the time, so a process that has a known
+  code generator loaded, or is one by name, is not reported. **Code injected into one of those is not noticed**, and an
+  intruder can load such a library, or take such a name, to be left out. Code written over a program's own
+  file mapping, or run from a file or a memory file (P7 has those), or that is made executable only for a moment, is not seen
+  either. Programs packed with UPX look like hollowed ones. Medium findings are for programs Driftkey does not know; mark them as
+  expected if they have a script engine. Without root only the scanning account's own processes are read, and `--no-memory` turns it off.
 - Hidden processes (P9): Driftkey reports mounts over `/proc/<pid>`, and processes that a
   cgroup lists and that open by number but are missing from the `/proc` listing. A kernel
   rootkit that also filters direct opens is not detected, and neither is one that removes
@@ -174,6 +179,16 @@ What to know:
   namespace; a scan without root, inside a container or on a host without cgroups (such as
   Alpine) skips it and only looks at mounts.
   Only mounts visible to the scanning session are seen.
+- Packet and raw sockets (P10): read from `/proc/net/packet`, `raw` and `raw6` of every network
+  namespace with a process in it (at most 64). Without root only the scanning account's own processes are
+  seen. A program named and placed like a known network program is not reported, unless its filter is
+  a known bad one, no package installed it (S9) or it differs from its package (S8); a sniffer inside such a
+  process, for example a library loaded into it, is not noticed. Neither are eBPF programs (which can
+  look at packets without such a socket), sockets that only receive other protocols, unless the program is in a
+  temporary or hidden folder, or a sniffer that runs between two scans. The filter is only known where the
+  host has `ss` and its kernel already supports asking for filters (a scan does not make it load the module for
+  that), and for packet sockets of the host's own network; one that waits for another number than the three known from
+  BPFDoor is not called bad. A self-made monitoring program is reported once, until you mark it as expected.
 - Changed programs (S8): the files in the `bin` and `sbin` folders and below `/usr/lib/.../bin`,
   PAM modules, shared libraries, `/usr/libexec` and the programs of systemd, OpenSSH and sudo
   are compared with the hashes in the host's own dpkg, rpm or apk records. Someone with root
@@ -199,6 +214,20 @@ What to know:
   shared libraries and other folders. A program that an administrator or an installer script put
   in `/usr/bin` is reported too, once, until you mark it as expected. A link to a packaged settings file is not noticed. It uses the same package
   records as S8, with the same limits.
+- Locked files (S10): files made unchangeable or append-only with `chattr`, in fixed places: cron,
+  systemd and init folders, `/etc/ssh` and `.ssh` folders, account, sudo and PAM files and modules, the
+  loader's settings, shell startup files, and `/tmp`, `/var/tmp` and `/dev/shm` down to four levels.
+  Not looked at: web roots, `/usr/bin` and other places, and `/etc/resolv.conf`, which people lock on purpose. Locked files of one sort are one finding, which
+  names at most 20 of them, and locking one more raises it again. It needs `lsattr` on the host and a file
+  system that keeps these settings; without them the scan says so. Someone with root can
+  replace `lsattr`, or keep a file in place by other means, such as a read-only mount or a program that writes it again.
+- Hidden kernel modules (S11): `/proc/modules`, `/sys/module` and `/proc/kallsyms` are compared, all as the
+  kernel itself shows them. Most public rootkits leave `/proc/modules` only, and are found. One
+  that removes itself from all three is not, unless it left the mark for outside or unsigned modules behind:
+  that mark stays until the next restart, but a rootkit with kernel rights can clear it. It is also there after an ordinary driver
+  was tried and unloaded, so alone it is medium. Marks for test-stage drivers of the kernel itself, livepatches and
+  errors are not reported. eBPF rootkits are no modules and are not noticed, nor is code patched into the running kernel, nor
+  a kernel without `/sys/module` entries. A module that is loaded and unloaded all the time could look like a difference twice in a row; none did in the tests.
 - Logins (L1, and the logins shown with an incident): read from the systemd journal, or from
   `auth.log`, `secure` or `messages` and the newest rotated copy that is not compressed, for the
   last 7 days. Only OpenSSH is read, not Dropbear, nor console logins, `su` or other services.

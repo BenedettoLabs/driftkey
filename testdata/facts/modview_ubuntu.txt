@@ -1,0 +1,3 @@
+hidden	sys	tcp_diag
+taint	0	-
+#END

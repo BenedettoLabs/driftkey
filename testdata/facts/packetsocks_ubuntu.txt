@@ -1,0 +1,6 @@
+sock	packet	0003	-	-	101532	host	-	Suricata-Main	/usr/bin/suricata
+sock	packet	0003	-	-	101532	host	-	Suricata-Main	/usr/bin/suricata
+sock	packet	0003	-	-	199901	host	-	python3	/usr/bin/python3.14
+sock	packet	88cc	-	-	757	host	-	systemd-network	/usr/lib/systemd/systemd-networkd
+sock	raw	3A	-	-	757	host	-	systemd-network	/usr/lib/systemd/systemd-networkd
+#END

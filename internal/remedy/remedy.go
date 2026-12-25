@@ -161,6 +161,10 @@ func For(f checks.Finding) *Guide {
 		}
 	case "P9":
 		g = hiddenProcGuide(e, pid)
+	case "P11":
+		g = injectedCodeGuide(e, pid)
+	case "P10":
+		g = packetSocketGuide(e, pid)
 	case "N1":
 		g = listenerGuide(e)
 	case "S1":
@@ -213,6 +217,10 @@ func For(f checks.Finding) *Guide {
 		g = loggingOffGuide(e)
 	case "L1":
 		g = guessedLoginGuide(e)
+	case "S11":
+		g = hiddenModuleGuide(e)
+	case "S10":
+		g = lockedFilesGuide(e)
 	case "S9":
 		g = strayProgramGuide(e)
 	case "S8":

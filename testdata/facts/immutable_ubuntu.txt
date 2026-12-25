@@ -1,0 +1,3 @@
+locked	i	root:644	1798219548	/etc/cron.d/driftkey-locked
+locked	i	root:755	1798219548	/var/tmp/driftkey-locked.sh
+#END

@@ -47,9 +47,9 @@ var guideCheck = map[string]string{
 // then how someone gets back in.
 func responseOrder(check string) int {
 	switch check {
-	case "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "N1", "X1", "K1", "K2":
+	case "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P11", "N1", "X1", "K1", "K2":
 		return 0
-	case "S1", "S2", "S4", "S5", "S6", "S7", "S8", "S9", "L2", "L3", "K3", "K6":
+	case "S1", "S2", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "L2", "L3", "K3", "K6":
 		return 1
 	case "S3", "A1", "A2", "A3", "L1", "K4", "K5":
 		return 2

@@ -40,8 +40,8 @@ var findingNeeds = map[string][]string{
 	"P1": {"processes"}, "P2": {"processes"}, "P3": {"processes"}, "P4": {"processes"},
 	"P5": {"processes", "sockets"},
 	"P6": {"processes", "process_memory"}, "P7": {"processes", "process_memory"}, "P8": {"processes", "process_memory"},
-	"P9": {"hidden_processes"},
-	"S5": {"files"}, "A3": {"suid"}, "S8": {"packages"}, "S9": {"stray_programs"}, "L1": {"logins"}, "L2": {"tracks"}, "L3": {"tracks"},
+	"P9": {"hidden_processes"}, "P10": {"processes", "packet_sockets"}, "P11": {"processes", "process_memory"},
+	"S5": {"files"}, "A3": {"suid"}, "S8": {"packages"}, "S9": {"stray_programs"}, "S10": {"immutable"}, "S11": {"module_view"}, "L1": {"logins"}, "L2": {"tracks"}, "L3": {"tracks"},
 	"K1": {"processes", "kubernetes"}, "K4": {"processes", "sockets", "kubernetes"}, "K5": {"kubernetes"},
 }
 

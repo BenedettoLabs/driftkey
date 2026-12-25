@@ -35,6 +35,8 @@ type scanOpts struct {
 	group      string
 	local      bool
 	failOn     string
+	// given says whether a flag was on the command line, also as --flag=false.
+	given func(flag string) bool
 	// run and asker replace the real scan and terminal in tests.
 	run   scanFunc
 	asker func() hostKeyAsker
@@ -65,6 +67,7 @@ func scanCommand(g *globalOpts, o *scanOpts) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			o.given = cmd.Flags().Changed
 			if o.local {
 				args = append(args, transport.LocalName)
 			}
@@ -111,15 +114,16 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, hos
 		return err
 	}
 	defer st.Close()
-	// After openStore, so a flag wins over what the Settings page saved.
-	if o.noMemory {
-		cfg.Scan.MemoryChecks = false
-	}
-	if o.noSUID {
-		cfg.Scan.SUIDSearch = false
-	}
-	if o.noPackages {
-		cfg.Scan.PackageCheck = false
+	// After openStore, so a flag wins over what the Settings page saved, either
+	// way: --no-suid=false runs a step that is turned off there.
+	for _, s := range []struct {
+		flag string
+		skip bool
+		step *bool
+	}{{"no-memory", o.noMemory, &cfg.Scan.MemoryChecks}, {"no-suid", o.noSUID, &cfg.Scan.SUIDSearch}, {"no-packages", o.noPackages, &cfg.Scan.PackageCheck}} {
+		if o.given(s.flag) {
+			*s.step = !s.skip
+		}
 	}
 	targets, err := scanTargets(ctx, st, hosts, o.group)
 	if err != nil {

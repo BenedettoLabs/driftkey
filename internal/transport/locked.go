@@ -25,7 +25,7 @@ const refusedExit = 98
 func lockedCommands() []Command {
 	// Kubernetes comes right after the processes, while their pods still run.
 	cmds := []Command{Processes(), Kubernetes(), Sockets(), CronTabs(), SystemdUnits(), AuthorizedKeys(), WatchedFiles(), ProcessMemory(), SUIDFiles(),
-		HiddenProcesses(), AutorunFiles(), FileOwners(), Logins(), Tracks(), ChangedPrograms(), StrayPrograms()}
+		HiddenProcesses(), AutorunFiles(), FileOwners(), Logins(), Tracks(), ChangedPrograms(), StrayPrograms(), ImmutableFiles(), PacketSockets(), ModuleView()}
 	for _, s := range FollowUps {
 		if s.ID != "file_head" {
 			cmds = append(cmds, Command{id: s.Arg, argv: []string{"sh", "-c", s.script}})

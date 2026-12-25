@@ -183,10 +183,12 @@ func Key(host, checkID, key, title string) string {
 
 // techniques names the MITRE ATT&CK techniques Driftkey's checks report.
 var techniques = map[string]string{
+	"T1014":     "Rootkit",
 	"T1036":     "Masquerading",
 	"T1036.004": "Masquerade Task or Service",
 	"T1053.003": "Cron",
 	"T1053.002": "At",
+	"T1055":     "Process Injection",
 	"T1055.001": "Dynamic-link Library Injection",
 	"T1055.008": "Ptrace System Calls",
 	"T1059":     "Command and Scripting Interpreter",
@@ -203,6 +205,9 @@ var techniques = map[string]string{
 	"T1110":     "Brute Force",
 	"T1105":     "Ingress Tool Transfer",
 	"T1136.001": "Local Account",
+	"T1040":     "Network Sniffing",
+	"T1205.002": "Socket Filters",
+	"T1222.002": "Linux and Mac File and Directory Permissions Modification",
 	"T1505.003": "Web Shell",
 	"T1543.002": "Systemd Service",
 	"T1546.004": "Unix Shell Configuration Modification",

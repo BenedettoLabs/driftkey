@@ -133,6 +133,9 @@ printf "#END\n"
 //	library  pid  flags       path   (an executable file mapping that is deleted, in a temporary or hidden folder, or from memory;
 //	                                 deleted system libraries are left out, they are what a package update leaves)
 //	preload  pid  variable    value  (LD_PRELOAD or LD_AUDIT in the process's own environment)
+//	code     pid  flags       size   (executable memory with no file behind it, in kB. Flags are rwx when some can be written to as well,
+//	                                 else rx; hollow when nothing of the program's own file is mapped as code; and engine when a
+//	                                 library that generates code while it runs is loaded)
 //
 // followed by "#END". Only these lines leave the host: the rest of a process's
 // environment is read here and dropped, because it can hold secrets. A system
@@ -141,6 +144,15 @@ const procmemScript = cfunc + `prog=$(cat <<"AWK"
 {
   path = $6
   for (i = 7; i <= NF; i++) path = path " " $i
+  if (path ~ /\/lib(jvm|node|v8|mozjs|luajit|pcre|LLVM|ffi|ruby|python|pypy|webkit|javascriptcore|QtQml|Qt[0-9]Qml|Qt[0-9]*WebEngine|xul|coreclr|clrjit|mono|gallium|hs|wasm|guile|julia|clamav|php)/) engine = 1
+  if (substr($2, 3, 1) == "x") {
+    if (path == exe) own = 1
+    if (path == "" || path ~ /^\[(heap|anon)/ || path ~ /^\/(dev\/zero|SYSV|anon_hugepage)/) {
+      split($1, a, "-")
+      size += (num(a[2]) - num(a[1])) / 1024
+      if (substr($2, 2, 1) == "w") w = 1
+    }
+  }
   if (substr(path, 1, 1) != "/" || substr($2, 3, 1) != "x" || path == exe) next
   if (path ~ /^\/(SYSV|anon_hugepage|dev\/zero|drm)/) next
   f = ""
@@ -152,6 +164,8 @@ const procmemScript = cfunc + `prog=$(cat <<"AWK"
   if (f == "" || seen[path]++ || ++n > 20) next
   printf "library\t%s\t%s\t%s\n", pid, f, path
 }
+END { if (size) printf "code\t%s\t%s%s%s\t%d\n", pid, (w ? "rwx" : "rx"), (own || exe ~ /  / || exe !~ /^\/[A-Za-z0-9_.@:+,%~= ()\/-]+$/ ? "" : ",hollow"), (engine ? ",engine" : ""), size }
+function num(h,  i, v) { v = 0; for (i = 1; i <= length(h); i++) v = v * 16 + index("0123456789abcdef", substr(h, i, 1)) - 1; return v }
 AWK
 )
 awk=1
@@ -172,7 +186,7 @@ for d in /proc/[0-9]*; do
   esac
   if [ -n "$awk" ]; then
     v=$(readlink "$d/exe" 2>/dev/null); c
-    awk -v pid="$p" -v exe="$v" -v n=0 "$prog" "$d/maps" 2>/dev/null | head -n 20
+    awk -v pid="$p" -v exe="$v" -v n=0 "$prog" "$d/maps" 2>/dev/null | head -n 21
   fi
   tr "\0" "\n" 2>/dev/null < "$d/environ" | while IFS= read -r l; do
     case $l in

@@ -46,6 +46,9 @@ type Facts struct {
 	Files       []WatchedFile `json:"files"`
 	Modules     []Module      `json:"modules"`
 	SUID        []SUIDFile    `json:"suid"`
+	// ModuleView is where the kernel's lists of modules differ, and its taint
+	// flags; nil when they could not be compared.
+	ModuleView *ModuleView `json:"module_view,omitempty"`
 	// ProcMem lists what is odd about processes' memory and environment.
 	ProcMem []ProcAnomaly `json:"proc_memory,omitempty"`
 	// HiddenProcs lists signs of processes kept out of the process list.
@@ -59,11 +62,17 @@ type Facts struct {
 	// Logins sums up the SSH server's log; nil in scans made before
 	// Driftkey read it.
 	Logins *LoginLog `json:"logins,omitempty"`
+	// PacketSocks lists who holds packet and raw sockets, which see traffic
+	// meant for other programs.
+	PacketSocks []PacketSocket `json:"packet_sockets,omitempty"`
 	// Tracks lists places where logging was turned off, and the state of
 	// the logging services.
 	Tracks []Track `json:"tracks,omitempty"`
 	// Kube is set on a Kubernetes node.
 	Kube *Kube `json:"kubernetes,omitempty"`
+	// Immutable lists files locked with chattr in the places an intruder uses
+	// to stay.
+	Immutable []ImmutableFile `json:"immutable,omitempty"`
 }
 
 // Options turns off the collectors that take the most time and work on a big
@@ -122,6 +131,7 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 	})
 	step("hidden_processes", func() (err error) { f.HiddenProcs, err = HiddenProcesses(ctx, t); return })
 	step("sockets", func() (err error) { f.Sockets, err = Sockets(ctx, t); return })
+	step("packet_sockets", func() (err error) { f.PacketSocks, err = PacketSockets(ctx, t); return })
 	step("cron", func() (err error) { f.Cron, err = Cron(ctx, t); return })
 	step("systemd", func() (err error) { f.Units, err = Units(ctx, t); return })
 	step("authorized_keys", func() (err error) { f.Keys, err = AuthorizedKeys(ctx, t); return })
@@ -130,7 +140,9 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 	f.Files = append(f.Files, kubeFiles...)
 	step("logins", func() (err error) { f.Logins, err = SSHLogins(ctx, t); return })
 	step("tracks", func() (err error) { f.Tracks, err = Tracks(ctx, t); return })
+	step("immutable", func() (err error) { f.Immutable, err = ImmutableFiles(ctx, t); return })
 	step("modules", func() (err error) { f.Modules, err = Modules(ctx, t); return })
+	step("module_view", func() (err error) { f.ModuleView, err = CompareModules(ctx, t); return })
 	step("process_memory", func() (err error) {
 		if o.SkipProcessMemory {
 			return errSkipped

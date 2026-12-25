@@ -226,8 +226,12 @@ func (noHost) OS() transport.OSInfo { return transport.OSInfo{} }
 func TestOlderVersionScans(t *testing.T) {
 	v02 := []string{"listener", "unit:dropin", "user:unreadable"}
 	v03 := append([]string{"file:" + baseline.GroupPAM}, v02...)
-	const kube = "Kubernetes containers and settings, "
-	const new3 = "other files the system runs by itself, SSH logins, logging settings, installed programs against their packages, programs no package installed"
+	const (
+		kube = "Kubernetes containers and settings, "
+		new4 = "programs that read network traffic, locked files (chattr), hidden kernel modules"
+		new3 = "programs that read network traffic, other files the system runs by itself, SSH logins, logging settings, locked files (chattr), hidden kernel modules, " +
+			"installed programs against their packages, programs no package installed"
+	)
 	for _, c := range []struct {
 		name string
 		sum  summary
@@ -237,8 +241,8 @@ func TestOlderVersionScans(t *testing.T) {
 		{"0.1", summary{Covered: []string{"listener", "user"}}, nil, kube + "hidden processes, " + new3},
 		{"0.1, nothing recorded", summary{}, nil, kube + "hidden processes, " + new3},
 		{"0.2", summary{Covered: v02}, nil, kube + new3},
-		{"0.3", summary{Covered: v03}, nil, "Kubernetes containers and settings"},
-		{"0.3, autorun failed", summary{Covered: v02}, []string{"autorun: boom"}, "Kubernetes containers and settings"},
+		{"0.3", summary{Covered: v03}, nil, kube + new4},
+		{"0.3, autorun failed", summary{Covered: v02}, []string{"autorun: boom"}, kube + new4},
 		{"this version", summary{Steps: stepNames()}, nil, ""},
 		{"before a step was added", summary{Steps: stepNames()[1:]}, nil, stepGaps[0].what},
 	} {
