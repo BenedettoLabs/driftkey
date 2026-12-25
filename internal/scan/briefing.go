@@ -212,7 +212,6 @@ func BuildBriefing(ctx context.Context, st *store.Store, ahead time.Duration) (*
 		news[h.Target] = n
 		b.hosts = append(b.hosts, h.Target)
 		b.Counts.Hosts++
-		b.Counts.Review += h.NeedsReview
 		b.Counts.Alerts += h.ActiveFindings
 		if n.scanned() {
 			b.Counts.Scanned++
@@ -256,12 +255,11 @@ func BuildBriefing(ctx context.Context, st *store.Store, ahead time.Duration) (*
 		return nil, err
 	}
 	serious, lesser := map[string]*BriefingItem{}, map[string]*BriefingItem{}
-	lesserCount, newItems := 0, map[[3]string]bool{}
+	lesserCount := 0
 	for _, a := range alerts {
 		if !news[a.Target].newAlert(a.Key, a.Severity) {
 			continue
 		}
-		newItems[[3]string{a.Target, a.ItemKind, a.ItemKey}] = true
 		if inIncident[[2]string{a.Target, a.Key}] {
 			continue // shown with its incident
 		}
@@ -277,10 +275,11 @@ func BuildBriefing(ctx context.Context, st *store.Store, ahead time.Duration) (*
 		x.Title = count(lesserCount, "less serious new alert", "less serious new alerts")
 		x.What = "Medium severity or lower, and not part of an incident."
 	}
-	review, err := newReview(ctx, st, hosts, news, newItems)
+	review, waiting, err := newReview(ctx, st, hosts, news)
 	if err != nil {
 		return nil, err
 	}
+	b.Counts.Review = waiting
 	for _, group := range []map[string]*BriefingItem{failing, gaps, serious, lesser} {
 		for _, x := range group {
 			items = append(items, *x)
@@ -440,21 +439,30 @@ type reviewNews struct {
 	count int
 }
 
-// newReview counts the items that began to wait for a decision.
-func newReview(ctx context.Context, st *store.Store, hosts []store.HostSummary, news map[string]*hostNews, alerted map[[3]string]bool) (*reviewNews, error) {
-	out := &reviewNews{BriefingItem: BriefingItem{Kind: BriefReview}}
+// newReview counts the items that began to wait for a decision, and all that
+// wait. Like the Baseline page, it leaves out those handled on Incidents or
+// Alerts, which have their own lines.
+func newReview(ctx context.Context, st *store.Store, hosts []store.HostSummary, news map[string]*hostNews) (*reviewNews, int, error) {
+	claims, err := FleetClaims(ctx, st)
+	if err != nil {
+		return nil, 0, err
+	}
+	out, all := &reviewNews{BriefingItem: BriefingItem{Kind: BriefReview}}, 0
 	for _, h := range hosts {
-		n := news[h.Target]
-		if h.NeedsReview == 0 || !n.scanned() {
+		if h.NeedsReview == 0 {
 			continue
 		}
 		waiting, err := st.ReviewItems(ctx, h.ID)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		fresh := 0
+		n, fresh := news[h.Target], 0
 		for _, it := range waiting {
-			if n.scans[it.FirstSeenScan] || alerted[[3]string{h.Target, it.Kind, it.Key}] {
+			if claims.Taken(h.Target, it.Kind, it.Key) {
+				continue
+			}
+			all++
+			if n.scans[it.FirstSeenScan] {
 				fresh++
 			}
 		}
@@ -467,10 +475,10 @@ func newReview(ctx context.Context, st *store.Store, hosts []store.HostSummary, 
 		}
 	}
 	if out.count == 0 {
-		return nil, nil
+		return nil, all, nil
 	}
 	out.Title = count(out.count, "new item to review", "new items to review")
-	return out, nil
+	return out, all, nil
 }
 
 func (x *BriefingItem) addHost(target string) {

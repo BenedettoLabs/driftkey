@@ -35,7 +35,7 @@ func TestBriefing(t *testing.T) {
 	if b.FromMark || time.Since(b.Since) < 23*time.Hour || b.Counts.Hosts != 2 || b.Counts.Scanned != 1 {
 		t.Errorf("%+v", b)
 	}
-	if len(b.Items) < 2 || b.Items[0].Kind != BriefIncident || b.Items[0].Incident == "" || b.Items[0].Hosts[0] != "web-1" || b.Items[0].ID != "B1" || !strings.HasSuffix(kinds(b), BriefReview) {
+	if len(b.Items) != 1 || b.Items[0].Kind != BriefIncident || b.Items[0].Incident == "" || b.Items[0].Hosts[0] != "web-1" || b.Items[0].ID != "B1" || b.Counts.Review != 2 {
 		t.Fatalf("%s: %+v", kinds(b), b.Items)
 	}
 	for i := 1; i < len(b.Items); i++ {
@@ -60,7 +60,7 @@ func TestBriefing(t *testing.T) {
 	}
 	read := b.Mark
 	b = brief(t, st, 0)
-	if !b.FromMark || len(b.Items) != 0 || !strings.HasPrefix(b.Headline, "No host was scanned") || b.Counts.Incidents == 0 || b.Counts.Review == 0 {
+	if !b.FromMark || len(b.Items) != 0 || !strings.HasPrefix(b.Headline, "No host was scanned") || b.Counts.Incidents == 0 || b.Counts.Review != 2 {
 		t.Errorf("after reading: %s %+v", kinds(b), b)
 	}
 	// Asking for a time still shows it.
@@ -95,6 +95,46 @@ func TestBriefing(t *testing.T) {
 		if MarkBriefingRead(ctx, st, bad) == nil {
 			t.Errorf("%+v was accepted", bad)
 		}
+	}
+}
+
+// Items to review are counted as on the Baseline page: one that an incident or
+// an alert handles is not counted twice.
+func TestBriefingReview(t *testing.T) {
+	st := caseStore(t)
+	ctx := context.Background()
+	// A new host: its first scan leaves a scheduled job to look at.
+	f := collect.Facts{Host: collect.Host{Hostname: "app-1", Kernel: "Linux"}, Users: []collect.User{{Name: "root", Shell: "/bin/bash"}},
+		Cron: []collect.CronEntry{{Source: "/etc/cron.d/report", User: "root", Schedule: "0 3 * * *", Command: "/usr/local/bin/report.sh"}}}
+	if _, err := Process(ctx, st, Meta{Target: "app-1", StartedAt: time.Now().Add(-time.Hour)}, f, nil); err != nil {
+		t.Fatal(err)
+	}
+	claims, err := FleetClaims(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts, err := st.Hosts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, taken := 0, 0
+	for _, h := range hosts {
+		items, err := st.ReviewItems(ctx, h.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			if claims.Taken(h.Target, it.Kind, it.Key) {
+				taken++
+			} else {
+				want++
+			}
+		}
+	}
+	b := brief(t, st, 0)
+	last := b.Items[len(b.Items)-1]
+	if want == 0 || taken == 0 || b.Counts.Review != want || last.Kind != BriefReview || last.Hosts[0] != "app-1" || !strings.HasPrefix(last.Title, "1 new item") {
+		t.Errorf("want %d (%d elsewhere): %+v %+v", want, taken, b.Counts, b.Items)
 	}
 }
 
