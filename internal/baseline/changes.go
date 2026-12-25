@@ -29,7 +29,7 @@ func keyData(k collect.AuthKey) map[string]string {
 		"comment": k.Comment, "options": shown, "options_hash": short(strings.Join(sorted, "\n"))}
 }
 
-// Changed reports a change to an SSH key or set-user-id file that matters.
+// Changed reports a change to an SSH key, set-user-id file or container that matters.
 // A value recorded for the first time, or one that could not be read, is
 // not a change.
 func Changed(old, cur Item) bool {
@@ -37,6 +37,8 @@ func Changed(old, cur Item) bool {
 	case KindSSHKey:
 		before, had := old.Data["options_hash"]
 		return had && (before != cur.Data["options_hash"] || widened(old.Data, cur.Data))
+	case KindContainer:
+		return morePower(old.Data, cur.Data)
 	case KindSUID:
 		for _, k := range []string{"owner", "mode"} {
 			if a, b := old.Data[k], cur.Data[k]; a != "" && b != "" && a != b {

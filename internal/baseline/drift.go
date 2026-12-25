@@ -37,7 +37,7 @@ func IsDrift(f checks.Finding) bool {
 		return false
 	}
 	switch f.CheckID {
-	case CheckListener, CheckCron, CheckUnit, CheckSSHKey, CheckAccount, CheckProgram, CheckProfile, CheckModule, CheckSudoers, CheckAutorun:
+	case CheckListener, CheckCron, CheckUnit, CheckSSHKey, CheckAccount, CheckProgram, CheckProfile, CheckModule, CheckSudoers, CheckAutorun, CheckContainer, CheckManifest, CheckPlugins:
 		return true
 	case CheckSUID:
 		// The same check also finds such programs in odd places.
@@ -76,6 +76,8 @@ func DriftCheckID(kind string) string {
 		return CheckModule
 	case KindSUID:
 		return CheckSUID
+	case KindContainer:
+		return CheckContainer
 	}
 	return ""
 }
@@ -122,7 +124,7 @@ var riskyDirs = []string{"/tmp/", "/dev/shm/", "/var/tmp/"}
 func LowRisk(it Item) bool {
 	d := it.Data
 	switch it.Kind {
-	case KindFinding, KindSSHKey:
+	case KindFinding, KindSSHKey, KindContainer:
 		return false
 	case KindProcessExe:
 		return !riskyExe(d["exe"])
@@ -298,6 +300,9 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 		f.Title = fmt.Sprintf("New listening port %s:%s (%s)", d["addr"], d["port"], orUnknown(d["process"]))
 		f.Detail = "A program started accepting " + strings.ToUpper(d["proto"]) + " connections on this port, and it was not there when the baseline was taken. " +
 			"Attackers open new ports for backdoors and remote access. If you installed or enabled this service, mark it as expected."
+		if d["workload"] != "" {
+			f.Detail += " It runs in a pod of " + d["workload"] + " that uses the host's network."
+		}
 		if riskyExe(d["exe"]) {
 			f.Severity = checks.High
 			f.Detail += " The program runs from a temporary or deleted file, which is a strong warning sign."
@@ -383,6 +388,13 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 		f.Title = fmt.Sprintf("Program running for the first time: %s", d["exe"])
 		f.Detail = "This program was not running when the baseline was taken. Many are harmless (a new tool, an update), but malware also shows up this way. " +
 			"Check that you recognize it."
+		if d["image"] != "" {
+			f.Title = fmt.Sprintf("Program running for the first time in %s: %s", programPlace(d), d["exe"])
+			f.Detail = "This program was not seen before in " + programPlace(d) + ". A new version, a health check or someone looking into a problem " +
+				"starts one now and then, and so does an intruder who got into the container. Check that you recognize it."
+		}
+	case KindContainer:
+		containerFinding(&f, it, old)
 	}
 	return f, true
 }
@@ -419,7 +431,12 @@ func Question(it Item) string {
 			q += " It is listed more than once with different limits, so check every line."
 		}
 		return q
+	case KindContainer:
+		return fmt.Sprintf("Container %s of %s (image %s) %s. Should it have this power over the host?", d["name"], d["workload"], d["image"], strings.ReplaceAll(d["power"], "\n", ", "))
 	case KindProcessExe:
+		if d["image"] != "" {
+			return fmt.Sprintf("Program %s was running in %s. Is it expected?", d["exe"], programPlace(d))
+		}
 		return fmt.Sprintf("Program %s was running. Is it expected on this host?", d["exe"])
 	case KindFile:
 		if q := autorunQuestion(d); q != "" {

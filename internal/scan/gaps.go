@@ -36,6 +36,7 @@ const (
 var stepGaps = []struct{ step, what, missed string }{
 	{"users", "accounts", "a new account"},
 	{"processes", "running programs", "a harmful program"},
+	{"kubernetes", "Kubernetes containers and settings", "a container that controls the host or a planted pod"},
 	{"hidden_processes", "hidden processes", "one"},
 	{"sockets", "network connections", "an open port or remote connection"},
 	{"cron", "scheduled jobs", "a planted job"},

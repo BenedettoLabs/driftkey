@@ -214,6 +214,10 @@ var techniques = map[string]string{
 	"T1548.003": "Sudo and Sudo Caching",
 	"T1564":     "Hide Artifacts",
 	"T1564.013": "Bind Mounts",
+	"T1610":     "Deploy Container",
+	"T1611":     "Escape to Host",
+	"T1133":     "External Remote Services",
+	"T1552.001": "Credentials In Files",
 	"T1571":     "Non-Standard Port",
 	"T1574.006": "Dynamic Linker Hijacking",
 }

@@ -32,10 +32,11 @@ const (
 	KindModule     = "module"
 	KindSUID       = "suid"
 	KindFinding    = "finding"
+	KindContainer  = "container" // one with power over its host
 )
 
 // Kinds lists every kind, in the order triage walks them.
-var Kinds = []string{KindListener, KindUser, KindCron, KindUnit, KindSSHKey, KindFile, KindSUID, KindModule, KindProcessExe, KindFinding}
+var Kinds = []string{KindListener, KindUser, KindCron, KindUnit, KindSSHKey, KindFile, KindSUID, KindModule, KindContainer, KindProcessExe, KindFinding}
 
 // ValidKind reports whether k is a known kind.
 func ValidKind(k string) bool {
@@ -109,9 +110,11 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 			continue
 		}
 		names := map[string]string{} // process name -> exe
+		workload := map[string]string{}
 		for _, sp := range s.Procs {
 			if _, ok := names[sp.Name]; !ok || names[sp.Name] == "" {
 				names[sp.Name] = pids[sp.PID].Exe
+				workload[sp.Name] = listenerPlace(pids[sp.PID])
 			}
 		}
 		if len(names) == 0 {
@@ -123,12 +126,17 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 			if name != "" {
 				l += " (" + name + ")"
 			}
-			add(Item{
+			it := Item{
 				Kind:  KindListener,
 				Key:   fmt.Sprintf("%s:%s:%s:%s", s.Proto, part(s.LocalAddr), port, part(name)),
 				Label: s.Proto + " " + l,
 				Data:  map[string]string{"proto": s.Proto, "addr": s.LocalAddr, "port": port, "process": name, "exe": exe},
-			})
+			}
+			if w := workload[name]; w != "" {
+				it.Data["workload"] = w
+				it.Label += " in " + w
+			}
+			add(it)
 		}
 	}
 
@@ -199,12 +207,24 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 		if p.Exe == "" || strings.HasSuffix(p.Exe, " (deleted)") {
 			continue
 		}
+		if inPod(p) {
+			add(containerProgram(p))
+			continue
+		}
 		add(Item{
 			Kind:  KindProcessExe,
 			Key:   part(p.Exe),
 			Label: p.Exe,
 			Data:  map[string]string{"exe": p.Exe},
 		})
+	}
+
+	if f.Kube != nil {
+		for _, c := range f.Kube.Containers {
+			if it, ok := containerItem(c); ok {
+				add(it)
+			}
+		}
 	}
 
 	for _, fd := range findings {

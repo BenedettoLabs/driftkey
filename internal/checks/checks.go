@@ -67,7 +67,7 @@ type Check interface {
 
 // All returns every check, in ID order.
 func All() []Check {
-	return []Check{guessedLogin{}, loggingOff{}, erasedLogins{}, deletedExe{}, hiddenLocation{}, suspiciousParent{}, fakeKernelThread{}, reverseShell{}, tracedProcess{}, oddLibrary{}, procPreload{}, hiddenProc{}, preload{}, changedProgram{}, strayProgram{}, riskySUID{}}
+	return []Check{guessedLogin{}, loggingOff{}, erasedLogins{}, deletedExe{}, hiddenLocation{}, suspiciousParent{}, fakeKernelThread{}, reverseShell{}, tracedProcess{}, oddLibrary{}, procPreload{}, hiddenProc{}, preload{}, changedProgram{}, strayProgram{}, riskySUID{}, podOnHost{}, openKubelet{}, openCredentials{}}
 }
 
 // RunAll runs every check and returns the findings, highest severity first,
@@ -76,6 +76,9 @@ func RunAll(f collect.Facts) []Finding {
 	var out []Finding
 	for _, c := range All() {
 		out = append(out, c.Run(f)...)
+	}
+	for i := range out {
+		inTitle(&out[i])
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]

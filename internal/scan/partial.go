@@ -42,6 +42,7 @@ var findingNeeds = map[string][]string{
 	"P6": {"processes", "process_memory"}, "P7": {"processes", "process_memory"}, "P8": {"processes", "process_memory"},
 	"P9": {"hidden_processes"},
 	"S5": {"files"}, "A3": {"suid"}, "S8": {"packages"}, "S9": {"stray_programs"}, "L1": {"logins"}, "L2": {"tracks"}, "L3": {"tracks"},
+	"K1": {"processes", "kubernetes"}, "K4": {"processes", "sockets", "kubernetes"}, "K5": {"kubernetes"},
 }
 
 // readableWithoutRoot are the kinds any account can read in full.
@@ -63,10 +64,23 @@ func (v scanView) cannotTell(it baseline.Item) bool {
 	return slices.ContainsFunc(needs, func(c string) bool { return v.failed[c] })
 }
 
-// hiddenName reports a listener whose program this partial scan could not
+// hiddenName reports a container's program without its image, and a listener whose program this partial scan could not
 // name, on a port the baseline already has with a name. It is the same port
 // seen with less, not a new one.
 func (v scanView) hiddenName(it baseline.Item, base map[string]baseline.Item) bool {
+	// A container's program whose image could not be read this time, or whose
+	// pod ended between two steps while the same program is known in a pod.
+	if it.Kind == baseline.KindProcessExe && it.Data["image"] == "?" {
+		if v.failed["kubernetes"] {
+			return true
+		}
+		for _, b := range base {
+			if b.Kind == baseline.KindProcessExe && b.Data["image"] != "" && b.Data["exe"] == it.Data["exe"] {
+				return true
+			}
+		}
+		return false
+	}
 	if it.Kind != baseline.KindListener || it.Data["process"] != "" || !v.cannotTell(it) {
 		return false
 	}

@@ -170,7 +170,9 @@ type planned struct {
 }
 
 // kinds whose disappearance is not worth reporting.
-var quietKinds = map[string]bool{baseline.KindFinding: true, baseline.KindProcessExe: true}
+var quietKinds = map[string]bool{baseline.KindFinding: true, baseline.KindProcessExe: true,
+	// Pods come and go, and the same one must not be new every time.
+	baseline.KindContainer: true}
 
 // homesOfNewAccounts returns the home folders of accounts new in this scan,
 // except those with root rights and those another account already had.
@@ -361,6 +363,13 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 			}
 		}
 		for _, it := range delta.Removed {
+			if baseline.ImageLayer(it) && (!decided[it.ID()] || status[it.ID()] == store.StatusAccepted) {
+				// No longer looked for, which is not news.
+				if !view.cannotTell(it) {
+					p.ops = append(p.ops, store.ItemOp{Op: store.OpDelete, Kind: it.Kind, Key: it.Key})
+				}
+				continue
+			}
 			if status[it.ID()] == store.StatusAccepted && !quietKinds[it.Kind] && !view.cannotTell(it) {
 				p.removed = append(p.removed, it)
 				p.ops = append(p.ops, store.ItemOp{Op: store.OpDelete, Kind: it.Kind, Key: it.Key})
@@ -370,6 +379,9 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	// Undecided items that are gone from the host leave nothing to review.
 	// Suspicious ones stay so an analyst still sees what was detected.
 	for _, it := range delta.Removed {
+		if !deep && baseline.ImageLayer(it) {
+			continue
+		}
 		if status[it.ID()] == store.StatusPending && !view.cannotTell(it) {
 			p.ops = append(p.ops, store.ItemOp{Op: store.OpDelete, Kind: it.Kind, Key: it.Key})
 		}

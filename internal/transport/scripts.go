@@ -47,6 +47,9 @@ z() { s=$(stat -L -c %s "$1" 2>/dev/null) || s=$(wc -c 2>/dev/null < "$1"); s=${
 // Working directories and descriptors are cut with "..." at the end. A
 // command line over 4096 bytes ends with " [cut, sha256 <hash of all of it>]".
 //
+// A process in a container is followed by "#BOX pid cgroup [host]", where "host"
+// says that it is in a Kubernetes pod but its root folder is the host's own.
+//
 // A final "#END" line makes a cut-off run detectable. The script skips its
 // own shell and any process that vanishes while being read.
 const processesScript = cfunc + `LC_ALL=C; export LC_ALL
@@ -104,6 +107,13 @@ for d in /proc/[0-9]*; do
     *" (deleted)") if [ -f "$d/root${exe%" (deleted)"}" ]; then r="\treplaced"; fi;;
   esac
   printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s%b\n" "$p" "$ppid" "$uid" "$comm" "$exe" "$cwd" "$f0" "$f1" "$f2" "$v" "$r"
+  while IFS= read -r v; do
+    case $v in *kubepods*|*docker*|*libpod*|*crio-*|*containerd-*) ;; *) continue;; esac
+    v=${v#*:}; v=${v#*:}; c; k 512; r=
+    case $v in *kubepods*) if [ "$d/root/" -ef / ]; then r=host; fi;; esac
+    printf "#BOX\t%s\t%s\t%s\n" "$p" "$v" "$r"
+    break
+  done 2>/dev/null < "$d/cgroup"
 done
 if [ -n "$I" ]; then
   {
@@ -366,7 +376,9 @@ exit 0
 
 // suidScript prints one "<path><TAB><owner>:<mode>" line per set-user-id or
 // set-group-id file on the local file systems of the usual program and data
-// directories, then "#END". Container image layers are skipped.
+// directories, then "#END". Container image layers are skipped; those of
+// containerd only while other accounts cannot get to them, because a
+// set-user-id program is of no use to anyone there.
 //
 // /etc, /run, /boot, /mnt and /media are searched too, unless they are a
 // network mount, and so are the local file systems mounted below them, for at
@@ -374,8 +386,18 @@ exit 0
 // does nothing on them. "#SLOW" says that time ran out and "#MORE" that there
 // are over 2000 files.
 const suidScript = cfunc + `
+X=
+for r in /var/lib/containerd /var/lib/rancher/k3s/agent/containerd /var/lib/rancher/rke2/agent/containerd /var/snap/microk8s/common/var/lib/containerd /var/lib/k0s/containerd; do
+  if [ ! -d "$r" ]; then continue; fi
+  for n in overlayfs native btrfs zfs blockfile erofs fuse-overlayfs stargz; do
+    f=$r/io.containerd.snapshotter.v1.$n
+    for d in "$r" "$f"; do
+      case $(stat -c %a "$d" 2>/dev/null) in *[0246]) X="$X -o -path $f"; break;; esac
+    done
+  done
+done
 q() {
-  "$@" -xdev \( -path /var/lib/docker -o -path /var/lib/containers -o -path /var/lib/lxcfs \) -prune -o -type f \( -perm -4000 -o -perm -2000 \) -print 2>/dev/null
+  "$@" -xdev \( -path /var/lib/docker -o -path /var/lib/containers -o -path /var/lib/lxcfs $X \) -prune -o -type f \( -perm -4000 -o -perm -2000 \) -print 2>/dev/null
 }
 s=
 for d in /etc /run /boot /mnt /media; do

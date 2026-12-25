@@ -472,6 +472,8 @@ func itemName(it baseline.Item) string {
 		return "module " + d["name"]
 	case baseline.KindSUID:
 		return "setuid " + d["path"]
+	case baseline.KindContainer:
+		return "container " + d["workload"]
 	case baseline.KindFinding:
 		return "detection " + d["check_id"]
 	}
