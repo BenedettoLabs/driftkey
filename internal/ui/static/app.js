@@ -214,7 +214,7 @@
     trusted: [],               // host key fingerprints approved on this page
     hostForm: null,
     imp: { text: '', rows: null, good: 0 },
-    setup: { key: '~/.ssh/driftkey_ed25519.pub', from: '', user: 'driftkey', script: '' },
+    setup: { key: '~/.ssh/driftkey_ed25519.pub', from: '', user: 'driftkey', locked: true, script: '' },
     openSections: {},
     loaded: false,
     running: {},               // target -> true while a scan is in flight
@@ -713,9 +713,12 @@
       field('Only accept the key from (recommended)', s.from, 'this computer’s IP or a CIDR range', function (v) { s.from = v; }),
       field('User to create', s.user, 'driftkey', function (v) { s.user = v; }),
       el('div', { class: 'item-actions' }, el('button', { class: 'btn', type: 'button', text: 'Make script', onclick: function () {
-        api('/api/setup', { method: 'POST', body: { key: s.key, from: s.from, user: s.user } })
+        api('/api/setup', { method: 'POST', body: { key: s.key, from: s.from, user: s.user, locked: s.locked } })
           .then(function (d) { s.script = d.script; redrawHosts(); }).catch(fail);
       } }))));
+    var lock = el('input', { type: 'checkbox', onchange: function () { s.locked = lock.checked; s.script = ''; redrawHosts(); } });
+    lock.checked = s.locked;
+    det.appendChild(el('label', { class: 'check' }, lock, ' Locked: the host runs only Driftkey’s own read-only scripts as root (recommended)'));
     if (s.script) {
       det.appendChild(el('pre', { class: 'code-box', text: s.script }));
       det.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: 'Download setup-target.sh', onclick: function () {
@@ -726,7 +729,9 @@
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
       } }));
     }
-    det.appendChild(el('p', { class: 'hint', text: 'The scan user can use sudo without a password, so protect this key as you would a root password.' }));
+    det.appendChild(el('p', { class: 'hint', text: s.locked ?
+      'Whoever steals this key can read what a scan reads, but not change the host. After updating Driftkey, make the script again and run it on each host; until then, scans leave out the parts that changed.' :
+      'The scan user can use sudo without a password, so protect this key as you would a root password.' }));
     return det;
   }
 
@@ -3840,6 +3845,11 @@
     var box = el('section', { class: 'findings', 'aria-label': 'Findings' });
     var cls = active.length ? 'findings-summary has-findings' : 'findings-summary all-clear';
     box.appendChild(el('div', { class: cls, role: 'status', text: findingsSummary(active, known.length, CHECK_COUNT) }));
+    if (r.limited) {
+      box.appendChild(el('div', { class: 'warn-banner', role: 'alert' }, el('div', { class: 'warn-body' },
+        el('strong', { text: 'This scan had no root access, so it missed most of what other accounts run and many files.' }),
+        el('p', { text: 'No findings here does not mean the host is clean. To give the scan user root access, make the setup script under Hosts, Add hosts.' }))));
+    }
     var errs = r.errors || [];
     if (errs.length && !dismissedWarnings[scan.id]) {
       var warn = el('div', { class: 'warn-banner', role: 'alert' },

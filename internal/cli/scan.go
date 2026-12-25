@@ -199,6 +199,7 @@ type report struct {
 	Baseline      scan.BaselineCounts `json:"baseline"`
 	ItemsAdded    int                 `json:"items_added"`
 	AutoAccepted  int                 `json:"auto_accepted"`
+	Limited       bool                `json:"limited,omitempty"` // the scan had no root
 	Removed       []baseline.Item     `json:"removed"`
 	AI            *agent.Report       `json:"ai,omitempty"`
 	target        string
@@ -219,6 +220,7 @@ func newReport(res *scan.Result) report {
 		Baseline:      res.Baseline,
 		ItemsAdded:    res.ItemsAdded,
 		AutoAccepted:  res.AutoAccepted,
+		Limited:       res.Limited,
 		Removed:       res.Removed,
 		target:        res.Target,
 		took:          time.Duration(res.DurationMS) * time.Millisecond,
@@ -246,6 +248,9 @@ func (r report) writeText(w io.Writer) error {
 		c.Processes, c.Sockets, c.Users, c.Cron, c.Units, c.Keys, r.took.Round(time.Millisecond))
 	for _, e := range r.Errors {
 		fmt.Fprintf(&b, "Warning: %s\n", e)
+	}
+	if r.Limited {
+		fmt.Fprintf(&b, "Warning: %s\n", scan.LimitedNote)
 	}
 	b.WriteString("\n")
 

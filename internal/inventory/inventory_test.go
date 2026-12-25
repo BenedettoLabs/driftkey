@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -147,7 +148,7 @@ func TestSetupScript(t *testing.T) {
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	k, _ := ssh.NewPublicKey(pub)
 	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k)))
-	out, err := SetupScript(line+" comment'; rm -rf / #\n", "192.0.2.1, 10.0.0.0/8", "")
+	out, err := SetupScript(line+" comment'; rm -rf / #\n", "192.0.2.1, 10.0.0.0/8", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,8 +160,24 @@ func TestSetupScript(t *testing.T) {
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Errorf("script does not parse: %s", b)
 	}
+	if !strings.Contains(out, "NOPASSWD: ALL") || !strings.Contains(out, "rm -f \"/usr/local/sbin/driftkey-read\"") {
+		t.Error("the full setup does not allow everything, or keeps the locked program")
+	}
+	locked, err := SetupScript(line, "", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(locked, "NOPASSWD: ALL") || !strings.Contains(locked, "NOPASSWD: /usr/local/sbin/driftkey-read\"") ||
+		strings.Contains(locked, "@") && regexp.MustCompile(`@[A-Z]+@`).MatchString(locked) {
+		t.Errorf("locked setup:\n%s", locked)
+	}
+	cmd = exec.Command("sh", "-n")
+	cmd.Stdin = strings.NewReader(locked)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("locked script does not parse: %s", b)
+	}
 	for _, bad := range [][3]string{{"nonsense", "", ""}, {line, `1.1.1.1" x`, ""}, {line, "", "root"}, {line, "", "a;b"}, {line, "", "drift.key"}} {
-		if _, err := SetupScript(bad[0], bad[1], bad[2]); err == nil {
+		if _, err := SetupScript(bad[0], bad[1], bad[2], false); err == nil {
 			t.Errorf("accepted %v", bad)
 		}
 	}
