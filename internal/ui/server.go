@@ -20,6 +20,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -222,6 +223,8 @@ func (s *Server) Handler(addr string) http.Handler {
 	s.route(mux, "DELETE /api/inventory/{name}", LevelAdmin, s.handleDeleteHost)
 	s.route(mux, "DELETE /api/hosts/{target}", LevelAdmin, s.handleRemoveHost)
 	s.route(mux, "POST /api/inventory/import", LevelAdmin, s.handleImport)
+	s.route(mux, "GET /api/collect-script", LevelAdmin, s.handleCollectScript)
+	s.route(mux, "POST /api/collected", LevelAdmin, s.handleImportCollected)
 	s.route(mux, "POST /api/check", LevelRespond, s.handleCheck)
 	s.route(mux, "POST /api/setup", LevelAdmin, s.handleSetup)
 	s.route(mux, "POST /api/alerting/test", LevelAdmin, s.handleTestAlert)
@@ -278,16 +281,17 @@ func (s *Server) handleInfo(r *http.Request) (int, any) {
 		data = s.opts.Store.Path()
 	}
 	return http.StatusOK, map[string]any{
-		"version":     s.opts.Version,
-		"edition":     edition,
-		"notice":      s.opts.Notice,
-		"host_limit":  license.MaxHosts,
-		"hosts_used":  hosts,
-		"theme":       theme,
-		"data_path":   data,
-		"ssh_configs": s.sshConfigs(),
-		"ai":          s.aiInfo(r.Context()),
-		"alerting":    s.conf(r.Context()).Alerts.Destinations(),
+		"version":       s.opts.Version,
+		"edition":       edition,
+		"notice":        s.opts.Notice,
+		"can_scan_self": runtime.GOOS == "linux",
+		"host_limit":    license.MaxHosts,
+		"hosts_used":    hosts,
+		"theme":         theme,
+		"data_path":     data,
+		"ssh_configs":   s.sshConfigs(),
+		"ai":            s.aiInfo(r.Context()),
+		"alerting":      s.conf(r.Context()).Alerts.Destinations(),
 	}
 }
 
@@ -472,6 +476,9 @@ func (s *Server) handleScan(r *http.Request) (int, any) {
 		return http.StatusBadRequest, apiError(err.Error())
 	}
 
+	if transport.IsImported(target) {
+		return http.StatusBadRequest, apiError(scan.ErrImported.Error())
+	}
 	if !isAdmin(r.Context()) && !s.savedHost(r.Context(), target) {
 		return http.StatusForbidden, apiError("only an admin can scan a host that is not saved yet")
 	}
@@ -491,6 +498,9 @@ func (s *Server) handleScan(r *http.Request) (int, any) {
 	}
 	if limit := new(store.HostLimitError); errors.As(err, &limit) {
 		return http.StatusConflict, apiError(limit.Error())
+	}
+	if errors.Is(err, transport.ErrNotLinux) {
+		return http.StatusBadRequest, apiError(err.Error())
 	}
 	if err != nil {
 		sc.Status, sc.Error = "error", err.Error()

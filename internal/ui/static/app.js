@@ -55,6 +55,9 @@
     if (o.body !== undefined) {
       headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(o.body);
+    } else if (o.file) {
+      headers['Content-Type'] = 'application/octet-stream';
+      init.body = o.file;
     }
     return fetch(path, init).then(function (res) {
       return res.text().then(function (txt) {
@@ -214,6 +217,7 @@
     trusted: [],               // host key fingerprints approved on this page
     hostForm: null,
     imp: { text: '', rows: null, good: 0 },
+    collected: { file: null, name: '', err: '', busy: false },
     setup: { key: '~/.ssh/driftkey_ed25519.pub', from: '', user: 'driftkey', locked: true, script: '' },
     openSections: {},
     loaded: false,
@@ -360,6 +364,12 @@
 
   // ---------- hosts page ----------
 
+  var THIS_COMPUTER = 'this-computer';
+
+  // isImported tells the hosts known only from a collected file. Nothing can
+  // be run on them.
+  function isImported(target) { return String(target).indexOf('file:') === 0; }
+
   function hostRows() {
     var rows = [], seen = {};
     state.added.forEach(function (h) {
@@ -461,11 +471,13 @@
     var busy = isRunning(row.target);
     var sum = row.sum;
     var line = checkLine(row.target);
+    var imported = isImported(row.target);
     return el('tr', null,
       el('td', null,
         el('a', { class: 'host-alias', href: hostHref(row.target), title: row.target, text: row.target }),
         // The box runs right to left to cut a long path at its start; bdi
         // keeps the path itself in order.
+        imported ? el('div', { class: 'host-meta' }, el('span', { class: 'muted', text: 'Imported from a file' + (sum && sum.last_scan_id ? ', collected ' + fmtTime(sum.last_scan_at) : '') })) : null,
         row.source ? el('div', { class: 'host-source', title: row.source }, el('bdi', { text: row.source })) : null,
         line),
       el('td', { class: sum && sum.last_scan_id ? '' : 'muted', title: sum && sum.last_scan_id ? fmtTime(sum.last_scan_at) : null,
@@ -474,12 +486,12 @@
       el('td', null, reviewPill(sum) || el('span', { class: 'muted', text: '—' })),
       el('td', { class: 'col-actions' },
         el('div', { class: 'row-actions' },
-          el('button', {
+          imported ? null : el('button', {
             class: 'btn btn-small btn-primary need-respond', type: 'button', disabled: busy,
             'aria-label': 'Scan ' + row.target, text: busy ? 'Scanning…' : 'Scan',
             onclick: function () { startScan(row.target); }
           }),
-          el('button', {
+          imported ? null : el('button', {
             class: 'btn btn-small need-respond', type: 'button', 'aria-label': 'Test the connection to ' + row.target, text: 'Test',
             disabled: !!(state.checks[row.target] && state.checks[row.target].busy),
             onclick: function () { checkHost(row.target); }
@@ -522,14 +534,15 @@
       clear(listBox);
       var rows = filteredHosts();
       var page = rows.slice(0, P.shown);
+      var testable = page.filter(function (r) { return !isImported(r.target); });
       if (!rows.length) {
         listBox.appendChild(el('p', { class: 'empty-note', text: 'No host matches these filters.' }));
         return;
       }
       listBox.appendChild(el('div', { class: 'list-head' },
         el('span', { class: 'muted small', text: rows.length === all.length ? plural(all.length, 'host') : rows.length + ' of ' + plural(all.length, 'host') }),
-        el('button', { class: 'btn btn-small need-respond', type: 'button', text: 'Test ' + (page.length === 1 ? 'this connection' : 'these ' + page.length + ' connections'),
-          onclick: function () { checkAll(page.map(function (r) { return r.target; })); } })));
+        !testable.length ? null : el('button', { class: 'btn btn-small need-respond', type: 'button', text: 'Test ' + (testable.length === 1 ? 'this connection' : 'these ' + testable.length + ' connections'),
+          onclick: function () { checkAll(testable.map(function (r) { return r.target; })); } })));
       listBox.appendChild(el('div', { class: 'table-wrap' }, el('table', { class: 'data-table host-table' },
         el('colgroup', null, el('col'), el('col', { class: 'c-when' }), el('col', { class: 'c-pill' }), el('col', { class: 'c-pill' }), el('col', { class: 'c-actions' })),
         el('thead', null, el('tr', null, el('th', { text: 'Host' }), el('th', { text: 'Last scan' }), el('th', { text: 'Findings' }),
@@ -736,7 +749,64 @@
   }
 
   function addHostsCard() {
-    return el('section', { class: 'card' }, el('h2', { text: 'Add hosts' }), setupSection(), addHostSection(), importSection());
+    return el('section', { class: 'card' }, el('h2', { text: 'Add hosts' }), setupSection(), addHostSection(), importSection(), localSection(), collectedSection());
+  }
+
+  // localSection offers the computer Driftkey runs on, which must be Linux.
+  function localSection() {
+    if (!state.info || !state.info.can_scan_self) return null;
+    var det = el('details', { class: 'details', open: !!state.openSections.local }, el('summary', { text: 'This computer' }));
+    det.addEventListener('toggle', function () { state.openSections.local = det.open; });
+    det.appendChild(el('p', { class: 'hint', text: 'Scan the computer Driftkey runs on, without SSH. It is listed as ' + THIS_COMPUTER + '. To see everything, Driftkey must run as root or be able to use sudo without a password.' }));
+    det.appendChild(el('div', { class: 'item-actions' },
+      el('button', { class: 'btn btn-primary need-respond', type: 'button', disabled: isRunning(THIS_COMPUTER),
+        text: isRunning(THIS_COMPUTER) ? 'Scanning…' : 'Scan this computer', onclick: function () { startScan(THIS_COMPUTER); } })));
+    return det;
+  }
+
+  // collectedSection is for servers Driftkey cannot reach.
+  function collectedSection() {
+    var c = state.collected;
+    var det = el('details', { class: 'details', open: !!state.openSections.collected }, el('summary', { text: 'A server Driftkey cannot reach' }));
+    det.addEventListener('toggle', function () { state.openSections.collected = det.open; });
+    det.appendChild(el('p', { class: 'hint', text: '1. Download the collection script, read it, copy it to the server and run it there as root: sudo sh collect.sh. It only reads, and writes one file.' }));
+    det.appendChild(el('div', { class: 'item-actions' }, el('button', { class: 'btn', type: 'button', text: 'Download collect.sh', onclick: function () {
+      api('/api/collect-script').then(function (d) {
+        var a = el('a', null);
+        a.href = URL.createObjectURL(new Blob([d.script], { type: 'text/x-shellscript' }));
+        a.download = 'collect.sh';
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+      }).catch(fail);
+    } })));
+    det.appendChild(el('p', { class: 'hint', text: '2. Bring the file back and import it. It is confidential: it lists accounts, running programs, SSH public keys and logins. Import a new file whenever you want to update the host.' }));
+    var file = el('input', { type: 'file', disabled: c.busy, 'aria-label': 'Choose the collected file', onchange: function (e) {
+      c.file = (e.target.files && e.target.files[0]) || null;
+      c.err = '';
+      redrawHosts();
+    } });
+    det.appendChild(el('div', { class: 'field-grid' },
+      field('Name for the host', c.name, 'optional: the name in the file', function (v) { c.name = v; }),
+      el('div', { class: 'item-actions' }, file,
+        el('button', { class: 'btn btn-primary', type: 'button', disabled: !c.file || c.busy, text: c.busy ? 'Importing…' : 'Import', onclick: function () {
+          c.busy = true; c.err = '';
+          redrawHosts();
+          api('/api/collected?name=' + encodeURIComponent(c.name.trim()), { method: 'POST', file: c.file }).then(function (d) {
+            state.collected = { file: null, name: '', err: '', busy: false };
+            return loadHosts().then(function () {
+              if (state.route.page === 'hosts') go(scanHref(d.scan_id));
+              notify('Imported ' + d.target + '. ' + (d.notes || []).join(' '), scanHref(d.scan_id), 'View result');
+            });
+          }).catch(function (err) {
+            c.busy = false;
+            if (err.status === 401) { showAuthScreen(); return; }
+            c.err = err.message;
+            redrawHosts();
+          });
+        } }))));
+    if (c.file) det.appendChild(el('p', { class: 'muted small', text: 'Chosen: ' + c.file.name }));
+    if (c.err) det.appendChild(el('p', { class: 'check-bad small', role: 'alert', text: c.err }));
+    return det;
   }
 
   function editHost(h) {
@@ -891,7 +961,7 @@
     function schedulesCard() {
       var scopes = [['all', 'All scanned hosts']]
         .concat(data.groups.map(function (g) { return ['group:' + g.id, 'Group: ' + g.name]; }))
-        .concat(Object.keys(state.known).sort().map(function (t) { return ['host:' + t, t]; }));
+        .concat(Object.keys(state.known).filter(function (t) { return !isImported(t); }).sort().map(function (t) { return ['host:' + t, t]; }));
       if (!scopes.some(function (o) { return o[0] === form.scope; })) form.scope = 'all';
       var ai = state.info && state.info.ai && state.info.ai.configured;
       return el('section', { class: 'card' }, el('h2', { text: 'Scheduled scans' }),
@@ -1366,11 +1436,13 @@
     m.appendChild(el('div', { class: 'scan-head' },
       el('h1', { class: 'page-title', text: target }),
       el('div', { class: 'actions' },
-        el('button', { class: 'btn btn-primary need-respond', type: 'button', disabled: busy, text: busy ? 'Scanning…' : 'Scan now',
+        isImported(target) ? null : el('button', { class: 'btn btn-primary need-respond', type: 'button', disabled: busy, text: busy ? 'Scanning…' : 'Scan now',
           onclick: function () { startScan(target); } }),
         el('button', { class: 'btn', type: 'button', text: 'Baseline', onclick: function () { go(triageHref(target)); } }),
         caseButtons('/api/hosts/' + encodeURIComponent(target), exportNote))));
     m.appendChild(exportNote);
+    if (isImported(target)) m.appendChild(el('div', { class: 'info-banner', role: 'status',
+      text: 'This host was imported from a file, so Driftkey cannot scan it or run follow-up checks on it. To update it, run the collection script there again and import the new file under Hosts, Add hosts.' }));
     if (state.scanError && state.scanError.target === target) m.appendChild(renderError(state.scanError));
     var top = el('div');
     var hist = el('div');
@@ -1389,7 +1461,7 @@
       if (sc && sc.__err) {
         if (sc.__err.status === 401) { showAuthScreen(); return; }
         if (sc.__err.status === 404) {
-          hist.appendChild(el('p', { class: 'empty-note', text: 'Not scanned yet. Press “Scan now” to take a first look at this host.' }));
+          hist.appendChild(el('p', { class: 'empty-note', text: isImported(target) ? 'No file was imported for this host yet.' : 'Not scanned yet. Press “Scan now” to take a first look at this host.' }));
           // One added here holds a place already, so it can be removed.
           if (state.added.some(function (h) { return h.name === target; })) m.appendChild(removeBox(target));
         } else hist.appendChild(el('p', { class: 'empty-note', text: 'Could not load the history: ' + sc.__err.message }));
@@ -1398,7 +1470,7 @@
       var scans = (sc && sc.scans) || [];
       var sum = state.known[target];
       if (sum) renderProfile(about, target, cur);
-      if (sum && sum.last_scan_id && ((sum.active_findings || 0) > 0 || (sum.needs_review || 0) > 0)) {
+      if (sum && !isImported(target) && sum.last_scan_id && ((sum.active_findings || 0) > 0 || (sum.needs_review || 0) > 0)) {
         top.appendChild(el('section', { class: 'card' }, investigationBox('host:' + target, { host: target })));
       }
       if (sum) {
@@ -1568,6 +1640,7 @@
 
   function hintFor(err, target) {
     var e = String(err || '').toLowerCase();
+    if (target === THIS_COMPUTER) return 'Try driftkey scan --local in a terminal on this computer.';
     if (e.indexOf('unable to authenticate') >= 0)
       return 'Your SSH key was refused. Check that `ssh ' + target + '` works in a terminal and that the right IdentityFile is set.';
     if (e.indexOf('host key mismatch') >= 0 || e.indexOf('changed') >= 0)
@@ -1708,7 +1781,7 @@
           box.appendChild(el('div', { class: 'card empty-card' },
             el('h2', { text: 'Not scanned yet' }),
             el('p', { text: 'Driftkey has not looked at ' + target + ' yet, so there is nothing to review. Scan it first.' }),
-            el('button', { class: 'btn btn-primary need-respond', type: 'button', disabled: isRunning(target), text: 'Scan ' + target,
+            isImported(target) ? null : el('button', { class: 'btn btn-primary need-respond', type: 'button', disabled: isRunning(target), text: 'Scan ' + target,
               onclick: function () { startScan(target); } })));
         } else if (err.status === 503) {
           box.appendChild(errorCard('Triage is not available', 'The local database is turned off, so there is no baseline to review.'));
@@ -3661,7 +3734,8 @@
           el('p', { class: 'muted small', text: 'Times are when a scan first saw each event, not when it happened.' }),
           timeline(inc),
           loginBox(inc),
-          investigationBox('incident:' + inc.id, { incident: inc.id }),
+          (inc.hosts || []).every(isImported) ? el('p', { class: 'muted small', text: 'Follow-up checks cannot run here: the hosts were imported from files.' }) :
+            investigationBox('incident:' + inc.id, { incident: inc.id }),
           respondBox(inc),
           reportBar(inc),
           closeBox(inc)) : null);
@@ -3881,8 +3955,12 @@
     if (r.limited) {
       box.appendChild(el('div', { class: 'warn-banner', role: 'alert' }, el('div', { class: 'warn-body' },
         el('strong', { text: 'This scan had no root access, so it missed most of what other accounts run and many files.' }),
-        el('p', { text: 'No findings here does not mean the host is clean. To give the scan user root access, make the setup script under Hosts, Add hosts.' }))));
+        el('p', { text: 'No findings here does not mean the host is clean. ' +
+          (isImported(scan.target) ? 'Run the collection script as root and import the new file.' :
+            scan.target === THIS_COMPUTER ? 'Run Driftkey as root, or let its user use sudo without a password.' :
+              'To give the scan user root access, make the setup script under Hosts, Add hosts.') }))));
     }
+    if (scan.target === THIS_COMPUTER) box.appendChild(el('p', { class: 'hint', text: 'Driftkey ran on the computer it checked. An attacker who controls this computer can fool a tool running on it, or change its records, more easily than one looking from outside. If you suspect a break-in, also scan it over SSH from another computer.' }));
     var errs = r.errors || [];
     if (errs.length && !dismissedWarnings[scan.id]) {
       var warn = el('div', { class: 'warn-banner', role: 'alert' },
@@ -4227,8 +4305,9 @@
     var tabBody = el('div', { class: 'tab-body', role: 'tabpanel' });
     var tabBar = scanTabs(r, items.length, function (id) { showTab(id); });
 
-    var subtitle = [(r.user || '?') + '@' + (r.addr || '?'), r.kernel || 'unknown OS',
-      'scanned ' + fmtTime(r.started_at || scan.started_at), 'took ' + fmtDuration(r.duration_ms)].join(' · ');
+    var imported = isImported(scan.target);
+    var subtitle = [imported ? 'imported from a file' : (r.user || '?') + '@' + (r.addr || '?'), r.kernel || 'unknown OS',
+      (imported ? 'collected ' : 'scanned ') + fmtTime(r.started_at || scan.started_at), 'took ' + fmtDuration(r.duration_ms)].join(' · ');
 
     var view = el('div', { class: 'scan' },
       el('div', { class: 'scan-head' },
@@ -4237,7 +4316,7 @@
           el('div', { class: 'subtitle', text: subtitle })),
         el('div', { class: 'actions' },
           el('button', { class: 'btn', type: 'button', text: 'Host history', onclick: function () { go(hostHref(scan.target)); } }),
-          el('button', {
+          imported ? null : el('button', {
             class: 'btn need-respond', type: 'button', disabled: isRunning(scan.target), text: 'Rescan',
             onclick: function () { startScan(scan.target); }
           }),
