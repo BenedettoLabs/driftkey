@@ -5,6 +5,8 @@ package baseline
 // apart from the rest of their kind.
 
 import (
+	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +20,8 @@ const (
 	GroupUnreadable   = "unreadable"  // lines of cron, keys or passwd
 	GroupCronie       = "cronie"      // jobs starting "-" or "~"
 	GroupSystemDir    = "systemdir"   // set-user-id files newly searched for
+	GroupShellMore    = "shellmore"   // .bash_aliases and .bash_logout
+	GroupSkelMore     = "skelmore"    // the same in /etc/skel
 )
 
 var newSUIDDirs = []string{"/etc/", "/run/", "/boot/", "/mnt/", "/media/"}
@@ -28,7 +32,14 @@ func SourceGroup(it Item) string {
 	d := it.Data
 	switch it.Kind {
 	case KindFile:
-		return AutorunGroup(d["path"])
+		g := AutorunGroup(d["path"])
+		if b := path.Base(d["path"]); b == ".bash_aliases" || b == ".bash_logout" {
+			if g == GroupSkel {
+				return GroupSkelMore
+			}
+			return GroupShellMore
+		}
+		return g
 	case KindUnit:
 		return UnitGroup(d["path"])
 	case KindCron:
@@ -62,6 +73,9 @@ func RiskyFirstLook(it Item) bool {
 	d := it.Data
 	switch it.Kind {
 	case KindFile:
+		if SourceGroup(it) == GroupShellMore {
+			return riskyShellFile(d["content"])
+		}
 		return SourceGroup(it) != "" && d["risky"] != ""
 	case KindUnit:
 		return RiskyUnit(it, nil)
@@ -78,6 +92,22 @@ func RiskyFirstLook(it Item) bool {
 		return d["uid"] == "0" && d["name"] != "root"
 	case KindSUID:
 		return d["owner"] == "root" && SourceGroup(it) == GroupSystemDir
+	}
+	return false
+}
+
+// plainAlias matches an alias that only lets aliases follow the command, or
+// adds options to it: people write these, and they hide nothing.
+var plainAlias = regexp.MustCompile(`^alias\s+(sudo|su|ssh|passwd)=["']?(sudo|su|ssh|passwd)(\s+-[A-Za-z]+)*\s*["']?$`)
+
+// riskyShellFile is RiskyFileContent for files that people have had for years
+// when Driftkey first looks at them: a line must run something from a bad
+// place or do what attackers' lines do, not only name a temporary folder.
+func riskyShellFile(content string) bool {
+	for _, l := range joinContinued(strings.Split(content, "\n")) {
+		if !plainAlias.MatchString(l) && riskyRun(l) {
+			return true
+		}
 	}
 	return false
 }

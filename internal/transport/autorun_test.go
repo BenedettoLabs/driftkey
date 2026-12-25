@@ -38,6 +38,9 @@ func TestAutorunScript(t *testing.T) {
 	write("etc/skel/.profile", "x=1;"+strings.Repeat(" ", 600)+"/bin/true\n", 0o644)
 	write("etc/skel/.zshrc", "x=1;\x00"+strings.Repeat("\x00", 600)+"/bin/true\n", 0o644)
 	write("etc/skel/.bash_login", strings.Repeat("x=1\n", 450)+"/bin/true\n", 0o644)
+	write("etc/modules-load.d/a.conf", "# comment\nbr_netfilter\n", 0o644)
+	write("etc/modprobe.d/a.conf", "# comment\ninstall a \\\n  /bin/true mod\n", 0o644)
+	write("etc/modprobe.d/a.conf.bak", "install a /bin/true backup\n", 0o644)
 	// For machines without sha256sum.
 	write("bin/sha256sum", "#!/bin/sh\nexec shasum -a 256 \"$@\"\n", 0o755)
 	for _, shell := range []string{"sh", "dash", "busybox"} {
@@ -62,6 +65,7 @@ func TestAutorunScript(t *testing.T) {
 			" FILE /etc/pam.d/a\n", "auth required pam_unix.so\n", " FILE /etc/cron.daily/job\n", "\n#!/bin/sh\ntrue\n: a\\\n# /bin/true hidden\n",
 			" FILE /etc/udev/rules.d/run.rules\n", " FILE /etc/apt/apt.conf.d/hook\n", " \"/bin/true\";\n",
 			" FILE /var/spool/cron/atjobs/a00001\n", "/bin/true queued\n",
+			" FILE /etc/modules-load.d/a.conf\n", "\nbr_netfilter\n", " FILE /etc/modprobe.d/a.conf\n", "install a \\\n  /bin/true mod\n",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: missing %q in\n%s", shell, want, out)
@@ -70,7 +74,7 @@ func TestAutorunScript(t *testing.T) {
 		if part := strings.Split(out, " FILE /etc/"); strings.Count(out, "#DK-CUT\n") != 3 || !strings.HasPrefix(part[1], "skel/.bashrc") || strings.Contains(part[1], "DK-CUT") || !strings.Contains(part[1], "\n#; /bin/true joined\n") {
 			t.Errorf("%s: files not shown whole:\n%.3000s", shell, out)
 		}
-		for _, bad := range []string{"comment", "placeholder", "names.rules", "apt.conf.d/plain", "topsecret", "two; export", "=00001"} {
+		for _, bad := range []string{"comment", "placeholder", "names.rules", "apt.conf.d/plain", "topsecret", "two; export", "backup", "=00001"} {
 			if strings.Contains(out, bad) {
 				t.Errorf("%s: %q is in the output\n%s", shell, bad, out)
 			}

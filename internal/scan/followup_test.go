@@ -3,6 +3,7 @@ package scan
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -140,5 +141,22 @@ func TestRuleProposals(t *testing.T) {
 		"db-1 user_logins deploy", "db-1 ssh_log ", "db-1 unit_status evil.service"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// For a script in an odd place the checks are about the script, not about the
+// system's interpreter.
+func TestRuleProposalsForAScript(t *testing.T) {
+	inc := incident.Incident{Events: []incident.Event{{Signal: incident.Signal{Target: "web-1", Source: "finding", Kind: "P2", Severity: "high",
+		Evidence: map[string]string{"pid": "42", "exe": "/usr/bin/python3", "cmdline": "python3 a.py", "cwd": "/opt/.y", "script": "/opt/.y/a.py"}}}}}
+	var got []string
+	for _, p := range ruleProposals(inc, allowedArgs(inc)) {
+		got = append(got, p.Check+" "+p.Arg)
+	}
+	if want := "process_detail 42, file_info /opt/.y/a.py, file_head /opt/.y/a.py"; strings.Join(got, ", ") != want {
+		t.Errorf("got %s, want %s", strings.Join(got, ", "), want)
+	}
+	if c := incident.Clues(inc.Events[0].Signal); !strings.Contains(fmt.Sprint(c), "/opt/.y/a.py") {
+		t.Errorf("clues = %v", c)
 	}
 }

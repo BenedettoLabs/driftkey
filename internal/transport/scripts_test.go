@@ -243,3 +243,21 @@ func TestSUIDScriptReportsTheLimit(t *testing.T) {
 		}
 	})
 }
+
+func TestWatchedFilesScriptPlaces(t *testing.T) {
+	root := t.TempDir()
+	for _, p := range []string{"/root/.bashrc", "/root/.bash_aliases", "/home/a/.bash_aliases", "/home/a/.bash_logout", "/home/a/.ssh/rc", "/etc/ssh/sshrc"} {
+		write(t, root+p, "# comment\n: "+p+"\n")
+	}
+	write(t, root+"/home/a/.ssh/id_ed25519", "secret\n")
+	runScript(t, watchedFilesScript, root, []string{"/proc", "/etc/", "/root/", "/home/"}, func(t *testing.T, out string) {
+		for _, p := range []string{"/root/.bashrc", "/root/.bash_aliases", "/home/a/.bash_aliases", "/home/a/.bash_logout", "/home/a/.ssh/rc", "/etc/ssh/sshrc"} {
+			if strings.Count(out, " FILE "+root+p+"\n") != 1 || !strings.Contains(out, "\n: "+p+"\n") {
+				t.Errorf("%s is not listed once:\n%s", p, out)
+			}
+		}
+		if strings.Contains(out, "secret") || strings.Contains(out, "comment") {
+			t.Errorf("too much is printed:\n%s", out)
+		}
+	})
+}

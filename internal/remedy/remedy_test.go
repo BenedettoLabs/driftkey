@@ -36,3 +36,15 @@ func TestHostileValuesAreQuoted(t *testing.T) {
 		t.Error("Quote")
 	}
 }
+
+// Moving the interpreter away would break the host.
+func TestScriptGuideLeavesTheInterpreter(t *testing.T) {
+	g := For(checks.Finding{CheckID: "P2", Evidence: map[string]string{"pid": "42", "exe": "/usr/bin/python3", "script": "/tmp/a'b.py"}})
+	all := ""
+	for _, st := range append(g.Investigate, g.Contain...) {
+		all += st.Command + "\n"
+	}
+	if strings.Contains(all, "/usr/bin/python3") || strings.Contains(all, "/exe") || !strings.Contains(all, `sudo mv '/tmp/a'\''b.py' `) {
+		t.Errorf("commands:\n%s", all)
+	}
+}

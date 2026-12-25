@@ -168,9 +168,10 @@ func LowRisk(it Item) bool {
 			return d["size"] == "0" || d["content"] == ""
 		}
 		if g := AutorunGroup(d["path"]); g != "" {
-			// An at job is someone's own, like a crontab line.
+			// An at job is someone's own, like a crontab line, and few hosts
+			// have a script that the SSH server runs.
 			// A line of note in the login or SSH settings waits for a person too.
-			return g != GroupAtJob && d["risky"] == "" && d["runs"] == ""
+			return g != GroupAtJob && g != GroupSSHRC && d["risky"] == "" && d["runs"] == ""
 		}
 		if RiskyFileContent(d["content"]) {
 			return false

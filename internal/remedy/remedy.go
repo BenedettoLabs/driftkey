@@ -65,6 +65,12 @@ func For(f checks.Finding) *Guide {
 			Verify: "Rescan the host: the finding should be gone. If it comes back, something restarts it: check the scheduled jobs, services and startup files tabs.",
 			Note:   evidenceNote,
 		}
+		if script := e["script"]; f.CheckID == "P2" && script != "" {
+			// The program is the system's own interpreter: leave it alone.
+			g.Investigate[2] = Step{Text: "Save a copy of the script and read it.", Command: "sudo cp " + q(script) + " /root/evidence-" + pid + ".txt && sudo cat -v /root/evidence-" + pid + ".txt"}
+			g.Contain = append(g.Contain, Step{Text: "Move the script out of the way (do not delete it yet).", Command: "sudo mv " + q(script) + " /root/quarantine-" + pid + ".txt && sudo chmod 000 /root/quarantine-" + pid + ".txt"})
+			break
+		}
 		if exe != "" && !strings.HasSuffix(e["exe"], " (deleted)") {
 			g.Contain = append(g.Contain, Step{Text: "Move the program file out of the way (do not delete it yet).", Command: "sudo mv " + q(exe) + " /root/quarantine-" + pid + ".bin && sudo chmod 000 /root/quarantine-" + pid + ".bin"})
 		}

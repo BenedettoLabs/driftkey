@@ -131,7 +131,7 @@ func underAny(path string, prefixes ...string) bool {
 	return false
 }
 
-// ---- P2: runs from a world-writable or hidden location ----
+// ---- P2: program or script runs from a temporary or hidden location ----
 
 type hiddenLocation struct{}
 
@@ -142,16 +142,11 @@ func (c hiddenLocation) Run(f collect.Facts) []Finding {
 	var out []Finding
 	for _, p := range f.Processes {
 		path := trimDeleted(p.Exe)
-		if path == "" {
-			continue
+		why := unusualPlace(path)
+		if s, ok := scriptFinding(p, why != ""); ok {
+			out = append(out, s)
 		}
-		var why string
-		switch {
-		case underAny(path, "/tmp/", "/var/tmp/", "/dev/shm/"):
-			why = "a temporary directory that any user can write to"
-		case hasHiddenComponent(path):
-			why = "a hidden (dot-prefixed) file or folder"
-		default:
+		if why == "" {
 			continue
 		}
 		sev := High
@@ -180,6 +175,35 @@ func (c hiddenLocation) Run(f collect.Facts) []Finding {
 		})
 	}
 	return out
+}
+
+// tempPlaces are the folders that any user, or for /run/user the account
+// itself, can write to and that are emptied at a restart or after a while.
+var tempPlaces = []string{"/tmp/", "/var/tmp/", "/dev/shm/", "/run/user/"}
+
+// unusualPlace says in words why a program or script should not run from
+// path, "" when nothing is wrong with it.
+func unusualPlace(path string) string {
+	switch {
+	case underAny(path, "/run/user/"):
+		return "the temporary directory of a logged-in user"
+	case underAny(path, tempPlaces...):
+		return "a temporary directory that any user can write to"
+	case hasHiddenComponent(path):
+		return "a hidden (dot-prefixed) file or folder"
+	}
+	return ""
+}
+
+// belowHome gives the part of a path below a user's home folder.
+func belowHome(path string) (rest string, ok bool) {
+	if rest, ok = strings.CutPrefix(path, "/root/"); ok {
+		return rest, true
+	}
+	if rest, ok = strings.CutPrefix(path, "/home/"); ok {
+		_, rest, ok = strings.Cut(rest, "/")
+	}
+	return rest, ok
 }
 
 // toolFolders are the hidden folders in a home folder where common developer
@@ -212,13 +236,7 @@ func selfUnpacked(path string) bool {
 
 // userBin reports a program in a user's ~/.local/bin.
 func userBin(path string) bool {
-	rest, ok := strings.CutPrefix(path, "/root/")
-	if !ok {
-		var home string
-		if home, ok = strings.CutPrefix(path, "/home/"); ok {
-			_, rest, ok = strings.Cut(home, "/")
-		}
-	}
+	rest, ok := belowHome(path)
 	after, found := strings.CutPrefix(rest, ".local/bin/")
 	return ok && found && !hasHiddenComponent(after) && !strings.Contains(path, "/../")
 }
@@ -227,16 +245,10 @@ func userBin(path string) bool {
 // or in a virtual environment's own bin folder (which container images use).
 func developerTool(path string) bool {
 	if strings.Contains(path, "/.venv/bin/") && !strings.Contains(path, "/../") &&
-		!underAny(path, "/tmp/", "/var/tmp/", "/dev/shm/") && !hasHiddenComponent(path[:strings.Index(path, "/.venv/bin/")]) {
+		!underAny(path, tempPlaces...) && !hasHiddenComponent(path[:strings.Index(path, "/.venv/bin/")]) {
 		return true
 	}
-	rest, ok := strings.CutPrefix(path, "/root/")
-	if !ok {
-		var home string
-		if home, ok = strings.CutPrefix(path, "/home/"); ok {
-			_, rest, ok = strings.Cut(home, "/")
-		}
-	}
+	rest, ok := belowHome(path)
 	if !ok || strings.Contains(path, "/../") {
 		return false
 	}
