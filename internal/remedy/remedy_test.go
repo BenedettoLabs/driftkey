@@ -44,7 +44,7 @@ func TestScriptGuideLeavesTheInterpreter(t *testing.T) {
 	for _, st := range append(g.Investigate, g.Contain...) {
 		all += st.Command + "\n"
 	}
-	if strings.Contains(all, "/usr/bin/python3") || strings.Contains(all, "/exe") || !strings.Contains(all, `sudo mv '/tmp/a'\''b.py' `) {
+	if strings.Contains(all, "/usr/bin/python3") || strings.Contains(all, "sudo cp /proc/") || !strings.Contains(all, `sudo mv -T '/tmp/a'\''b.py' `) {
 		t.Errorf("commands:\n%s", all)
 	}
 }
