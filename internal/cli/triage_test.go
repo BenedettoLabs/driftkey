@@ -266,3 +266,28 @@ func TestTriageAcceptAllSkipsHighDrift(t *testing.T) {
 		}
 	}
 }
+
+// What a person marked suspicious leaves the review, but can still be found
+// and accepted.
+func TestTriageSuspicious(t *testing.T) {
+	st, _ := triageStore(t)
+	triage(t, st, strings.Repeat("n\n", 50), triageOpts{})
+	if out := triage(t, st, "", triageOpts{}); !strings.Contains(out, "Nothing to review") || !strings.Contains(out, "driftkey triage --suspicious web") {
+		t.Errorf("no way back to them: %s", out)
+	}
+	if out := triage(t, st, "", triageOpts{list: true, suspicious: true}); !strings.Contains(out, "[marked suspicious by you]") {
+		t.Errorf("list: %s", out)
+	}
+	h, err := st.HostByTarget(context.Background(), "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := st.BaselineCounts(context.Background(), h.ID)
+	if out := triage(t, st, "y\nq\n", triageOpts{suspicious: true}); !strings.Contains(out, "1 accepted") {
+		t.Errorf("accept: %s", out)
+	}
+	after, _ := st.BaselineCounts(context.Background(), h.ID)
+	if after.Accepted != before.Accepted+1 || after.Suspicious != before.Suspicious-1 {
+		t.Errorf("counts %+v then %+v", before, after)
+	}
+}

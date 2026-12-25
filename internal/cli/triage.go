@@ -19,8 +19,9 @@ import (
 )
 
 type triageOpts struct {
-	acceptAll bool
-	list      bool
+	acceptAll  bool
+	list       bool
+	suspicious bool
 }
 
 func newTriageCmd(g *globalOpts) *cobra.Command {
@@ -30,7 +31,8 @@ func newTriageCmd(g *globalOpts) *cobra.Command {
 		Short: "Review what a first scan found and say what is expected",
 		Long: "Walk through the items that wait for review on <host> (as typed for `driftkey scan`),\n" +
 			"one question at a time. Accepted items become the host's baseline; items you mark\n" +
-			"suspicious keep being reported. Decisions are saved as you go, so you can quit and continue.",
+			"suspicious keep being reported. Decisions are saved as you go, so you can quit and continue.\n" +
+			"With --suspicious, walk through what is held as suspicious instead, to accept what turned out to be expected.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := g.load()
@@ -47,6 +49,8 @@ func newTriageCmd(g *globalOpts) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&o.acceptAll, "accept-all", false, "accept every pending item except high or critical detections and items flagged suspicious")
 	cmd.Flags().BoolVar(&o.list, "list", false, "print the pending items and exit")
+	cmd.Flags().BoolVar(&o.suspicious, "suspicious", false, "go through the items held as suspicious, also those you marked yourself")
+	cmd.MarkFlagsMutuallyExclusive("accept-all", "suspicious")
 	return cmd
 }
 
@@ -106,9 +110,15 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 	hints := aiHints(ctx, st, host.ID)
 	seen := scan.SeenInLatest(ctx, st, host.ID)
 	gone := func(it store.Item) bool { return seen != nil && !seen[it.Kind+"\x00"+it.Key] }
-	items, err := st.ReviewItems(ctx, host.ID)
+	held, err := st.Baseline(ctx, host.ID, store.StatusSuspicious, "")
 	if err != nil {
 		return err
+	}
+	items := held
+	if !o.suspicious {
+		if items, err = st.ReviewItems(ctx, host.ID); err != nil {
+			return err
+		}
 	}
 	// Walk by kind, oldest first within a kind.
 	order := map[string]int{}
@@ -122,8 +132,22 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 		return items[i].FirstSeenScan < items[j].FirstSeenScan
 	})
 	if len(items) == 0 {
-		fmt.Fprintf(out, "Nothing to review on %s.\n", target)
+		switch {
+		case o.suspicious:
+			fmt.Fprintf(out, "Nothing is held as suspicious on %s.\n", target)
+		case len(held) > 0:
+			fmt.Fprintf(out, "Nothing to review on %s. %d item(s) you marked suspicious are still reported; to look at them again: driftkey triage --suspicious %s\n", target, len(held), target)
+		default:
+			fmt.Fprintf(out, "Nothing to review on %s.\n", target)
+		}
 		return nil
+	}
+	finish := func(accepted, suspicious, skipped int) error {
+		if o.suspicious {
+			fmt.Fprintf(out, "\nDone: %d accepted; %d item(s) still held as suspicious on %s.\n", accepted, len(items)-accepted, target)
+			return nil
+		}
+		return finishTriage(out, target, accepted, suspicious, skipped, len(items))
 	}
 
 	if o.list {
@@ -134,8 +158,10 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 				last = it.Kind
 			}
 			note := ""
-			if it.Status == store.StatusSuspicious {
+			if it.Status == store.StatusSuspicious && it.DecidedAt.IsZero() {
 				note = "  [flagged suspicious by the scan]"
+			} else if it.Status == store.StatusSuspicious {
+				note = "  [marked suspicious by " + marker(it) + "]"
 			}
 			if gone(it) {
 				note += "  [no longer on the host]"
@@ -144,6 +170,10 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 			if h, ok := hints[it.Kind+"\x00"+it.Key]; ok {
 				fmt.Fprintf(out, "      AI suggests %s: %s\n", h.Recommendation, h.Reason)
 			}
+		}
+		if o.suspicious {
+			fmt.Fprintf(out, "\n%d item(s) are held as suspicious on %s.\n", len(items), target)
+			return nil
 		}
 		fmt.Fprintf(out, "\n%d item(s) wait for review on %s.\n", len(items), target)
 		return nil
@@ -215,7 +245,7 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 			fmt.Fprint(out, "[y]es, all of these are expected / [o]ne by one / [s]kip / [q]uit: ")
 			if !sc.Scan() {
 				fmt.Fprintln(out)
-				return finishTriage(out, target, accepted, suspicious, skipped, len(items))
+				return finish(accepted, suspicious, skipped)
 			}
 			asking = false
 			switch strings.ToLower(strings.TrimSpace(sc.Text())) {
@@ -229,7 +259,7 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 			case "s", "skip":
 				skipped += len(ds)
 			case "q", "quit":
-				return finishTriage(out, target, accepted, suspicious, skipped, len(items))
+				return finish(accepted, suspicious, skipped)
 			default:
 				fmt.Fprintln(out, "Please answer y, o, s or q.")
 				asking = true
@@ -272,8 +302,10 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 			if h, ok := hints[id]; ok {
 				fmt.Fprintf(out, "(AI suggests %s: %s)\n", h.Recommendation, h.Reason)
 			}
-			if it.Status == store.StatusSuspicious {
+			if it.Status == store.StatusSuspicious && it.DecidedAt.IsZero() {
 				fmt.Fprintln(out, "(Driftkey flagged this as suspicious on its own.)")
+			} else if it.Status == store.StatusSuspicious {
+				fmt.Fprintf(out, "(Marked suspicious by %s.)\n", marker(it))
 			}
 			if gone(it) {
 				fmt.Fprintln(out, "(It was not found on the host in the latest scan; it may have been removed.)")
@@ -281,7 +313,7 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 			fmt.Fprint(out, "[y]es / [n]o, suspicious / [s]kip / [a]ccept all remaining of this kind / [q]uit: ")
 			if !sc.Scan() {
 				fmt.Fprintln(out)
-				return finishTriage(out, target, accepted, suspicious, skipped, len(items))
+				return finish(accepted, suspicious, skipped)
 			}
 			switch strings.ToLower(strings.TrimSpace(sc.Text())) {
 			case "y", "yes":
@@ -305,7 +337,7 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 					return err
 				}
 			case "q", "quit":
-				return finishTriage(out, target, accepted, suspicious, skipped, len(items))
+				return finish(accepted, suspicious, skipped)
 			default:
 				fmt.Fprintln(out, "Please answer y, n, s, a or q.")
 				continue prompt
@@ -313,7 +345,15 @@ func runTriage(ctx context.Context, st *store.Store, target string, in io.Reader
 			break
 		}
 	}
-	return finishTriage(out, target, accepted, suspicious, skipped, len(items))
+	return finish(accepted, suspicious, skipped)
+}
+
+// marker names who marked an item suspicious.
+func marker(it store.Item) string {
+	if it.DecidedBy == "" {
+		return "you"
+	}
+	return it.DecidedBy
 }
 
 func finishTriage(out io.Writer, target string, accepted, suspicious, skipped, total int) error {

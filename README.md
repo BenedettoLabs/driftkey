@@ -144,13 +144,14 @@ summaries and findings are kept.
    installed software is asked about once, by package, before the rest. Decisions are
    saved as you go. `--list` prints what is pending; `--accept-all` accepts everything
    except high-risk items (high and critical findings, and anything flagged suspicious),
-   which you must answer one by one.
+   which you must answer one by one. `--suspicious` goes through what is held as suspicious,
+   also what you marked yourself, for when it turns out to be expected.
 3. **Normal scans.** Once a host has accepted items, later scans are compared with the
    baseline. New items raise N1, S1-S3, A1 or X1 and wait for review; high-risk ones (a new
    cron job, account, SSH key or system service) start `suspicious` and are reported on every
-   scan until you mark them normal or they are gone. Undecided items that disappear leave the
-   review list. Items you marked
-   suspicious keep being reported. Findings you accepted are shown apart as
+   scan until you mark them normal (on the dashboard or with `driftkey triage --suspicious
+   <host>`) or they are gone. Undecided items that disappear leave the review list. Items you
+   marked suspicious keep being reported. Findings you accepted are shown apart as
    "Known/accepted" and are not counted. Accepted items that disappeared are listed as
    removed (informational) and leave the baseline.
 

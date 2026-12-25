@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -54,14 +55,23 @@ func groupID(a store.Alert) string {
 // between reading the alerts and saving a decision on them.
 func (s *Server) undecided(ctx context.Context, hostID int64) (map[string]string, error) {
 	items, err := s.opts.Store.ReviewItems(ctx, hostID)
-	if err != nil {
-		return nil, err
-	}
+	return fingerprints(items), err
+}
+
+// notAccepted is undecided with the items a person marked suspicious, which
+// can still be accepted later.
+func (s *Server) notAccepted(ctx context.Context, hostID int64) (map[string]string, error) {
+	items, err := s.opts.Store.Baseline(ctx, hostID, "", "")
+	items = slices.DeleteFunc(items, func(it store.Item) bool { return it.Status == store.StatusAccepted })
+	return fingerprints(items), err
+}
+
+func fingerprints(items []store.Item) map[string]string {
 	out := make(map[string]string, len(items))
 	for _, it := range items {
 		out[it.Kind+"\x00"+it.Key] = it.Fingerprint()
 	}
-	return out, nil
+	return out
 }
 
 // handleGroupDecision applies one triage decision to the named hosts of an
@@ -101,7 +111,7 @@ func (s *Server) handleGroupDecision(r *http.Request) (int, any) {
 	for _, t := range req.Targets {
 		wanted[t] = true
 		if h, err := s.opts.Store.HostByTarget(r.Context(), t); err == nil {
-			if seen[t], err = s.undecided(r.Context(), h.ID); err != nil {
+			if seen[t], err = s.notAccepted(r.Context(), h.ID); err != nil {
 				return storeError(err)
 			}
 		}

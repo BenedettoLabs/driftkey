@@ -354,7 +354,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 				addDrift(it, nil, store.StatusSuspicious) {
 				f := &drift[len(drift)-1]
 				f.Title = stillPresentTitle(f.Title)
-				f.Detail += " It is held as suspicious (high-risk changes are held automatically, or you marked it), so Driftkey reports it on every scan until it is removed or you mark it as normal with driftkey triage."
+				f.Detail += " It is held as suspicious (high-risk changes are held automatically, or you marked it), so Driftkey reports it on every scan until it is removed or you mark it as normal, on the dashboard or with driftkey triage --suspicious."
 			}
 		}
 		for _, it := range delta.Removed {
