@@ -234,6 +234,8 @@ func For(f checks.Finding) *Guide {
 		g = loggingOffGuide(e)
 	case "L1":
 		g = guessedLoginGuide(e)
+	case "S11":
+		g = hiddenModuleGuide(e)
 	case "S10":
 		g = lockedFilesGuide(e)
 	case "S9":

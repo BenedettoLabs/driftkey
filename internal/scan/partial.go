@@ -41,7 +41,7 @@ var findingNeeds = map[string][]string{
 	"P5": {"processes", "sockets"},
 	"P6": {"processes", "process_memory"}, "P7": {"processes", "process_memory"}, "P8": {"processes", "process_memory"},
 	"P9": {"hidden_processes"}, "P10": {"processes", "packet_sockets"},
-	"S5": {"files"}, "A3": {"suid"}, "S8": {"packages"}, "S9": {"stray_programs"}, "S10": {"immutable"}, "L1": {"logins"}, "L2": {"tracks"}, "L3": {"tracks"},
+	"S5": {"files"}, "A3": {"suid"}, "S8": {"packages"}, "S9": {"stray_programs"}, "S10": {"immutable"}, "S11": {"module_view"}, "L1": {"logins"}, "L2": {"tracks"}, "L3": {"tracks"},
 }
 
 // readableWithoutRoot are the kinds any account can read in full.

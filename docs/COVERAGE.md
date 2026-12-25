@@ -160,6 +160,13 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   names at most 20 of them, and locking one more raises it again. It needs `lsattr` on the host and a file
   system that keeps these settings; without them the scan says so. Someone with root can
   replace `lsattr`, or keep a file in place by other means, such as a read-only mount or a program that writes it again.
+- Hidden kernel modules (S11): `/proc/modules`, `/sys/module` and `/proc/kallsyms` are compared, all as the
+  kernel itself shows them. Most public rootkits leave `/proc/modules` only, and are found. One
+  that removes itself from all three is not, unless it left the mark for outside or unsigned modules behind:
+  that mark stays until the next restart, but a rootkit with kernel rights can clear it. It is also there after an ordinary driver
+  was tried and unloaded, so alone it is medium. Marks for test-stage drivers of the kernel itself, livepatches and
+  errors are not reported. eBPF rootkits are no modules and are not noticed, nor is code patched into the running kernel, nor
+  a kernel without `/sys/module` entries. A module that is loaded and unloaded all the time could look like a difference twice in a row; none did in the tests.
 - Logins (L1, and the logins shown with an incident): read from the systemd journal, or from
   `auth.log`, `secure` or `messages` and the newest rotated copy that is not compressed, for the
   last 7 days. Only OpenSSH is read, not Dropbear, nor console logins, `su` or other services.

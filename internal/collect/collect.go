@@ -45,6 +45,9 @@ type Facts struct {
 	Files       []WatchedFile `json:"files"`
 	Modules     []Module      `json:"modules"`
 	SUID        []SUIDFile    `json:"suid"`
+	// ModuleView is where the kernel's lists of modules differ, and its taint
+	// flags; nil when they could not be compared.
+	ModuleView *ModuleView `json:"module_view,omitempty"`
 	// ProcMem lists what is odd about processes' memory and environment.
 	ProcMem []ProcAnomaly `json:"proc_memory,omitempty"`
 	// HiddenProcs lists signs of processes kept out of the process list.
@@ -126,6 +129,7 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 	step("tracks", func() (err error) { f.Tracks, err = Tracks(ctx, t); return })
 	step("immutable", func() (err error) { f.Immutable, err = ImmutableFiles(ctx, t); return })
 	step("modules", func() (err error) { f.Modules, err = Modules(ctx, t); return })
+	step("module_view", func() (err error) { f.ModuleView, err = CompareModules(ctx, t); return })
 	step("process_memory", func() (err error) {
 		if o.SkipProcessMemory {
 			return errSkipped
