@@ -365,7 +365,7 @@ func TestHTMLReport(t *testing.T) {
 				t.Errorf("%s holds %q", name, bad)
 			}
 		}
-		for _, want := range []string{"not verified yet", "had no root access", "[REDACTED", "203.0.113[.]9", "What to do"} {
+		for _, want := range []string{"not verified yet", "no root access", "[REDACTED", "203.0.113[.]9", "What to do"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("%s misses %q", name, want)
 			}
@@ -423,10 +423,13 @@ func TestHTMLNamesWhatWasNotChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(b)
-	for _, want := range []string{"failed or was skipped: suid: skipped by your settings", "failed: connection refused", "No follow-up checks have been run", "-p 4321"} {
+	for _, want := range []string{"turned off in the settings, so a planted one would not show", "the latest scan attempt failed", "No follow-up checks have been run", "-p 4321"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("misses %q", want)
 		}
+	}
+	if strings.Contains(s, "connection refused") {
+		t.Error("shows raw error text")
 	}
 	if strings.Contains(s, "no root access") {
 		t.Error("says a root scan had no root")

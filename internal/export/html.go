@@ -115,35 +115,18 @@ func (p *pack) notChecked(in report.IncidentInput) ([]string, error) {
 	var out []string
 	add := func(format string, a ...any) { out = append(out, fmt.Sprintf(format, a...)) }
 	for _, target := range in.Incident.Hosts {
-		h, err := p.st.HostByTarget(p.ctx, target)
-		if errors.Is(err, store.ErrNotFound) {
+		if _, err := p.st.HostByTarget(p.ctx, target); errors.Is(err, store.ErrNotFound) {
 			add("%s: the host is no longer in Driftkey, so what its scans missed is not known.", target)
-			continue
-		}
-		if err != nil {
+		} else if err != nil {
 			return nil, err
 		}
-		scans, err := p.st.HostScans(p.ctx, h.ID, 20)
-		if err != nil {
-			return nil, err
+	}
+	for _, g := range in.NotChecked {
+		hosts := strings.Join(g.Hosts, ", ")
+		if g.MoreHosts > 0 {
+			hosts += fmt.Sprintf(" and %d more", g.MoreHosts)
 		}
-		i := slices.IndexFunc(scans, func(s store.ScanRecord) bool { return s.Status != store.ScanError })
-		if len(scans) > 0 && i != 0 {
-			add("%s: the latest attempt to scan it (%s) failed: %s", target, scans[0].StartedAt.UTC().Format("2006-01-02 15:04 UTC"), scans[0].Error)
-		}
-		if i < 0 {
-			add("%s: no recent scan of it succeeded.", target)
-			continue
-		}
-		var sum struct {
-			Root bool `json:"root"`
-		}
-		if json.Unmarshal(scans[i].Summary, &sum) != nil || !sum.Root {
-			add("%s: the latest scan had no root access, so it missed most of what other accounts run and many files.", target)
-		}
-		for _, e := range scans[i].Errors {
-			add("%s: in the latest scan this step failed or was skipped: %s", target, e)
-		}
+		add("%s: %s.", hosts, g.What)
 	}
 	for _, h := range in.Logins {
 		if h.Note != "" && h.LogFrom.IsZero() {

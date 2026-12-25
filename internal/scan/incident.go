@@ -229,7 +229,7 @@ func caseInput(ctx context.Context, st *store.Store, inc incident.Incident, scop
 		return none, err
 	}
 	if in.NotChecked, err = GapsOn(ctx, st, inc.Hosts, at); err != nil {
-		return "", err
+		return none, err
 	}
 	inv, err := LoadInvestigation(ctx, st, "", scope)
 	if err != nil {
