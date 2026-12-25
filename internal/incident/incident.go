@@ -184,7 +184,7 @@ func oddPath(p string) bool {
 // usualDot are hidden names every home directory has; they say nothing.
 var usualDot = map[string]bool{
 	".ssh": true, ".config": true, ".cache": true, ".local": true, ".profile": true, ".bashrc": true,
-	".bash_profile": true, ".bash_login": true, ".bash_logout": true, ".zshrc": true, ".zprofile": true,
+	".bash_profile": true, ".bash_login": true, ".bash_logout": true, ".bash_aliases": true, ".zshrc": true, ".zprofile": true,
 	".gnupg": true, ".well-known": true, ".npm": true, ".git": true,
 }
 
@@ -272,6 +272,7 @@ func Clues(s Signal) []Clue {
 	case "finding":
 		program(ev["exe"])
 		program(ev["parent_exe"])
+		file(ev["script"])
 		file(ev["file"])
 		file(ev["path"])
 		file(ev["cwd"])

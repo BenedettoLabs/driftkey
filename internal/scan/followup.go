@@ -552,7 +552,7 @@ func allowedArgs(inc incident.Incident) map[string]map[string][]string {
 	for _, e := range inc.Events {
 		add := addFor(out, e.Target)
 		ev := e.Evidence
-		for _, k := range []string{"exe", "parent_exe", "file", "path", "source", "home"} {
+		for _, k := range []string{"exe", "script", "parent_exe", "file", "path", "source", "home"} {
 			p := strings.TrimSuffix(ev[k], " (deleted)")
 			add(transport.ArgPath, p)
 			add(transport.ArgDir, parentDir(p))
@@ -704,6 +704,11 @@ func ruleProposals(inc incident.Incident, allowed map[string]map[string][]string
 			add(h, "process_detail", ev["pid"], "Shows what started this process and what it has open.")
 			if ev["connection"] != "" || strings.HasPrefix(r.Kind, "P5") {
 				add(h, "process_connections", ev["pid"], "Shows who the process is talking to.")
+			}
+			if script := ev["script"]; script != "" {
+				add(h, "file_info", script, "Shows when the script changed and who owns it.")
+				add(h, "file_head", script, "Shows what the script does.")
+				break // the program is an ordinary interpreter
 			}
 			add(h, "file_info", exe, "Shows whether the program file is still there, its hash, and who owns it.")
 			add(h, "package_owner", exe, "A program no package owns was put there by hand.")

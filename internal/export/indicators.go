@@ -27,7 +27,7 @@ type Indicator struct {
 
 // Evidence fields that hold one value, and what each value is.
 var evidenceTypes = map[string]string{
-	"exe": sweep.TypePath, "parent_exe": sweep.TypePath, "file": sweep.TypePath, "path": sweep.TypePath,
+	"exe": sweep.TypePath, "parent_exe": sweep.TypePath, "file": sweep.TypePath, "path": sweep.TypePath, "script": sweep.TypePath,
 	"cwd": sweep.TypePath, "source": sweep.TypePath, "sha256": sweep.TypeSHA256,
 	"fingerprint": sweep.TypeSSHKey, "user": sweep.TypeName, "name": sweep.TypeName,
 	"process": sweep.TypeName, "comm": sweep.TypeName,
