@@ -40,6 +40,16 @@ func importedError(ctx context.Context, st *store.Store, name string) error {
 	return ErrImported
 }
 
+// sameName is ErrNeedName for a file that names a host imported before. A
+// hacked host can write any name, and would change that one's baseline.
+type sameName string
+
+func (n sameName) Error() string {
+	return fmt.Sprintf("the file says it is from %[1]s, which you already have, but a file can say anything; if it is from that server, give the host the name %[1]s yourself", string(n))
+}
+
+func (sameName) Unwrap() error { return ErrNeedName }
+
 // ImportOptions configures an import.
 type ImportOptions struct {
 	Store *store.Store
@@ -88,11 +98,18 @@ func Import(ctx context.Context, r io.Reader, o ImportOptions) (res *Result, not
 		if err := o.Store.RoomFor(ctx, target); err != nil {
 			return nil, nil, err
 		}
-		if h, err := o.Store.HostByTarget(ctx, target); err == nil && !at.After(h.LastScanAt) {
+		h, err := o.Store.HostByTarget(ctx, target)
+		switch hostname := t.OS().Hostname; {
+		case errors.Is(err, store.ErrNotFound):
+		case err != nil:
+			return nil, nil, err
+		case !at.After(h.LastScanAt):
 			return nil, nil, fmt.Errorf("the file was collected at %s, and %s already has data from %s; import only newer files, or give another name if this is another host",
 				stamp, target, h.LastScanAt.UTC().Format("2006-01-02 15:04 UTC"))
-		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return nil, nil, err
+		case strings.TrimSpace(o.Name) == "":
+			return nil, nil, sameName(strings.TrimPrefix(target, transport.ImportPrefix))
+		case h.Hostname != "" && h.Hostname != hostname:
+			notes = append(notes, fmt.Sprintf("The host name in this file is %q, and in the one before it was %q. Make sure that both are from the same server.", hostname, h.Hostname))
 		}
 	}
 	if c.OtherScripts {

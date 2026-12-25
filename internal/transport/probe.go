@@ -28,10 +28,11 @@ func Probe(ctx context.Context, t Transport) ProbeResult {
 	return r
 }
 
-// printable bounds text from a target and drops control characters.
+// printable bounds text from a target and drops control characters and marks
+// that reorder text on screen.
 func printable(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
 			return -1
 		}
 		return r

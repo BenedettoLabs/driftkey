@@ -73,7 +73,7 @@ func TestImport(t *testing.T) {
 		}
 	}
 	// A newer one is compared with the first.
-	res, err = in(now, "web01", twoUsers+"eve:x:0:0::/:/bin/sh\n", "")
+	res, err = in(now, "web01", twoUsers+"eve:x:0:0::/:/bin/sh\n", "web01")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +92,33 @@ func TestImport(t *testing.T) {
 	}
 	if res, err := in(now, "localhost", twoUsers, "file:db"); err != nil || res.Target != "file:db" {
 		t.Errorf("given name: %v", err)
+	}
+}
+
+// A hacked host picks the host name in its file. It must not get into the
+// baseline of another host without the person saying so.
+func TestImportNameOfAnotherHost(t *testing.T) {
+	ctx, st := context.Background(), importStore(t)
+	now := time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
+	in := func(at time.Time, host, name string) ([]string, error) {
+		_, notes, err := Import(ctx, strings.NewReader(collectedFile(at, host, twoUsers)), ImportOptions{Store: st, Name: name, Now: now})
+		return notes, err
+	}
+	if _, err := in(now.Add(-time.Hour), "db01", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := in(now.Add(-time.Minute), "db01", ""); !errors.Is(err, ErrNeedName) || !strings.Contains(err.Error(), "db01") {
+		t.Errorf("err = %v", err)
+	}
+	if h, _ := st.HostByTarget(ctx, "file:db01"); !h.LastScanAt.Equal(now.Add(-time.Hour)) {
+		t.Error("the file of another host was taken")
+	}
+	// Said by the person it is fine, with a note when the host names differ.
+	if notes, err := in(now.Add(-time.Minute), "db01", "db01"); err != nil || strings.Contains(strings.Join(notes, " "), "host name") {
+		t.Errorf("%v, %v", notes, err)
+	}
+	if notes, err := in(now, "web02", "db01"); err != nil || !strings.Contains(strings.Join(notes, " "), "web02") {
+		t.Errorf("%v, %v", notes, err)
 	}
 }
 
