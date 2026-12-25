@@ -299,8 +299,15 @@ most likely happened, how it spread and what to check first.
 incident report in Markdown to complete and share: summary, affected hosts, timeline,
 defanged indicators, next steps, open questions and evidence, with secrets masked.
 
+`driftkey incidents --html <id>` or `--html-host <target>` (or **Download report (HTML)**)
+writes one page to read, print or send to someone who does not have Driftkey: a verdict that
+claims no more than Driftkey knows, the hosts, the AI story if there is one (marked as advice),
+timeline, findings with ATT&CK techniques, what to do, follow-up checks, indicators, and what
+was not checked. It has no scripts, links or images. The masking, `--full` and `-o` rules of
+the export below apply; the dashboard's download is always masked.
+
 `driftkey incidents --export <id>` (or **Download case**) writes one zip to hand to another
-team or attach to a ticket: the report, the incident as JSON, the output of each follow-up
+team or attach to a ticket: the report (Markdown and HTML), the incident as JSON, the output of each follow-up
 check, the stored facts of the involved hosts, `indicators.csv` (which `driftkey sweep
 --file` reads), an ATT&CK Navigator layer and `SHA256SUMS`. Passwords, tokens and keys are
 masked, by pattern, unless you add `--full` (or choose the full download). A closed incident

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/incident"
 	"github.com/BenedettoLabs/driftkey/internal/store"
@@ -31,10 +30,4 @@ func HostCase(ctx context.Context, st *store.Store, target string) (incident.Inc
 		return incident.Incident{}, fmt.Errorf("%w: %q has no current alerts or unreviewed changes", ErrNoHostCase, target)
 	}
 	return inc, nil
-}
-
-// HostReportAt is the draft report of a host case, with the follow-up
-// checks run on the host.
-func HostReportAt(ctx context.Context, st *store.Store, inc incident.Incident, version string, redact bool, at time.Time) (string, error) {
-	return caseReport(ctx, st, inc, HostScope(inc.Hosts[0]), version, redact, "", "", at, true)
 }
