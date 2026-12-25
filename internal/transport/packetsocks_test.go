@@ -3,7 +3,6 @@ package transport
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -28,10 +27,13 @@ func TestPacketSocketsScript(t *testing.T) {
 printf "p_raw 0 0 [2048]:ino:51 * ino:51 sk:2\n\tbpf filter (2): 0x15 0 1 443, 0x02 0 0 21139,\np_dgr 0 0 x * ino:52\n"`)
 	tool("stat", `for a; do :; done; case $a in */8/root) echo 1:9;; *) echo 1:2;; esac`)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	// By its path: the busybox shell would take its own.
+	script := strings.ReplaceAll(packetSocketsScript, "stat -L", filepath.Join(bin, "stat")+" -L")
 
 	const packetHead = "sk               RefCnt Type Proto  Iface R Rmem   User   Inode\n"
 	const rawHead = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops\n"
 	write(t, root+"/proc/self/status", "Name:\tsh\nUid:\t0\t0\t0\t0\n")
+	write(t, root+"/proc/self/fd/0", "")
 	write(t, root+"/proc/7/net/packet", packetHead+
 		"0000000000000000 3      3    0003   2     1 0      0      50 \n0000000000000000 3      3    0800   2     1 0      0      51 \n"+
 		"0000000000000000 3      2    0806   2     1 0      0      52 \n0000000000000000 3      2    0806   2     1 0      0      0 \ngarbage\n")
@@ -56,7 +58,7 @@ printf "p_raw 0 0 [2048]:ino:51 * ino:51 sk:2\n\tbpf filter (2): 0x15 0 1 443, 0
 	link("/x\n/proc/8/fd:\nlrwx 1 0 0 64 Dec 25 3 -> socket:[50]", "/proc/9/fd/3")
 
 	write(t, root+"/sys/module/af_packet_diag/refcnt", "0\n")
-	runScript(t, packetSocketsScript, root, []string{"/proc/", "/sys/", "/lib/modules/"}, func(t *testing.T, out string) {
+	runScript(t, script, root, []string{"/proc/", "/sys/", "/lib/modules/"}, func(t *testing.T, out string) {
 		for _, w := range []string{
 			"sock\tpacket\t0003\t3\t1\t7\thost\t-\tsni ff\t/tmp/sniff (deleted)\n",
 			"sock\tpacket\t0800\t2\t-\t7\t", "sock\traw\t06\t-\t-\t7\t", "sock\traw\t3A\t-\t-\t7\t",
@@ -64,14 +66,10 @@ printf "p_raw 0 0 [2048]:ino:51 * ino:51 sk:2\n\tbpf filter (2): 0x15 0 1 443, 0
 			"sock\tpacket\t0806\t-\t-\t0\thost\t-\t\t\n", // nobody holds it
 		} {
 			if !strings.Contains(out, w) {
-				t.Errorf("missing %q", w)
+				t.Errorf("missing %q in %q", w, out)
 			}
 		}
-		want := 6
-		if runtime.GOOS == "darwin" {
-			want = 7 // its ls prints new lines in names as they are: one holder too many, none lost
-		}
-		if strings.Count(out, "sock\t") != want || !strings.HasSuffix(out, "\n#END\n") {
+		if strings.Count(out, "sock\t") != 6 || !strings.HasSuffix(out, "\n#END\n") {
 			t.Errorf("got %q", out)
 		}
 	})
@@ -80,7 +78,7 @@ printf "p_raw 0 0 [2048]:ino:51 * ino:51 sk:2\n\tbpf filter (2): 0x15 0 1 443, 0
 	if err := os.RemoveAll(root + "/sys"); err != nil {
 		t.Fatal(err)
 	}
-	runScript(t, packetSocketsScript, root, []string{"/proc/", "/sys/", "/lib/modules/"}, func(t *testing.T, out string) {
+	runScript(t, script, root, []string{"/proc/", "/sys/", "/lib/modules/"}, func(t *testing.T, out string) {
 		if !strings.Contains(out, "sock\tpacket\t0003\t-\t-\t7\t") {
 			t.Errorf("got %q", out)
 		}
@@ -88,7 +86,7 @@ printf "p_raw 0 0 [2048]:ino:51 * ino:51 sk:2\n\tbpf filter (2): 0x15 0 1 443, 0
 
 	// Without root, a socket nobody seems to hold says nothing.
 	write(t, root+"/proc/self/status", "Name:\tsh\nUid:\t1000\t1000\t1000\t1000\n")
-	runScript(t, packetSocketsScript, root, []string{"/proc/"}, func(t *testing.T, out string) {
+	runScript(t, script, root, []string{"/proc/"}, func(t *testing.T, out string) {
 		if !strings.HasPrefix(out, "#SKIP root\n") || strings.Contains(out, "\t0806\t") {
 			t.Errorf("got %q", out)
 		}
