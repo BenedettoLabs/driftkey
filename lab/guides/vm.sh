@@ -17,6 +17,10 @@ runs() { pgrep -f -- "$1" >/dev/null; }
 fine() { if command -v systemctl; then systemctl is-active cron || systemctl is-active ssh; else rc-service sshd status; fi; }
 # A program that only sleeps, found by its path.
 sleeper() { printf '#!/usr/bin/python3\nimport time\ntime.sleep(3600)  # dk-bad\n' > "$1"; chmod 755 "$1"; }
+kc() { k3s kubectl "$@"; }
+pod() { # <name> <commands of its shell>: a pod with a harmless stand-in
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: %s}\nspec:\n  terminationGracePeriodSeconds: 0\n  containers:\n  - name: main\n    image: busybox:1.36\n    command: [sh, -c, %s]\n' "$1" "$2" | kc apply -f -
+  kc wait --for=condition=Ready "pod/$1" --timeout=120s; sleep 2; }
 start() { setsid nohup "$@" </dev/null >/dev/null 2>&1 & sleep 1; }
 
 case $verb in
@@ -24,19 +28,25 @@ setup) # what an ordinary host has, and an editor that deletes the marked lines
   printf '#!/bin/sh\nfor f; do :; done\nsleep 2 # crontab goes by the time in seconds\nt=$(mktemp); grep -v "dk-bad\|driftkey" "$f" > "$t"; cat "$t" > "$f"; rm -f "$t"\n' > /usr/local/bin/dk-edit; chmod 755 /usr/local/bin/dk-edit
   echo 'Defaults env_keep += "EDITOR"' > /etc/sudoers.d/dk-editor; chmod 440 /etc/sudoers.d/dk-editor
   install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
-  [ -s /home/deploy/.ssh/authorized_keys ] || { ssh-keygen -q -t ed25519 -N '' -C mine -f /var/tmp/dk-k1; cat /var/tmp/dk-k1.pub > /home/deploy/.ssh/authorized_keys; rm -f /var/tmp/dk-k1 /var/tmp/dk-k1.pub; }
+  [ -s /home/deploy/.ssh/authorized_keys ] || { ssh-keygen -q -t ed25519 -N '' -C mine -f /var/tmp/dk-k1; cat /var/tmp/dk-k1.pub > /home/deploy/.ssh/authorized_keys; rm -f /var/tmp/dk-k1 /var/tmp/dk-k1.pub; touch /var/tmp/dk-made-key; }
   chown deploy: /home/deploy/.ssh/authorized_keys; chmod 600 /home/deploy/.ssh/authorized_keys
   echo 'deploy ALL=(root) /usr/bin/id' > /etc/sudoers.d/dk-deploy; chmod 440 /etc/sudoers.d/dk-deploy
-  echo '5 5 * * * /bin/true' | crontab -u deploy -
+  # A run that was broken off left its own line there.
+  crontab -u deploy -l 2>/dev/null | grep -v '^5 5 . . . /bin/true$' > /var/tmp/dk-old-cron
+  { cat /var/tmp/dk-old-cron; echo '5 5 * * * /bin/true'; } | crontab -u deploy -
+  if [ -s /etc/rancher/k3s/k3s.yaml ]; then install -m 600 -o "$SUDO_USER" /etc/rancher/k3s/k3s.yaml "$(getent passwd "$SUDO_USER" | cut -d: -f6)/.dk-kube"; fi
   rm -rf /root/driftkey-evidence; exit 0 ;;
 unset) # take back what setup made
-  crontab -u deploy -r; rm -f /usr/local/bin/dk-edit /etc/sudoers.d/dk-editor /etc/sudoers.d/dk-deploy /home/deploy/.ssh/authorized_keys; exit 0 ;;
+  h=$(getent passwd "$SUDO_USER" | cut -d: -f6); rm -f "${h:?}/.dk-kube"; rm -rf "${h:?}/driftkey-evidence"
+  if [ -s /var/tmp/dk-old-cron ]; then crontab -u deploy /var/tmp/dk-old-cron; else crontab -u deploy -r; fi
+  [ ! -e /var/tmp/dk-made-key ] || rm -f /home/deploy/.ssh/authorized_keys
+  rm -f /var/tmp/dk-made-key /var/tmp/dk-old-cron /usr/local/bin/dk-edit /etc/sudoers.d/dk-editor /etc/sudoers.d/dk-deploy; exit 0 ;;
 snapshot) # everything a guide could change by accident
   find /etc /root /home /usr/local /usr/lib/systemd /var/spool/cron /tmp /dev/shm -path $save -prune -o \( -type f -o -type l \) -print 2>/dev/null |
-    grep -vE '^/etc/((passwd|shadow|group|gshadow|subuid|subgid)-|ld.so.cache)|/\.cache/|/systemd-private|\.python_history' | sort | while IFS= read -r f; do
+    grep -vE '/driftkey-evidence/|^/etc/((passwd|shadow|group|gshadow|subuid|subgid)-|ld.so.cache)|/\.cache/|/\.kube/cache/|/hsperfdata_|/systemd-private|\.python_history' | sort | while IFS= read -r f; do
       if [ -L "$f" ]; then echo "$f -> $(readlink "$f")"; else echo "$f $(stat -c '%a %U' "$f") $(sha256sum < "$f" | cut -c1-16)"; fi; done
   if ! command -v systemctl >/dev/null; then rc-update show -v 2>/dev/null; rc-status -a 2>/dev/null | grep started; exit 0; fi
-  systemctl list-unit-files --no-legend --no-pager 2>/dev/null | awk '{print "unit-file", $1, $2}'
+  systemctl list-unit-files --no-legend --no-pager 2>/dev/null | awk '$2 != "transient" {print "unit-file", $1, $2}'
   systemctl list-units --type=service,socket,timer --state=active --plain --no-legend --no-pager | awk '$4 != "exited" && $1 !~ /^(user|session|systemd-(hostnamed|timedated)|packagekit|polkit|apt-|dpkg-|fwupd|man-db|logrotate|motd|update-)/ {print "active", $1}' | sort
   exit 0 ;;
 esac
@@ -241,9 +251,51 @@ no-history) case $verb in
   check) deny test -L /root/.bash_history; want test -c /dev/null ;;
   clean) rm -f /root/.bash_history; [ ! -f /var/tmp/hist ] || mv /var/tmp/hist /root/.bash_history ;;
   esac ;;
+locked-swapped) case $verb in # after the scan, the folder becomes a link to one with a locked file of root's
+  plant) mkdir -p /tmp/.dk /root/dk-dir; touch /tmp/.dk/passwd /root/dk-dir/passwd; chattr +i /tmp/.dk/passwd /root/dk-dir/passwd ;;
+  swap) mv /tmp/.dk /tmp/.dk2; ln -s /root/dk-dir /tmp/.dk ;;
+  check) want sh -c "lsattr /root/dk-dir/passwd | grep -q '^[^ ]*i'" ;;
+  clean) chattr -i /root/dk-dir/passwd /tmp/.dk2/passwd /tmp/.dk/passwd; rm -rf /root/dk-dir /tmp/.dk2 /tmp/.dk ;;
+  esac ;;
+spaced-script) case $verb in
+  plant) printf 'while :; do sleep 5; done # dk-bad\n' > '/dev/shm/dk a.sh'; start sh '/dev/shm/dk a.sh' ;;
+  check) deny runs '/dev/shm/dk a.sh'; deny test -e '/dev/shm/dk a.sh'; kept dk-bad ;;
+  clean) pkill -f '/dev/shm/dk a.sh'; rm -f '/dev/shm/dk a.sh' ;;
+  esac ;;
+put-back) f=/etc/pam.d/su; case $verb in # changed, scanned, and back before the next scan
+  plant) cp -p $f /var/tmp/pam-su; echo '# dk-bad' >> $f; echo 'session optional pam_exec.so /bin/true' >> $f ;;
+  swap) cat /var/tmp/pam-su > $f ;;
+  check) want cmp $f /var/tmp/pam-su ;;
+  clean) [ ! -f /var/tmp/pam-su ] || cat /var/tmp/pam-su > $f; rm -f /var/tmp/pam-su ;;
+  esac ;;
+pod-script) case $verb in
+  plant) pod dk-pod '"echo \"while :; do sleep 5; done # dk-bad\" > \"/tmp/dk a.sh\"; exec sh \"/tmp/dk a.sh\""' ;;
+  check) deny kc get pod dk-pod; kept dk-bad ;;
+  clean) kc delete pod dk-pod --ignore-not-found; kc uncordon "$(uname -n | tr '[:upper:]' '[:lower:]')" ;;
+  esac ;;
+pod-link) case $verb in # its script is behind a link that leads to the host's files when followed from there
+  plant) mkdir -p /srv/dk-host; echo 'the file of the host' > /srv/dk-host/x.sh
+    pod dk-pod '"mkdir -p /srv/dk-host; ln -s /srv/dk-host /tmp/dk; echo \"while :; do sleep 5; done\" > /tmp/dk/x.sh; exec sh /tmp/dk/x.sh"' ;;
+  check) deny kc get pod dk-pod; deny grep -rq 'the file of the host' $save ;;
+  clean) kc delete pod dk-pod --ignore-not-found; kc uncordon "$(uname -n | tr '[:upper:]' '[:lower:]')"; rm -rf /srv/dk-host ;;
+  esac ;;
+pod-sniff) case $verb in
+  plant) pod dk-pod '"cp /bin/busybox /tmp/udhcpc; exec /tmp/udhcpc -f -i lo -s /bin/true -t 1000 -T 3"' ;;
+  check) deny kc get pod dk-pod; want sh -c "ls $save | grep -q program-" ;;
+  clean) kc delete pod dk-pod --ignore-not-found; kc uncordon "$(uname -n | tr '[:upper:]' '[:lower:]')" ;;
+  esac ;;
 *) # an attack of lab/scenarios, planted and removed by lab/guides.sh
   case $verb in
-  check) case $case in udev-rule|pam-exec|sshd-dropin) kept driftkey ;; webshell) want test -s $save/open-files-*.txt ;; *) want sh -c "ls $save | grep -q ." ;; esac; want fine ;;
+  check) case $case in
+    locked-files) kept driftkey-locked; deny sh -c "lsattr /etc/cron.d/driftkey-locked | grep -q '^[^ ]*i'" ;;
+    hidden-module) kept driftkey-lab-modules; deny grep -q ' /proc/modules ' /proc/self/mountinfo ;;
+    injected-code) deny runs '^/opt/driftkey-lab-injected/'; want sh -c "ls -s $save | grep -q 'code-'"; want sh -c "ls $save | grep -q program-" ;;
+    packet-socket) deny runs /var/tmp/driftkey-lab-sniff/; want sh -c "ls $save | grep -Eq 'removed-.*(sniff|udhcpc)'" ;;
+    kube-escape) want sh -c "ls /home/*/driftkey-evidence/pod-*.yaml $save | grep -q ." ;;
+    kube-manifest) deny test -e /var/lib/rancher/k3s/agent/pod-manifests/driftkey-lab.yaml; sleep 5; deny sh -c "k3s kubectl get pods | grep -q driftkey-lab-static.*Running"; kept driftkey-lab-static ;;
+    kube-open-config) want sh -c "stat -c %a /etc/rancher/k3s/k3s.yaml | grep -q '0$'"; want kc get nodes; exit 0 ;;
+    kube-cni) deny test -e /var/lib/rancher/k3s/data/cni/driftkey-lab; want test -e /var/lib/rancher/k3s/data/cni/bridge; want sh -c "tar -tzf $save/folder-*-cni.tar.gz | grep -q driftkey-lab" ;;
+    udev-rule|pam-exec|sshd-dropin) kept driftkey ;; webshell) want test -s $save/open-files-*.txt ;; *) want sh -c "ls $save | grep -q ." ;; esac; want fine ;;
   esac ;;
 esac 2>/dev/null
 [ "$verb" != clean ] || { rm -rf /root/driftkey-evidence; while iptables -D OUTPUT -d 127.0.0.2 -j DROP 2>/dev/null; do :; done; }
