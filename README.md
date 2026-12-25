@@ -349,6 +349,15 @@ result revealed, so text an attacker plants cannot steer it elsewhere. Files tha
 secrets (private keys, shadow, cloud credentials) are never read, and links are not followed.
 Every command and its output is saved with the investigation.
 
+### Questions on an incident or a host
+
+An incident and a host's page each have a question box: "Could this be our backup job?" The AI
+answers from the records of that incident or host only and shows which ones it used. If a
+read-only follow-up check would settle it, you can propose it from there, and it waits for your
+approval like any other. Your own assistant does the same with `get_case_records`,
+`save_case_answer` and `propose_checks`. The answer can be wrong, and a job called "backup" is
+not proof of one.
+
 ### Ask your fleet
 
 Ask about every scanned host in plain words. There are two ways, and every question and
@@ -434,7 +443,7 @@ front ends. Run `driftkey mcp --setup` for the settings to paste into your clien
   on this computer only, and every request needs the token from the token file.
 
 The tools only read: `fleet_overview`, `get_briefing`, `list_hosts`, `get_host`, `search_fleet` (the same
-structured search the built-in AI uses), `sweep_indicators`, `get_threat_report`, `hunt_report`, `list_incidents`, `get_incident`,
+structured search the built-in AI uses), `sweep_indicators`, `get_threat_report`, `hunt_report`, `list_incidents`, `get_incident`, `get_case_records`,
 `incident_report`, `case_indicators`, `available_checks` and `get_check_results`. Nothing runs on a host and nothing changes.
 
 An assistant can also **propose** follow-up checks with `propose_checks` (for example,
@@ -448,7 +457,8 @@ assistant. After checks run, the assistant reads the results with `get_check_res
 It can post everything the built-in AI would show, to the same place and credited to it:
 incident stories (`save_incident_story`), verdicts on check results (`save_check_review`),
 host descriptions (`save_host_profile`), triage hints (`save_triage`), what a hunt found
-(`save_hunt_summary`) and the briefing's summary (`save_briefing`). Hints decide nothing.
+(`save_hunt_summary`), the briefing's summary (`save_briefing`) and answers to questions on an
+incident or host (`save_case_answer`). Hints decide nothing.
 
 The dashboard's **AI in Driftkey** setting (top right) picks what you see: the built-in
 AI, your own assistant, or both. With your own assistant chosen, Driftkey does not call

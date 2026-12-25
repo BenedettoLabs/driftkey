@@ -63,7 +63,7 @@ With every call, pass "question" (the person's request in their words) and "thre
 
 Follow-up checks: Driftkey can run a fixed catalog of read-only checks on a host to look closer at an alert (file details, process details, logins, service logs). You cannot run them. When a closer look would help, call available_checks for the incident or host, then propose_checks; they wait in the dashboard for the person to approve, and the results appear there. Once the person has run them, read the results with get_check_results.
 
-Posting results: the person reads your work on the page it is about, so post it there. After explaining an incident, save_incident_story. After reading check results, save_check_review (it sets the verdict shown on the incident). After describing what a host is for, save_host_profile. After triaging a host's alerts and waiting items, save_triage. After hunting for a threat report, save_hunt_summary. After summing up get_briefing, save_briefing. These are advice only; the person makes every decision.
+Posting results: the person reads your work on the page it is about, so post it there. After explaining an incident, save_incident_story. After reading check results, save_check_review (it sets the verdict shown on the incident). After describing what a host is for, save_host_profile. After triaging a host's alerts and waiting items, save_triage. After hunting for a threat report, save_hunt_summary. After summing up get_briefing, save_briefing. After answering a question about one incident or host (get_case_records), save_case_answer instead of save_answer. These are advice only; the person makes every decision.
 
 "not_checked" in a result is what the scans could not see. Never call a host clean, and name those gaps when they matter to the answer.
 
@@ -133,6 +133,8 @@ func New(o Options) *mcp.Server {
 		Description: "A draft incident report in Markdown for one incident: summary, hosts, timeline, defanged indicators, next steps and open questions. For a person to complete and share."}, h.incidentReport)
 	add(h, s, &mcp.Tool{Name: "case_indicators", Title: "Case summary and indicators", Annotations: read,
 		Description: caseDescription}, h.caseIndicators)
+	add(h, s, &mcp.Tool{Name: "get_case_records", Title: "Records for a question on a case", Annotations: read,
+		Description: "For a question about one incident or one host, such as \"could this be our backup job?\": the records that bear on it, each with an ID (alerts and changes, check results, what the hosts are known to have, logins). Answer from these records only, then post the answer with save_case_answer. If a read-only check would settle it, propose it with propose_checks."}, h.caseRecords)
 	add(h, s, &mcp.Tool{Name: "available_checks", Title: "Follow-up checks for a case", Annotations: read,
 		Description: "The read-only follow-up checks Driftkey can run on a host (file details, process details, account logins, service logs and more) and, per host of an incident or of one host's alerts, the arguments each may take. Use before propose_checks."}, h.availableChecks)
 	if !o.ReadOnly {
@@ -156,6 +158,9 @@ func New(o Options) *mcp.Server {
 			Description: "Post your advice on a host's open alerts and the items waiting for review. It shows as hints beside them; it decides nothing."}, h.saveTriage)
 	}
 	if !o.ReadOnly {
+		add(h, s, &mcp.Tool{Name: scan.CaseSaveTool, Title: "Post an answer about a case",
+			Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: new(bool)},
+			Description: "Post your answer to a question about one incident or one host to its Questions box in the dashboard, credited to you, with the IDs of the records it rests on. Call get_case_records first."}, h.saveCaseAnswer)
 		add(h, s, &mcp.Tool{Name: "save_briefing", Title: "Post the briefing's summary",
 			Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: new(bool)},
 			Description: "Post your summary of get_briefing to the top of the briefing on the dashboard's start page, credited to you. At most 4 short sentences, using only what the briefing says."}, h.saveBriefing)

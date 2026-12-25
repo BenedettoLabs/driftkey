@@ -50,6 +50,7 @@ func TestAIMode(t *testing.T) {
 		{"POST", "/api/ask", `{"question":"which hosts listen on 22?"}`},
 		{"POST", "/api/hosts/web/profile", `{}`},
 		{"POST", "/api/briefing/summary", `{}`},
+		{"POST", "/api/questions", `{"host":"web","question":"what is port 22?"}`},
 	} {
 		if rec := do(t, h, c[0], c[1], s.Token(), testAddr, c[2]); rec.Code != 400 {
 			t.Errorf("%s = %d %s", c[1], rec.Code, rec.Body.String())

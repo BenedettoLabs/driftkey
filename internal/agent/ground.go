@@ -132,8 +132,3 @@ func hasWord(doc, w string) bool {
 		from = start + 1
 	}
 }
-
-// mentions reports whether a sentence names a host. Case is ignored.
-func mentions(sentence, host string) bool {
-	return host != "" && hasWord(strings.ToLower(sentence), strings.ToLower(host))
-}

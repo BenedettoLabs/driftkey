@@ -2,7 +2,7 @@
   'use strict';
 
   var TOKEN_KEY = 'driftkey-token';
-  var PROP_ATTRS = ['value', 'checked', 'disabled', 'type', 'placeholder', 'hidden', 'open', 'selected'];
+  var PROP_ATTRS = ['value', 'checked', 'disabled', 'type', 'placeholder', 'hidden', 'open', 'selected', 'rows'];
   var SAFE_ATTRS = ['title', 'role', 'id', 'for', 'name', 'autocomplete', 'spellcheck', 'scope', 'colspan', 'tabindex', 'data-tab', 'min', 'max'];
 
   // ---------- helpers ----------
@@ -1407,6 +1407,7 @@
       if (sum && sum.last_scan_id && ((sum.active_findings || 0) > 0 || (sum.needs_review || 0) > 0)) {
         top.appendChild(el('section', { class: 'card' }, investigationBox('host:' + target, { host: target })));
       }
+      if (sum && sum.last_scan_id) top.appendChild(el('section', { class: 'card host-questions' }, questionBox('host:' + target, { host: target }, null)));
       if (sum) {
         var latestOk = scans.filter(function (s) { return s.status === 'ok'; })[0];
         top.appendChild(el('div', { class: 'card host-summary' },
@@ -2779,6 +2780,148 @@
     return wrap;
   }
 
+  // ---------- questions about one incident or host ----------
+
+  // What was asked is kept here by scope, because the pages redraw often.
+  var caseState = {};
+  function caseOf(scope) { return caseState[scope] || (caseState[scope] = { answers: null, draft: '', busy: false, err: '', note: '' }); }
+
+  function questionBox(scope, start, gaps) {
+    var box = el('div', { class: 'case-questions' });
+    box._scope = scope;
+    box._start = start;
+    box._gaps = gaps;
+    drawQuestions(box);
+    loadQuestions(scope);
+    return box;
+  }
+
+  function refreshQuestions(scope) {
+    document.querySelectorAll('.case-questions').forEach(function (b) { if (b._scope === scope) drawQuestions(b); });
+  }
+
+  function loadQuestions(scope) {
+    var st = caseOf(scope);
+    api('/api/questions?scope=' + encodeURIComponent(scope)).then(function (d) {
+      var got = (d && d.answers) || [];
+      if (st.answers && JSON.stringify(got) === JSON.stringify(st.answers)) return;
+      st.answers = got;
+      refreshQuestions(scope);
+    }, function (err) { if (err.status === 401) showAuthScreen(); });
+  }
+
+  // An assistant may answer while the person is in its app.
+  window.addEventListener('focus', function () {
+    document.querySelectorAll('.case-questions').forEach(function (b) { loadQuestions(b._scope); });
+  });
+
+  function caseSources(list, open) {
+    return el('details', { class: 'details', open: !!open }, el('summary', { text: plural(list.length, 'source') }),
+      el('ul', { class: 'case-sources' }, list.map(function (r) {
+        return el('li', null,
+          el('div', { class: 'muted small', text: [r.kind, r.host, r.time ? fmtTime(r.time) : ''].filter(Boolean).join(' · ') }),
+          el('div', { text: String(r.text) }),
+          r.detail ? el('div', { class: 'small mono pre-text', text: String(r.detail) }) : null);
+      })));
+  }
+
+  function drawQuestions(box) {
+    var scope = box._scope, start = box._start, st = caseOf(scope);
+    var builtIn = !!(state.info && state.info.ai && state.info.ai.configured);
+    var typing = document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
+    clear(box);
+    if (!builtIn && !usesOwn() && !(st.answers || []).length) return;
+    var about = start.incident ? 'incident' : 'host';
+    box.appendChild(el('h3', { text: 'Ask about this ' + about }));
+    var input = el('input', { type: 'text', class: 'input ask-input', placeholder: 'Could this be our backup job?', 'aria-label': 'Question about this ' + about, value: st.draft, disabled: st.busy,
+      oninput: function () { st.draft = input.value; } });
+    input.maxLength = 500;
+    var note = el('span', { class: 'muted small', role: 'status' });
+    var fallback = el('pre', { class: 'inv-command' });
+    fallback.hidden = true;
+    box.appendChild(el('form', { class: 'ask-form need-respond', onsubmit: function (e) { e.preventDefault(); if (builtIn) ask(); } }, input,
+      builtIn ? el('button', { class: 'btn btn-primary', type: 'submit', disabled: st.busy, text: 'Ask' }) : null));
+    if (usesOwn()) box.appendChild(el('div', { class: 'item-actions need-respond' },
+      el('span', { class: 'muted small', text: builtIn ? 'Or ask your AI assistant:' : 'For your AI assistant:' }),
+      el('button', { class: 'btn btn-small', type: 'button', text: 'Copy prompt', title: 'For an assistant connected to Driftkey over MCP', onclick: function () {
+        copyPrompt(function () {
+          var q = input.value.trim();
+          var which = about + ' "' + String(start.incident || start.host) + '"';
+          return q ? 'Use Driftkey to answer this about ' + which + ': ' + q + '\nCall get_case_records with ' + which + ' and that question, and answer from those records only. ' +
+            'Post the answer with save_case_answer, naming the records it rests on. If a read-only check would settle it, propose it with propose_checks and I will decide in the dashboard.' + UNTRUSTED + gapPrompt(box._gaps) : '';
+        }, note, fallback);
+      } }), note));
+    box.appendChild(fallback);
+    if (st.busy) box.appendChild(el('p', { class: 'muted', role: 'status' }, el('span', { class: 'spinner spinner-inline' }), ' Reading the records. This can take a minute…'));
+    if (st.err) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: st.err }));
+    var answers = st.answers || [];
+    if (answers.length) box.appendChild(answerView(answers[0], true));
+    if (answers.length > 1) box.appendChild(el('details', { class: 'details' }, el('summary', { text: 'Earlier questions (' + (answers.length - 1) + ')' }),
+      answers.slice(1).map(function (a) { return answerView(a, false); })));
+    if (typing) { var again = box.querySelector('input'); if (again && !again.disabled) again.focus(); }
+
+    function ask() {
+      if (st.busy || !input.value.trim()) return;
+      st.busy = true; st.err = ''; st.note = '';
+      refreshQuestions(scope);
+      api('/api/questions', { method: 'POST', body: { incident: start.incident, host: start.host, question: input.value.trim() } }).then(function (d) {
+        st.busy = false; st.draft = '';
+        st.answers = [d.answer].concat(st.answers || []);
+        refreshQuestions(scope);
+      }, function (err) {
+        st.busy = false;
+        if (err.status === 401) { showAuthScreen(); return; }
+        st.err = err.message;
+        refreshQuestions(scope);
+      });
+    }
+
+    // known reports a check that already waits or ran.
+    function known(c) {
+      var inv = (invOf(scope).d || {}).investigation;
+      return ((inv && inv.rounds) || []).some(function (r) {
+        return (r.results || []).concat(inv.status === 'proposed' ? r.proposed || [] : []).some(function (x) { return x.check === c.check && x.host === c.host && (x.arg || '') === (c.arg || ''); });
+      });
+    }
+
+    function answerView(a, latest) {
+      var v = el('div', { class: 'case-answer' },
+        el('p', { class: 'topic-question', text: String(a.question) }),
+        a.warning ? el('div', { class: 'warn-banner', role: 'alert', text: String(a.warning) }) : null,
+        el('p', { class: 'ask-text', text: String(a.answer) }),
+        el('p', { class: 'muted small', text: 'From ' + String(a.model || 'the AI') + ', ' + relTime(a.at) + '. Answered from this ' + about + '’s records only.' }),
+        (a.sources || []).length ? caseSources(a.sources, false) : null,
+        gapLine(a.not_checked, 'Not checked when this was asked'));
+      var checks = latest ? (a.checks || []).filter(function (c) { return !known(c); }) : [];
+      if (checks.length) v.appendChild(el('div', { class: 'case-checks need-respond' },
+        el('p', { class: 'small', text: checks.length === 1 ? 'A read-only check could settle this:' : 'Read-only checks could settle this:' }),
+        el('ul', null, checks.map(function (c) {
+          return el('li', { class: 'small' }, el('strong', { text: String(c.title) }), ' on ', el('span', { class: 'mono', text: String(c.host) }), c.arg ? [': ', el('span', { class: 'mono inv-arg', text: String(c.arg) })] : null,
+            c.why ? el('div', { class: 'muted', text: String(c.why) }) : null);
+        })),
+        el('div', { class: 'item-actions' },
+          el('button', { class: 'btn btn-small', type: 'button', text: checks.length === 1 ? 'Propose this check' : 'Propose these checks', onclick: function () { propose(checks); } }),
+          el('span', { class: 'muted small', text: 'Nothing runs until you approve it.' }))));
+      if (latest && st.note) v.appendChild(el('p', { class: 'small', role: 'status', text: st.note }));
+      return v;
+    }
+
+    function propose(checks) {
+      st.err = '';
+      api('/api/investigations/propose', { method: 'POST', body: { incident: start.incident, host: start.host,
+        checks: checks.map(function (c) { return { check: c.check, host: c.host, arg: c.arg, why: c.why }; }) } }).then(function (d) {
+        invOf(scope).d = d;
+        st.note = 'Waiting for your approval under “' + (start.incident ? 'Verify' : 'Look closer') + '”.';
+        refreshInv(scope);
+        refreshQuestions(scope);
+      }, function (err) {
+        if (err.status === 401) { showAuthScreen(); return; }
+        st.err = err.message;
+        refreshQuestions(scope);
+      });
+    }
+  }
+
   // ---------- incidents ----------
 
   var CLUE_NAMES = { ssh_key: 'SSH key', sha256: 'file content', address: 'address', program: 'program', file: 'file', account: 'account' };
@@ -3041,7 +3184,7 @@
         return el('li', null,
           el('div', null, el('span', { class: s[1], text: s[0] }), ' ', el('strong', { text: String(b.behaviour) })),
           b.reason ? el('p', { class: 'muted small', text: String(b.reason) }) : null,
-          b.search ? el('p', { class: 'small', text: 'Searched: ' + String(b.search) + (b.why ? ' Why: ' + String(b.why) : '') }) : null,
+          b.search ? el('p', { class: 'small', text: 'Searched: ' + String(b.search) + '.' + (b.why ? ' Why: ' + String(b.why) : '') }) : null,
           without && hosts.length ? el('ul', { class: 'chip-list' }, hosts.slice(0, 24).map(function (t) {
             return el('li', null, el('a', { class: 'chip mono', href: hostHref(t), text: String(t) }));
           }), b.host_count > 24 ? el('li', { class: 'chip muted', text: '+' + (b.host_count - 24) + ' more' }) : null) : null,
@@ -3113,7 +3256,7 @@
   // with the built-in AI, with `driftkey ask`, or by an outside assistant
   // through `driftkey mcp`. Each topic shows its questions and answers, with
   // the lookups behind them folded away.
-  var TOOL_NAMES = { fleet_overview: 'Fleet overview', list_hosts: 'Listed hosts', get_host: 'Looked at a host', search_fleet: 'Searched the fleet', sweep_indicators: 'Swept for indicators', get_briefing: 'Read the briefing', save_briefing: 'Posted a summary of the briefing', get_threat_report: 'Read a threat report', hunt_report: 'Hunted for a threat report', save_hunt_summary: 'Posted what a hunt found',
+  var TOOL_NAMES = { fleet_overview: 'Fleet overview', list_hosts: 'Listed hosts', get_host: 'Looked at a host', search_fleet: 'Searched the fleet', sweep_indicators: 'Swept for indicators', get_case_records: 'Read a case\'s records', ask_case: 'Asked the built-in AI about a case', save_case_answer: 'Answered a question about a case', get_briefing: 'Read the briefing', save_briefing: 'Posted a summary of the briefing', get_threat_report: 'Read a threat report', hunt_report: 'Hunted for a threat report', save_hunt_summary: 'Posted what a hunt found',
     list_incidents: 'Listed incidents', get_incident: 'Looked at an incident', incident_report: 'Drafted an incident report', case_indicators: 'Listed a case\'s indicators', save_answer: 'Saved an answer',
     ask: 'Asked the built-in AI', save_incident_story: 'Saved an incident story', save_check_review: 'Posted a verdict', save_host_profile: 'Described a host', save_triage: 'Posted triage advice', available_checks: 'Looked at follow-up checks', propose_checks: 'Proposed follow-up checks', get_check_results: 'Read check results' };
 
@@ -3278,6 +3421,7 @@
       var r = full.result;
       if (tool === 'search_fleet' && r && r.result) return askResultView(r);
       if (tool === 'hunt_report' && r && r.hunt) return huntResultView(r.hunt);
+      if ((tool === 'ask_case' || tool === 'save_case_answer') && r && r.sources) return el('div', null, caseSources(r.sources, true));
       var box = el('div', { class: 'activity-detail' });
       if (r && r.host) box.appendChild(el('p', null, 'Host: ', el('a', { class: 'mono', href: hostHref(r.host), text: String(r.host) })));
       if (r && r.id && r.title) box.appendChild(el('p', null, 'Incident: ', el('a', { href: '#/incidents', text: String(r.title) })));
@@ -3894,6 +4038,7 @@
             'Save your account of what happened with save_incident_story, including a note for each important event, how to respond and a draft closing note, so it shows on the incident.' +
             gapPrompt((data.not_checked || {})[inc.id])),
           storyBox(inc),
+          questionBox('incident:' + inc.id, { incident: inc.id }, (data.not_checked || {})[inc.id]),
           el('h3', { text: 'Timeline' }),
           el('p', { class: 'muted small', text: 'Times are when a scan first saw each event, not when it happened.' }),
           timeline(inc),

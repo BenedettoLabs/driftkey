@@ -47,7 +47,7 @@ func (s *Server) askGaps(ctx context.Context, k *mcpserver.Ask) ([]agent.Gap, er
 	var out []agent.Gap
 	seen := map[string]bool{}
 	for _, c := range k.Calls {
-		if k.Answer == "" || c.Tool != "search_fleet" && c.Tool != scan.HuntTool {
+		if k.Answer == "" || c.Tool != "search_fleet" && c.Tool != scan.HuntTool && c.Tool != scan.CaseAskTool && c.Tool != scan.CaseSaveTool {
 			continue
 		}
 		a, err := s.opts.Store.ActivityByID(ctx, c.ID)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/agent"
+	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
 
@@ -178,6 +179,14 @@ func addCall(t *Thread, a store.Activity) {
 		if json.Unmarshal(a.Input, &in) == nil && in.Answer != "" && a.Error == "" {
 			k.Answer = clip(in.Answer, 4000)
 			return
+		}
+	}
+	if a.Tool == scan.CaseAskTool || a.Tool == scan.CaseSaveTool {
+		var in struct {
+			Answer string `json:"answer"`
+		}
+		if json.Unmarshal(a.Input, &in) == nil && in.Answer != "" && a.Error == "" {
+			k.Answer = clip(in.Answer, 4000)
 		}
 	}
 	k.Calls = append(k.Calls, Call{ID: a.ID, At: a.At, Tool: a.Tool, Summary: a.Summary, Error: a.Error, Review: a.Review})
