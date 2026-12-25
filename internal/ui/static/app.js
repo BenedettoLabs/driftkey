@@ -1241,9 +1241,9 @@
       if (groups.length) filters.appendChild(select('Group', 'group', [['', 'All groups']].concat(groups.map(function (g) { return [String(g.id), g.name]; }))));
       var inGroup = groups.filter(function (g) { return String(g.id) === alertPrefs.group; })[0];
       filters.appendChild(select('Status', 'status', [['', 'All'], ['new', 'Not reviewed'], ['suspicious', 'Marked suspicious']]));
-      var min = alertPrefs.sev ? sevRank(alertPrefs.sev) : 0;
+      var least = alertPrefs.sev ? sevRank(alertPrefs.sev) : SEVERITIES.length; // the worst is 0
       var shown = alerts.filter(function (a) {
-        return sevRank(a.severity) >= min && (!alertPrefs.host || a.target === alertPrefs.host) &&
+        return sevRank(a.severity) <= least && (!alertPrefs.host || a.target === alertPrefs.host) &&
           (!inGroup || inGroup.members.indexOf(String(a.target)) >= 0) &&
           (!alertPrefs.status || a.baseline_status === alertPrefs.status);
       });
