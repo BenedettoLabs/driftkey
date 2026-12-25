@@ -95,7 +95,7 @@ For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
 | ID | ATT&CK | Severity | What it looks for |
 |----|--------|----------|-------------------|
 | P1 | T1070.004 | high (medium under /usr, /lib; if a newer file is at the path, as after an update or deploy: low under /usr, /lib, else medium) | process whose program file was deleted |
-| P2 | T1105 | high (medium for AppImage and `go run` folders and `~/.local/bin`; low in tool folders such as `.nvm`, `.venv`, `.cache/puppeteer`) | process running from /tmp, /var/tmp, /dev/shm or a hidden path |
+| P2 | T1105 | high (medium for AppImage and `go run` folders and `~/.local/bin`; low in tool folders such as `.nvm`, `.venv`, `.cache/puppeteer`; for a script also medium anywhere in `~/.local`, for the names rpm and Jenkins use in temporary folders, and when it was started with a relative path from such a folder, and low in `node_modules/.bin` and similar) | process running from /tmp, /var/tmp, /dev/shm, /run/user or a hidden path, or a shell or interpreter (Python, Perl, Ruby, PHP, Node, Lua, Tcl) running a script from there |
 | P3 | T1505.003 | high for a download or network tool, an interactive shell, or a command that looks around or downloads; medium for a plain shell command from a web or database server; low from java or node | shell or download tool started by nginx, apache, php-fpm, a database, java or node |
 | P4 | T1036.004 | high | process disguised as a kernel thread (`[kworker/...]` with a real program behind it) |
 | P5 | T1059.004 | critical (low for a Python or Perl script that a systemd socket unit starts to answer each connection) | shell, nc, socat, python or perl with stdin/stdout on a network socket (not a local one) |
@@ -105,9 +105,9 @@ For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
 | S3 | T1098.004 | high | new SSH authorized key |
 | A1 | T1136.001 | high (critical for uid 0) | new local account |
 | X1 | T1036 | low | program running that was never seen on this host |
-| S4 | T1546.004 | medium (high for risky lines) | new or changed shell startup file; the unchanged copies a new account gets from `/etc/skel` are left out |
+| S4 | T1546.004 | medium (high for risky lines) | new or changed shell startup file, including `~/.bash_aliases` and `~/.bash_logout`; the unchanged copies a new account gets from `/etc/skel` are left out |
 | A2 | T1548.003 | high | new or changed sudo rules |
-| S7 | T1556.003, T1098.004, T1546 | medium; high for a risky line, and for a new line in PAM or SSH settings that runs a program or widens who may log in | new or changed file the system runs or obeys by itself: PAM rules, SSH server settings, udev rules that run a program, login message scripts, apt hooks, dnf and yum transaction actions, the startup files that new accounts get (`/etc/skel`) |
+| S7 | T1556.003, T1098.004, T1546, T1547.006 | medium; high for a risky line, for a new line in PAM or SSH settings that runs a program or widens who may log in, and for a new `install` or `remove` line in `/etc/modprobe.d` that runs something other than the usual module tools | new or changed file the system runs or obeys by itself: PAM rules, SSH server settings, udev rules that run a program, login message scripts, apt hooks, dnf and yum transaction actions, the SSH login scripts `/etc/ssh/sshrc` and `~/.ssh/rc`, kernel module settings (`/etc/modules-load.d`, `/etc/modprobe.d`), the startup files that new accounts get (`/etc/skel`) |
 | S5 | T1574.006 | critical | any library in `/etc/ld.so.preload` |
 | S6 | T1547.006 | medium (high if unsigned or out of tree) | new kernel module |
 | S8 | T1554 | critical for programs and libraries that guard logins or show what runs (`sshd`, `sudo`, PAM modules, `ps`, libc); high for others; medium when dpkg was told to use another file, and for more than ten at once | installed program, shared library or PAM module whose content differs from the hash in the host's dpkg, rpm or apk records |

@@ -54,6 +54,8 @@ FreeBSD, macOS and Windows targets are not supported.
 | Startup files and sudo rules | Yes | Yes | Yes | Yes | Code |
 | Kernel modules | Yes | Yes | Yes | Yes | Code |
 | PAM rules, SSH server settings, udev rules, login message scripts, package hooks, cron script folders, `at` jobs | Code | Code | Code | Code | Code |
+| `.bash_aliases`, `.bash_logout`, `/etc/modprobe.d` | Code | Yes (Rocky) | Code | Code | Yes (Debian 12) |
+| SSH login scripts (`/etc/ssh/sshrc`, `~/.ssh/rc`), `/etc/modules-load.d` | Code | Code | Code | Code | Code |
 | Set-user-ID programs | Yes | Yes | Yes | Yes | Code |
 
 The process memory checks (P6 to P8) were also run on Ubuntu 22.04 and 26.04, Debian 12 and Alpine, which cover
@@ -160,6 +162,16 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   hides its `LD_PRELOAD` setting from P8.
 - A shell or tool is recognised by its process name or its program file's name. A copy
   under another file name is recognised only by the place it runs from (P2).
+- Scripts in odd places (P2): the script is read from the process's command line, which a
+  process can rewrite. A relative path is read from the folder the process is in now, so a
+  script that changed folders can be missed, or placed wrongly; without root that folder is
+  known only for the scanning user's own processes. Not noticed: a link in an ordinary folder
+  that leads to a script in a bad one, code given with `-c` or `-e`, a script sent
+  over standard input, Python modules started with `-m`, libraries a script loads, and
+  other interpreters (such as Deno, Bun, awk and R). Scripts in the folders of developer tools
+  (`~/.nvm`, `~/.pyenv`, `~/.rbenv`, `~/.cargo`, `~/.npm`, `~/.vscode-server`, `~/.cache/pip`,
+  `.venv` and similar) are rated low and those in `~/.local` medium, not hidden: an attacker
+  can use the same folders. Except for `.venv`, they count only below `/home/<user>` and `/root`.
 - Whether a connection is a network or a local one is read from the kernel's tables for
   TCP, UDP, raw and ICMP sockets. Other kinds, such as SCTP and MPTCP, are not in them.
 - Set-user-ID programs are looked for in `/usr`, `/opt`, `/srv`, `/home`, `/root`, `/tmp`,
@@ -179,6 +191,14 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   (in the first 256 KB), and in the first 512 bytes of each line. Any change to a file
   still shows. A script that hides what it runs, for example behind a variable, is not
   marked risky; it is still reported when it is new or changes.
+- `~/.bash_aliases`, `~/.bash_logout`, `~/.ssh/rc` and `/etc/ssh/sshrc` are read like the other shell
+  startup files: the first 60 lines that are not comments, for accounts in `/home` and `/root`. In
+  `/etc/modprobe.d` only `install` and `remove` lines are judged, and those that only
+  load or unload modules or turn one off (`/bin/true`) are ordinary. A module that is only named in
+  `/etc/modules-load.d` is not judged. The same folders in `/run` and `/usr/lib`, and `/etc/modules`
+  where `/etc/modules-load.d` does not link to it, are not read. On a host scanned by an
+  older version, what is already in these places is not reported as new, only lines that look
+  like an attacker's.
 - Package updates and new snap packages change some of these files, which is then reported.
 - Values that look like passwords or tokens are masked in the stored lines. The masking
   goes by common patterns and will not catch every secret.
