@@ -118,6 +118,16 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   namespace; a scan without root, inside a container or on a host without cgroups (such as
   Alpine) skips it and only looks at mounts.
   Only mounts visible to the scanning session are seen.
+- Packet and raw sockets (P10): read from `/proc/net/packet`, `raw` and `raw6` of every network
+  namespace with a process in it (at most 64). Without root only the scanning account's own processes are
+  seen. A program named and placed like a known network program is not reported, unless its filter is
+  a known bad one, no package installed it (S9) or it differs from its package (S8); a sniffer inside such a
+  process, for example a library loaded into it, is not noticed. Neither are eBPF programs (which can
+  look at packets without such a socket), sockets that only receive other protocols, unless the program is in a
+  temporary or hidden folder, or a sniffer that runs between two scans. The filter is only known where the
+  host has `ss` and its kernel already supports asking for filters (a scan does not make it load the module for
+  that), and for packet sockets of the host's own network; one that waits for another number than the three known from
+  BPFDoor is not called bad. A self-made monitoring program is reported once, until you mark it as expected.
 - Changed programs (S8): the files in the `bin` and `sbin` folders and below `/usr/lib/.../bin`,
   PAM modules, shared libraries, `/usr/libexec` and the programs of systemd, OpenSSH and sudo
   are compared with the hashes in the host's own dpkg, rpm or apk records. Someone with root

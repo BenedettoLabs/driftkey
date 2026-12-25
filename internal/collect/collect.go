@@ -58,6 +58,9 @@ type Facts struct {
 	// Logins sums up the SSH server's log; nil in scans made before
 	// Driftkey read it.
 	Logins *LoginLog `json:"logins,omitempty"`
+	// PacketSocks lists who holds packet and raw sockets, which see traffic
+	// meant for other programs.
+	PacketSocks []PacketSocket `json:"packet_sockets,omitempty"`
 	// Tracks lists places where logging was turned off, and the state of
 	// the logging services.
 	Tracks []Track `json:"tracks,omitempty"`
@@ -113,6 +116,7 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 	step("processes", func() (err error) { f.Processes, err = Processes(ctx, t, f.Users); return })
 	step("hidden_processes", func() (err error) { f.HiddenProcs, err = HiddenProcesses(ctx, t); return })
 	step("sockets", func() (err error) { f.Sockets, err = Sockets(ctx, t); return })
+	step("packet_sockets", func() (err error) { f.PacketSocks, err = PacketSockets(ctx, t); return })
 	step("cron", func() (err error) { f.Cron, err = Cron(ctx, t); return })
 	step("systemd", func() (err error) { f.Units, err = Units(ctx, t); return })
 	step("authorized_keys", func() (err error) { f.Keys, err = AuthorizedKeys(ctx, t); return })

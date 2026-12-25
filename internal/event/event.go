@@ -203,6 +203,8 @@ var techniques = map[string]string{
 	"T1110":     "Brute Force",
 	"T1105":     "Ingress Tool Transfer",
 	"T1136.001": "Local Account",
+	"T1040":     "Network Sniffing",
+	"T1205.002": "Socket Filters",
 	"T1222.002": "Linux and Mac File and Directory Permissions Modification",
 	"T1505.003": "Web Shell",
 	"T1543.002": "Systemd Service",
