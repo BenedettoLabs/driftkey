@@ -32,8 +32,8 @@ func TestDropInLeavesTheService(t *testing.T) {
 			t.Errorf("holds %q:\n%s", bad, contain)
 		}
 	}
-	order := []string{"sudo cp -p /etc/systemd/system/cron.service.d/10-limits.conf /root/", "sudo mv /etc/systemd/system/cron.service.d/10-limits.conf /root/",
-		"sudo systemctl daemon-reload", "grep -F -- /usr/local/lib/.netd-sync", "sudo cp -p /usr/local/lib/.netd-sync /root/", "sudo kill PID",
+	order := []string{"sudo cp -p /etc/systemd/system/cron.service.d/10-limits.conf /root/", "sudo mv -T /etc/systemd/system/cron.service.d/10-limits.conf /root/",
+		"sudo systemctl daemon-reload", "grep -F -- /usr/local/lib/.netd-sync", "sudo cp -p /usr/local/lib/.netd-sync /root/", "sudo kill -9 PID",
 		"sudo systemctl" + " try-restart -- cron.service"}
 	rest := contain
 	for _, want := range order {
@@ -65,28 +65,36 @@ func TestEverySystemdKind(t *testing.T) {
 		want, deny []string
 	}{
 		"added service": {map[string]string{"name": "x.service", "path": "/etc/systemd/system/x.service"},
-			[]string{"If no packaged unit has this name", "systemctl disable --now -- x.service", "sudo cp -p /etc/systemd/system/x.service"}, nil},
+			[]string{"If no packaged unit has this name", "systemctl disable -- x.service", "sudo cp -p /etc/systemd/system/x.service"}, nil},
 		"timer": {map[string]string{"name": "x.timer", "path": "/etc/systemd/system/x.timer"},
-			[]string{"show -p Triggers -p Unit -- x.timer"}, []string{"disable --now -- x.service"}},
+			[]string{"show -p Triggers -p TriggeredBy -- x.timer"}, []string{"disable -- x.service"}},
 		"socket": {map[string]string{"name": "ssh.socket", "path": "/etc/systemd/system/ssh.socket"},
 			[]string{"show -p Triggers", "second session"}, nil},
 		"path unit": {map[string]string{"name": "x.path", "path": "/etc/systemd/system/x.path"}, []string{"show -p Triggers"}, nil},
 		"packaged": {map[string]string{"name": "cron.service", "path": "/usr/lib/systemd/system/cron.service"},
-			[]string{"reinstall that package", "do not disable or move"}, []string{"disable --now"}},
+			[]string{"reinstall that package", "do not disable or move"}, []string{"systemctl disable"}},
 		"alias": {map[string]string{"name": "sshd.service", "path": "/etc/systemd/system/sshd.service", "link": "/usr/lib/systemd/system/ssh.service", "alias": "yes"},
-			[]string{"sudo rm -- /etc/systemd/system/sshd.service", "Do not use systemctl disable"}, []string{"disable --now", "sudo mv", "sudo systemctl stop"}},
+			[]string{"sudo mv -T /etc/systemd/system/sshd.service", "Do not use systemctl disable"}, []string{"sudo systemctl disable", "sudo systemctl stop", "sudo cp"}},
 		"mask": {map[string]string{"name": "auditd.service", "path": "/etc/systemd/system/auditd.service", "link": "/dev/null"},
-			[]string{"systemctl unmask -- auditd.service"}, []string{"disable", "sudo mv"}},
+			[]string{"systemctl unmask -- auditd.service", "systemctl start -- auditd.service"}, []string{"disable", "sudo mv"}},
+		"mask until a restart": {map[string]string{"name": "auditd.service", "path": "/run/systemd/system/auditd.service", "link": "/dev/null"},
+			[]string{"systemctl unmask --runtime -- auditd.service"}, nil},
+		"template": {map[string]string{"name": "x@.service", "path": "/etc/systemd/system/x@.service"},
+			[]string{"systemctl stop -- 'x@*.service'", "systemctl disable -- x@.service"}, nil},
+		"instance": {map[string]string{"name": "x@a.service", "path": "/etc/systemd/system/x@a.service"}, []string{"systemctl stop -- x@a.service"}, nil},
+		"a pattern as a name": {map[string]string{"name": "*.service", "path": "/etc/systemd/system/*.service"},
+			[]string{"sudo mv -T '/etc/systemd/system/*.service'"}, []string{"systemctl s", "systemctl disable"}},
+		"a user id as an account": {map[string]string{"name": "x.service", "path": "/home/0/.config/systemd/user/x.service"}, nil, []string{"sudo -u"}},
 		"user unit": {map[string]string{"name": "x.service", "path": "/home/bo/.config/systemd/user/x.service"},
-			[]string{"sudo systemctl --user -M bo@ disable --now -- x.service"}, []string{"sudo systemctl disable"}},
+			[]string{"systemctl --user stop -- x.service", "sudo -u bo env "}, []string{"sudo systemctl", " -M "}},
 		"root's user unit": {map[string]string{"name": "x.service", "path": "/root/.config/systemd/user/x.service"},
-			[]string{"sudo systemctl --user -M root@ "}, []string{"sudo systemctl disable"}},
+			[]string{"sudo -u root env "}, []string{"sudo systemctl disable"}},
 		"every account's unit": {map[string]string{"name": "x.service", "path": "/etc/systemd/user/x.service"},
 			[]string{"sudo systemctl --global disable -- x.service"}, []string{"sudo systemctl disable"}},
 		"generator": {map[string]string{"name": "g", "path": "/etc/systemd/system-generators/g"},
-			[]string{"Do not run it", "sudo mv /etc/systemd/system-generators/g", "daemon-reload"}, []string{"systemctl disable"}},
+			[]string{"Do not run it", "sudo mv -T /etc/systemd/system-generators/g", "daemon-reload"}, []string{"systemctl disable"}},
 		"init script": {map[string]string{"name": "ssh", "path": "/etc/init.d/ssh"},
-			[]string{"reinstall that package", "Only if no package installed it"}, []string{"systemctl"}},
+			[]string{"--force-confmiss", "Only if no package installed it"}, []string{"systemctl", "service ssh stop"}},
 	} {
 		all, _ := guide(t, "S2", c.e)
 		for _, want := range c.want {
@@ -108,16 +116,16 @@ func TestGuidesDoNotBreakTheHost(t *testing.T) {
 		e          map[string]string
 		want, deny []string
 	}{
-		"a system shell is not moved": {"P4", map[string]string{"pid": "7", "exe": "/usr/bin/bash"}, []string{"leave it in place"}, []string{"sudo mv /usr/bin/bash", "quarantine"}},
-		"a dropped program is":        {"P4", map[string]string{"pid": "7", "exe": "/usr/local/x"}, []string{"sudo mv /usr/local/x"}, nil},
+		"a system shell is not moved": {"P4", map[string]string{"pid": "7", "exe": "/usr/bin/bash"}, []string{"leave it in place"}, []string{"sudo mv"}},
+		"a dropped program is":        {"P4", map[string]string{"pid": "7", "exe": "/usr/local/x"}, []string{"sudo mv -T /usr/local/x"}, nil},
 		"SSH is not blocked":          {"N1", map[string]string{"port": "22", "exe": "/usr/sbin/sshd", "process": "sshd"}, []string{"another way in"}, []string{"iptables", "kill"}},
-		"crontab line":                {"S1", map[string]string{"source": "/etc/crontab", "user": "root"}, []string{"sudo nano /etc/crontab"}, []string{"sudo mv", "crontab -e"}},
+		"crontab line":                {"S1", map[string]string{"source": "/etc/crontab", "user": "root"}, []string{"sudoedit /etc/crontab"}, []string{"sudo mv", "crontab -e"}},
 		"packaged cron file":          {"S1", map[string]string{"source": "/etc/cron.d/sysstat"}, []string{"Remove only that line"}, []string{"sudo mv"}},
 		"user crontab":                {"S1", map[string]string{"source": "/var/spool/cron/crontabs/bo", "user": "bo"}, []string{"sudo crontab -e -u bo"}, []string{"sudo mv"}},
-		"cron script":                 {"S1", map[string]string{"path": "/etc/cron.daily/apt-compat"}, []string{"If a package owns it, do not move it"}, nil},
-		"sudoers under another check": {"S4", map[string]string{"path": "/etc/sudoers"}, []string{"visudo -f /etc/sudoers"}, []string{"nano"}},
+		"cron script":                 {"S1", map[string]string{"path": "/etc/cron.daily/apt-compat"}, []string{"Only if a package owns it", "Only if no package owns it"}, nil},
+		"sudoers under another check": {"S4", map[string]string{"path": "/etc/sudoers"}, []string{"visudo -f /etc/sudoers"}, []string{"sudoedit"}},
 		"root's login":                {"L1", map[string]string{"user": "root", "address": "203.0.113.9"}, []string{"This is root"}, []string{"passwd -l", "pkill"}},
-		"sessions recorded first":     {"L1", map[string]string{"user": "bo", "address": "203.0.113.9"}, []string{"tee /root/evidence-sessions-bo.txt", "pkill -KILL -u bo"}, nil},
+		"sessions recorded first":     {"L1", map[string]string{"user": "bo", "address": "203.0.113.9"}, []string{"pkill -KILL -u bo"}, nil},
 		"root account":                {"A1", map[string]string{"name": "root"}, []string{"do not lock or remove"}, []string{"usermod", "userdel"}},
 		"sudo keeps its bit":          {"A3", map[string]string{"path": "/usr/bin/sudo"}, []string{"Do not remove the bit"}, []string{"chmod"}},
 		"a system program in use":     {"X1", map[string]string{"exe": "/usr/bin/bash"}, []string{"do not remove it or stop them all"}, []string{"then stop it"}},
