@@ -106,3 +106,13 @@ func TestGuessedLoginAgain(t *testing.T) {
 		t.Errorf("spray after typos: %d findings, before: %d", a, b)
 	}
 }
+
+// Guessed logins that are not kept one by one are still told, once a month.
+func TestGuessedLoginsLeftOut(t *testing.T) {
+	try := collect.GuessTry{Failures: 12, Names: 1, Own: 12, At: time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC), Stamp: "s"}
+	log := &collect.LoginLog{Guessed: []collect.GuessedLogin{{User: "ann", Address: "203.0.113.5", Times: 1, Days: 1, Least: 12, Worst: try, Latest: try}}, MoreGuessed: 70}
+	got := guessedLogin{}.Run(collect.Facts{Logins: log})
+	if len(got) != 2 || got[1].Severity != High || got[1].Key != "L1:more:2026-12" || got[1].Evidence["count"] != "70" {
+		t.Errorf("got %+v", got)
+	}
+}

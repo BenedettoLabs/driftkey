@@ -40,3 +40,24 @@ func TestParseLogins(t *testing.T) {
 		t.Errorf("cap: %d %+v %q", len(log.Logins), log.Logins[0], log.Note)
 	}
 }
+
+// A log full of made-up guessing must not turn into thousands of alerts, nor
+// push out the login that matters.
+func TestParseLoginsKeepsFewGuesses(t *testing.T) {
+	var b strings.Builder
+	guess := func(user string, own, at int) {
+		try := fmt.Sprintf("%d\t1\t%d\t1700000000\t%d\t%d\tstamp", own, own, at, at)
+		fmt.Fprintf(&b, "guess\t%s\t203.0.113.5\tpassword\t0\t1\t1\t%d\t%s\t%s\n", user, own, try, try)
+	}
+	guess("worst", 400, 1700000001)
+	for i := range 3000 {
+		guess(fmt.Sprintf("u%d", i), 10, 1700000100+i)
+	}
+	log, err := ParseLogins([]byte(b.String() + "#END\n"))
+	if err != nil || len(log.Guessed) != maxGuessed || log.MoreGuessed != 3001-maxGuessed {
+		t.Fatalf("%v: kept %d, left out %d", err, len(log.Guessed), log.MoreGuessed)
+	}
+	if log.Guessed[0].User != "worst" || log.Guessed[maxGuessed-1].User != "u2999" {
+		t.Errorf("kept %s to %s", log.Guessed[0].User, log.Guessed[maxGuessed-1].User)
+	}
+}

@@ -149,7 +149,8 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   more than 6 hours between tries, is not noticed, nor is a guessed password used later from
   another address. Logins that keep following about the same number of wrong passwords, and
   logins that keep coming from an address that mostly tries other accounts, are one finding a month; once
-  you accept it, a similar attack from that address is not raised again until the next month. Without root the log can usually not be read; the incident then says so.
+  you accept it, a similar attack from that address is not raised again until the next month. Of guessed logins, 50 for each scan are
+  reported one by one (those with the most wrong passwords and the latest), and one finding counts the rest. Without root the log can usually not be read; the incident then says so.
 - Logging turned off (L2): the usual history files of accounts that can log in, the usual files
   in `/var/log`, and four logging services under systemd. Not noticed: a text log
   that was emptied or edited, history turned off by a variable such as `HISTFILE`, changed audit rules, a changed

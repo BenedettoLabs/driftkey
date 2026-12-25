@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net"
@@ -15,6 +16,10 @@ import (
 // maxLogins bounds the logins kept of one scan, the latest first.
 const maxLogins = 500
 
+// maxGuessed bounds the guessed logins kept of one scan: half of them those
+// with the most failures for the account that got in, the others the latest.
+const maxGuessed = 50
+
 // loginTime is how long reading the log may take.
 const loginTime = 30 * time.Second
 
@@ -28,6 +33,8 @@ type LoginLog struct {
 	Logins []Login `json:"logins,omitempty"`
 	// Guessed lists logins with a password after many wrong ones.
 	Guessed []GuessedLogin `json:"guessed,omitempty"`
+	// MoreGuessed counts those left out.
+	MoreGuessed int `json:"more_guessed,omitempty"`
 	// Failures counts wrong passwords, from Addresses addresses.
 	Failures  int `json:"failures,omitempty"`
 	Addresses int `json:"addresses,omitempty"`
@@ -128,6 +135,9 @@ func ParseLogins(out []byte) (*LoginLog, error) {
 		}
 		return true
 	})
+	if n := len(log.Guessed) - maxGuessed; n > 0 {
+		log.Guessed, log.MoreGuessed = keepGuessed(log.Guessed), n
+	}
 	slices.SortStableFunc(log.Guessed, func(a, b GuessedLogin) int {
 		if c := a.Latest.At.Compare(b.Latest.At); c != 0 {
 			return c
@@ -148,6 +158,20 @@ func ParseLogins(out []byte) (*LoginLog, error) {
 		return log, errors.New("reading the SSH log did not finish")
 	}
 	return log, nil
+}
+
+func keepGuessed(gs []GuessedLogin) []GuessedLogin {
+	name := func(a, b GuessedLogin) int {
+		return strings.Compare(a.User+"\x00"+a.Address, b.User+"\x00"+b.Address)
+	}
+	slices.SortStableFunc(gs, func(a, b GuessedLogin) int {
+		return cmp.Or(cmp.Compare(b.Worst.Own, a.Worst.Own), cmp.Compare(b.Worst.Failures, a.Worst.Failures), name(a, b))
+	})
+	rest := gs[maxGuessed/2:]
+	slices.SortStableFunc(rest, func(a, b GuessedLogin) int {
+		return cmp.Or(b.Latest.At.Compare(a.Latest.At), name(a, b))
+	})
+	return gs[:maxGuessed]
 }
 
 func guessTry(f []string) GuessTry {

@@ -72,6 +72,15 @@ func (c guessedLogin) Run(f collect.Facts) []Finding {
 		fd.Evidence["users"] = strings.Join(users, ", ")
 		out = append(out, fd)
 	}
+	if n := f.Logins.MoreGuessed; n > 0 && len(f.Logins.Guessed) > 0 {
+		last := f.Logins.Guessed[len(f.Logins.Guessed)-1].Latest.At
+		out = append(out, Finding{CheckID: c.ID(), Technique: c.Technique(), Severity: High,
+			Title: fmt.Sprintf("%d more accounts or addresses logged in after many wrong passwords", n),
+			Detail: "Only those with the most wrong passwords and the latest ones are reported one by one. So many at once means that " +
+				"guessing works on this host, or that someone fills the log to hide a login among them. Read the SSH log on the host for the others.",
+			Evidence: map[string]string{"count": strconv.Itoa(n)},
+			Key:      "L1:more" + month(last)})
+	}
 	return out
 }
 
