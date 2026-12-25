@@ -145,6 +145,8 @@ func For(f checks.Finding) *Guide {
 		}
 	case "P9":
 		g = hiddenProcGuide(e, pid)
+	case "P11":
+		g = injectedCodeGuide(e, pid)
 	case "P10":
 		g = packetSocketGuide(e, pid)
 	case "N1":

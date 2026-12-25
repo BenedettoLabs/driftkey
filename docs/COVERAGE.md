@@ -108,9 +108,14 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   `LD_PRELOAD` or `LD_AUDIT` is set in its own environment (P8), as well as programs
   started from memory or whose file was deleted (P1), libraries forced in through
   `/etc/ld.so.preload` (S5), new kernel modules (S6), and a hijacked service that starts a
-  shell or hands one a network connection (P3, P5). It does not detect code injected into
-  anonymous memory, memory that is both writable and executable, or a process whose
-  program was hollowed out, and it does not scan for malware signatures.
+  shell or hands one a network connection (P3, P5). It does not scan for malware signatures.
+- Code in memory that comes from no file (P11): only its size and kind are read, never the code. Java, Node,
+  .NET, PHP, browsers, PCRE searches and many others make such code all the time, so a process that has a known
+  code generator loaded, or is one by name, is not reported. **Code injected into one of those is not noticed**, and an
+  intruder can load such a library, or take such a name, to be left out. Code written over a program's own
+  file mapping, or run from a file or a memory file (P7 has those), or that is made executable only for a moment, is not seen
+  either. Programs packed with UPX look like hollowed ones. Medium findings are for programs Driftkey does not know; mark them as
+  expected if they have a script engine. Without root only the scanning account's own processes are read, and `--no-memory` turns it off.
 - Hidden processes (P9): Driftkey reports mounts over `/proc/<pid>`, and processes that a
   cgroup lists and that open by number but are missing from the `/proc` listing. A kernel
   rootkit that also filters direct opens is not detected, and neither is one that removes

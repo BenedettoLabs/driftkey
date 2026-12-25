@@ -188,6 +188,7 @@ var techniques = map[string]string{
 	"T1036.004": "Masquerade Task or Service",
 	"T1053.003": "Cron",
 	"T1053.002": "At",
+	"T1055":     "Process Injection",
 	"T1055.001": "Dynamic-link Library Injection",
 	"T1055.008": "Ptrace System Calls",
 	"T1059":     "Command and Scripting Interpreter",

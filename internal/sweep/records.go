@@ -183,6 +183,9 @@ func matchFacts(m *matcher, f *collect.Facts) []found {
 		m.base(x.Path, hit)
 	}
 	for _, a := range f.ProcMem {
+		if a.Kind == "code" {
+			continue // only a size, nothing to search for
+		}
 		c.record(KindProcMem, func() string {
 			prog := "process " + strconv.Itoa(a.PID)
 			if p := pids[a.PID]; p != nil && p.Exe != "" {

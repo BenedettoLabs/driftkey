@@ -14,14 +14,16 @@ import (
 type ProcAnomaly struct {
 	PID int `json:"pid"`
 	// Kind is "traced" (a debugger is attached), "library" (an executable
-	// file mapped from an odd place) or "preload" (LD_PRELOAD or LD_AUDIT set
-	// in the process's own environment).
+	// file mapped from an odd place), "preload" (LD_PRELOAD or LD_AUDIT set
+	// in the process's own environment) or "code" (executable memory with no
+	// file behind it).
 	Kind string `json:"kind"`
 	// Flags is the tracer's pid for "traced", a comma-separated list of
-	// memfd, temp, hidden and deleted for "library", and the variable name
-	// for "preload".
+	// memfd, temp, hidden and deleted for "library", the variable name
+	// for "preload", and rwx or rx, hollow and engine for "code".
 	Flags string `json:"flags"`
-	// Value is the tracer's name, the library's path or the preload value.
+	// Value is the tracer's name, the library's path, the preload value or
+	// the size in kB.
 	Value string `json:"value"`
 }
 
@@ -70,6 +72,10 @@ func ParseProcessMemory(out []byte) ([]ProcAnomaly, error) {
 		switch a.Kind {
 		case "traced":
 			if n, err := strconv.Atoi(a.Flags); err != nil || n <= 0 {
+				return true
+			}
+		case "code":
+			if n, err := strconv.ParseInt(a.Value, 10, 64); err != nil || n <= 0 {
 				return true
 			}
 		case "library", "preload":
