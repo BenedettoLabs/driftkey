@@ -10,9 +10,11 @@ import (
 
 	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/ai"
+	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/collect"
 	"github.com/BenedettoLabs/driftkey/internal/fleet"
 	"github.com/BenedettoLabs/driftkey/internal/store"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // gapHost saves a scan of target and returns its host id.
@@ -190,5 +192,76 @@ func TestPromptsSayWhatWasNotChecked(t *testing.T) {
 		if judged != 6 {
 			t.Errorf("judged %d prompts, want 6", judged)
 		}
+	}
+}
+
+// Every step of a scan needs words for when it is missing.
+func TestEveryStepHasGapWords(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// Once the context has ended, every step is recorded as failed.
+	_, errs := collect.AllWith(ctx, noHost{}, collect.Options{})
+	ran := map[string]bool{}
+	for _, err := range errs {
+		name, _, _ := strings.Cut(err.Error(), ":")
+		ran[name] = true
+	}
+	for _, s := range stepNames() {
+		if !ran[s] {
+			t.Errorf("stepGaps has %q, which no scan step is called", s)
+		}
+		delete(ran, s)
+	}
+	delete(ran, sortsOnly)
+	for s := range ran {
+		t.Errorf("scan step %q has no entry in stepGaps (internal/scan/gaps.go)", s)
+	}
+}
+
+// noHost is a transport that is never asked to run anything.
+type noHost struct{ transport.Transport }
+
+func (noHost) OS() transport.OSInfo { return transport.OSInfo{} }
+
+func TestOlderVersionScans(t *testing.T) {
+	v02 := []string{"listener", "unit:dropin", "user:unreadable"}
+	v03 := append([]string{"file:" + baseline.GroupPAM}, v02...)
+	const new3 = "other files the system runs by itself, SSH logins, logging settings, installed programs against their packages, programs no package installed"
+	for _, c := range []struct {
+		name string
+		sum  summary
+		errs []string
+		want string // steps named; "" for no gap
+	}{
+		{"0.1", summary{Covered: []string{"listener", "user"}}, nil, "hidden processes, " + new3},
+		{"0.1, nothing recorded", summary{}, nil, "hidden processes, " + new3},
+		{"0.2", summary{Covered: v02}, nil, new3},
+		{"0.3", summary{Covered: v03}, nil, ""},
+		{"0.3, autorun failed", summary{Covered: v02}, []string{"autorun: boom"}, ""},
+		{"this version", summary{Steps: stepNames()}, nil, ""},
+		{"before a step was added", summary{Steps: stepNames()[1:]}, nil, stepGaps[0].what},
+	} {
+		got := olderGap(c.sum, c.errs)
+		want := ""
+		if c.want != "" {
+			want = "made by an older version of Driftkey, which did not check " + c.want + "; scan again"
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", c.name, got, want)
+		}
+	}
+
+	// A scan made now says nothing of the kind.
+	st := openStore(t)
+	f := cleanFacts()
+	f.Host.Root = true
+	r := scanWith(t, st, Meta{}, f)
+	rec, _, _, err := st.GetScan(context.Background(), r.ScanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gaps, err := ScanGaps(context.Background(), st, rec, rec.StartedAt)
+	if err != nil || strings.Contains(strings.Join(gaps, " "), "older version") {
+		t.Errorf("%v %v", gaps, err)
 	}
 }

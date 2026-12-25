@@ -50,6 +50,9 @@ type summary struct {
 	Covered []string `json:"covered,omitempty"`
 	// Root says whether the scan had root.
 	Root bool `json:"root,omitempty"`
+	// Steps lists the parts of a host the version that scanned it collects;
+	// empty in scans saved before this was recorded.
+	Steps []string `json:"steps,omitempty"`
 	// HadRoot says whether an earlier scan had root.
 	HadRoot bool `json:"had_root,omitempty"`
 	// ReviewAll says a full review was asked for and is not finished.
@@ -126,7 +129,7 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 		now := coveredNow(covered, current, errs)
 		all, sf, removed, added, auto, mode = p.findings, p.stored, p.removed, p.added, p.autoAccepted, p.mode
 		sum, _ := json.Marshal(summary{ItemsAdded: added, AutoAccepted: auto, Removed: removed, NewHostKey: m.NewHostKey, User: m.User, Addr: m.Addr,
-			Covered: now, Root: facts.Host.Root, HadRoot: rootSeen,
+			Covered: now, Root: facts.Host.Root, HadRoot: rootSeen, Steps: stepNames(),
 			ReviewAll: reviewAll, Unfinished: unfinishedNow(view, covered, now)})
 		return store.Plan{Mode: p.mode, Findings: sf, Items: p.ops, Summary: sum}, nil
 	})

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/agent"
+	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/fleet"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
@@ -90,6 +91,67 @@ func errorGaps(errs []string) []string {
 	return out
 }
 
+// stepNames lists the steps this version collects.
+func stepNames() []string {
+	out := make([]string, len(stepGaps))
+	for i, g := range stepGaps {
+		out[i] = g.step
+	}
+	return out
+}
+
+// Releases before the steps were recorded: what the first one collected, and
+// what 0.2 and 0.3 added.
+var (
+	firstSteps = []string{"host", "users", "processes", "sockets", "cron", "systemd", "authorized_keys", "files", "modules", "process_memory", "suid"}
+	v03Steps   = []string{"autorun", "logins", "tracks", "packages", "stray_programs"}
+)
+
+// olderGap names what the version that made a scan did not collect. Older
+// records list no steps, so they are told apart by what their scans covered:
+// 0.2 started covering groups within a kind, 0.3 the autorun groups. A step
+// that failed or was turned off is in the errors, so it counts as known.
+func olderGap(sum summary, errs []string) string {
+	ran := map[string]bool{}
+	for _, e := range errs {
+		name, _, _ := strings.Cut(e, ":")
+		ran[name] = true
+	}
+	for _, s := range sum.Steps {
+		ran[s] = true
+	}
+	if len(sum.Steps) == 0 {
+		v02, v03 := ran["hidden_processes"], ran["autorun"]
+		for _, label := range sum.Covered {
+			v02 = v02 || strings.Contains(label, ":")
+			for _, g := range baseline.AutorunGroups {
+				v03 = v03 || label == baseline.KindFile+":"+g
+			}
+		}
+		for _, s := range firstSteps {
+			ran[s] = true
+		}
+		if v02 || v03 {
+			ran["hidden_processes"] = true
+		}
+		if v03 {
+			for _, s := range v03Steps {
+				ran[s] = true
+			}
+		}
+	}
+	var missed []string
+	for _, g := range stepGaps {
+		if !ran[g.step] {
+			missed = append(missed, g.what)
+		}
+	}
+	if len(missed) == 0 {
+		return ""
+	}
+	return "made by an older version of Driftkey, which did not check " + strings.Join(missed, ", ") + "; scan again"
+}
+
 // ScanGaps lists what one stored, successful scan of a host cannot show,
 // including that it is old or that a later attempt failed. It is nil when
 // there is nothing to say.
@@ -106,8 +168,12 @@ func ScanGaps(ctx context.Context, st *store.Store, rec store.ScanRecord, now ti
 		out = append(out, gapStale)
 	}
 	var sum summary
-	if json.Unmarshal(rec.Summary, &sum) != nil || !sum.Root {
+	err = json.Unmarshal(rec.Summary, &sum)
+	if err != nil || !sum.Root {
 		out = append(out, gapNoRoot)
+	}
+	if older := olderGap(sum, rec.Errors); err == nil && older != "" {
+		out = append(out, older)
 	}
 	return append(out, errorGaps(rec.Errors)...), nil
 }
