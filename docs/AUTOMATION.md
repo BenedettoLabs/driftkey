@@ -10,6 +10,12 @@ driftkey scan --group production --fail-on high   # a group made on the Hosts pa
 Several hosts are scanned two at a time, each once. One host failing does not
 stop the others. The limit of 25 managed hosts applies as everywhere else.
 
+`driftkey scan --local` scans the Linux computer Driftkey runs on, as
+`this-computer`, also together with other hosts. `driftkey import <file>` reads a
+file from a server Driftkey cannot reach ([OFFLINE.md](OFFLINE.md)); it has the
+same `--format`, `--fail-on` and exit codes 0, 1 and 2. `--group` skips imported hosts and
+says so.
+
 ## Host keys
 
 A script cannot answer a fingerprint question. Without a terminal, a host whose

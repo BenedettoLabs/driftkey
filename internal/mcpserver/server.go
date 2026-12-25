@@ -30,6 +30,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/incident"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // Options configure the server.
@@ -488,6 +489,8 @@ type hostRow struct {
 	Worst       string    `json:"worst_severity,omitempty"`
 	NeedsReview int       `json:"waiting_for_review"`
 	Groups      []string  `json:"groups,omitempty"`
+	// Source says how the facts were collected, when not over SSH.
+	Source string `json:"how_collected,omitempty"`
 }
 
 const maxHostRows = 1000
@@ -515,7 +518,7 @@ func (h *handlers) listHosts(ctx context.Context, in listHostsInput) (outcome, e
 			continue
 		}
 		out.Hosts = append(out.Hosts, hostRow{Host: x.Target, Hostname: x.Hostname, Release: x.Release, LastScan: x.LastScanAt,
-			Alerts: x.ActiveFindings, Worst: x.MaxSeverity, NeedsReview: x.NeedsReview, Groups: memberOf[x.Target]})
+			Alerts: x.ActiveFindings, Worst: x.MaxSeverity, NeedsReview: x.NeedsReview, Groups: memberOf[x.Target], Source: transport.SourceNote(x.Target)})
 	}
 	var listed []string
 	for _, x := range out.Hosts {
@@ -627,7 +630,7 @@ func (h *handlers) getHost(ctx context.Context, in getHostInput) (outcome, error
 		InstallNote string                  `json:"about_installed_software,omitempty"`
 		NotChecked  []string                `json:"not_checked,omitempty"`
 	}{hostRow: hostRow{Host: hs.Target, Hostname: hs.Hostname, Release: hs.Release, LastScan: hs.LastScanAt, Alerts: hs.ActiveFindings,
-		Worst: hs.MaxSeverity, NeedsReview: hs.NeedsReview, Groups: memberOf[hs.Target]}, Kernel: hs.Kernel, Open: []alertRow{}, Review: []itemRow{}}
+		Worst: hs.MaxSeverity, NeedsReview: hs.NeedsReview, Groups: memberOf[hs.Target], Source: transport.SourceNote(hs.Target)}, Kernel: hs.Kernel, Open: []alertRow{}, Review: []itemRow{}}
 	for _, a := range alerts {
 		if a.Target == hs.Target {
 			out.Open = append(out.Open, alertRow{Key: a.Key, Severity: string(a.Severity), Title: a.Title, Check: a.CheckID, Technique: a.Technique,

@@ -39,20 +39,20 @@ func TestLockedListIsComplete(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := c.lockedWire(known); (err != nil) != (s.ID == "file_head") {
+		if _, _, err := c.lockedSent(known); (err != nil) != (s.ID == "file_head") {
 			t.Errorf("%s: %v", s.ID, err)
 		}
 	}
 	if c, _ := FollowUp("file_info", "/etc/shadow"); c.argv[2] != fileSecretScript {
 		t.Error("file_info on a secret file runs another script")
-	} else if _, _, err := c.lockedWire(known); err != nil {
+	} else if _, _, err := c.lockedSent(known); err != nil {
 		t.Error(err)
 	}
-	if _, _, err := Processes().lockedWire(map[string]bool{}); err == nil || !strings.Contains(err.Error(), "make the setup script again and run it there") {
+	if _, _, err := Processes().lockedSent(map[string]bool{}); err == nil || !strings.Contains(err.Error(), "make the setup script again and run it there") {
 		t.Errorf("an unknown script: %v", err)
 	}
-	if line, stdin, err := Processes().lockedWire(known); err != nil || line != "sudo -n "+LockedPath || stdin != lockedBody(processesScript) {
-		t.Errorf("processes: %q, %v", line, err)
+	if argv, stdin, err := Processes().lockedSent(known); err != nil || strings.Join(argv, " ") != "sudo -n "+LockedPath || stdin != lockedBody(processesScript) {
+		t.Errorf("processes: %q, %v", argv, err)
 	}
 }
 

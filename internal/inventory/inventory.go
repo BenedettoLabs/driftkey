@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/BenedettoLabs/driftkey/internal/store"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // Limits on one import.
@@ -55,6 +56,8 @@ func Normalize(h store.InventoryHost) (store.InventoryHost, error) {
 	switch {
 	case !nameRe.MatchString(h.Name):
 		return h, errors.New("name may use letters, numbers, dots, dashes and underscores")
+	case strings.EqualFold(h.Name, transport.LocalName):
+		return h, errors.New("that name is kept for the computer Driftkey runs on; choose another")
 	case net.ParseIP(h.Address) == nil && !hostnameRe.MatchString(h.Address):
 		return h, errors.New("address is not a hostname or IP address")
 	case h.User != "" && !userRe.MatchString(h.User):

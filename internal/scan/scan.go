@@ -4,6 +4,8 @@ package scan
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -94,9 +96,26 @@ type Result struct {
 	Fixes map[string]*remedy.Guide `json:"fixes"`
 }
 
+const limited = "This scan had no root access, so it missed most of what other accounts run and many files. " +
+	"No findings here does not mean the host is clean. "
+
 // LimitedNote is shown with every result of a scan without root.
-const LimitedNote = "This scan had no root access, so it missed most of what other accounts run and many files. " +
-	"No findings here does not mean the host is clean. Give the scan user root access with the script from driftkey setup --locked."
+const LimitedNote = limited + "Give the scan user root access with the script from driftkey setup --locked."
+
+// LocalNote is shown with every result of a scan of this computer.
+const LocalNote = "Driftkey ran on the computer it checked. An attacker who controls this computer can fool a tool running on it, or change its records, " +
+	"more easily than one looking from outside. If you suspect a break-in, also scan it over SSH from another computer."
+
+// LimitedText is LimitedNote with the advice that fits how the host is read.
+func LimitedText(target string) string {
+	switch {
+	case transport.IsImported(target):
+		return limited + "Run the collection script as root and import the new file."
+	case target == transport.LocalName:
+		return limited + "Run Driftkey as root, or run sudo -v in the same terminal just before the scan."
+	}
+	return LimitedNote
+}
 
 // fillFixes writes the response guide of every finding.
 func (r *Result) fillFixes() {
@@ -172,12 +191,6 @@ func Run(ctx context.Context, cfg *config.Config, dest string, o Options) (*Resu
 	ctx, cancel := context.WithTimeout(ctx, cfg.Scan.Timeout)
 	defer cancel()
 
-	files := append(append([]string{}, o.SSHConfigs...), cfg.SSH.ConfigFiles...)
-	target, err := Resolve(ctx, o.Store, dest, files)
-	if err != nil {
-		return nil, err
-	}
-
 	// Say there is no room before connecting, not after.
 	if o.Store != nil {
 		if err := o.Store.RoomFor(ctx, dest); err != nil {
@@ -185,11 +198,9 @@ func Run(ctx context.Context, cfg *config.Config, dest string, o Options) (*Resu
 		}
 	}
 
-	res := &Result{Target: dest, User: target.User, Addr: target.Addr(), StartedAt: time.Now()}
-	t, err := transport.DialSSH(ctx, target, transport.SSHOptions{
-		KnownHosts: cfg.SSH.KnownHosts,
-		Sudo:       cfg.Scan.Sudo,
-		Approve:    o.Approve,
+	res := &Result{Target: dest, StartedAt: time.Now()}
+	t, target, err := Open(ctx, cfg, o.Store, dest, o.SSHConfigs, transport.SSHOptions{
+		Approve: o.Approve,
 		OnNewHostKey: func(host string, key ssh.PublicKey) {
 			res.NewHostKey = ssh.FingerprintSHA256(key)
 			if o.OnNewHostKey != nil {
@@ -205,10 +216,56 @@ func Run(ctx context.Context, cfg *config.Config, dest string, o Options) (*Resu
 	facts, errs := collect.AllWith(ctx, t, collect.Options{
 		SkipProcessMemory: !cfg.Scan.MemoryChecks, SkipSUID: !cfg.Scan.SUIDSearch, SkipPackages: !cfg.Scan.PackageCheck,
 	})
+	facts = collect.WithoutOwn(facts, t)
 	return Process(ctx, o.Store, Meta{
-		Target: res.Target, User: res.User, Addr: res.Addr, NewHostKey: res.NewHostKey, StartedAt: res.StartedAt,
+		Target: res.Target, User: target.User, Addr: target.Addr(), NewHostKey: res.NewHostKey, StartedAt: res.StartedAt,
 		ReviewAll: o.ReviewAll,
 	}, facts, errs)
+}
+
+// Open connects to a target the way its name asks for: this computer, or a
+// host over SSH. Every scan, follow-up check and connection test comes through
+// here. A host imported from a file cannot be opened. The config fills in the
+// known hosts file and the use of sudo.
+func Open(ctx context.Context, cfg *config.Config, st *store.Store, dest string, sshConfigs []string, opts transport.SSHOptions) (transport.Transport, transport.Target, error) {
+	files := append(append([]string{}, sshConfigs...), cfg.SSH.ConfigFiles...)
+	switch {
+	case transport.IsImported(dest):
+		return nil, transport.Target{}, importedError(ctx, st, dest)
+	case dest == transport.LocalName:
+		if err := localNameFree(ctx, st, files); err != nil {
+			return nil, transport.Target{}, err
+		}
+		t, err := transport.OpenLocal(ctx, cfg.Scan.Sudo)
+		return t, transport.LocalTarget(), err
+	}
+	target, err := Resolve(ctx, st, dest, files)
+	if err != nil {
+		return nil, target, err
+	}
+	opts.KnownHosts, opts.Sudo = cfg.SSH.KnownHosts, cfg.Scan.Sudo
+	t, err := transport.DialSSH(ctx, target, opts)
+	return t, target, err
+}
+
+// localNameFree refuses to guess when an SSH host has the name kept for this
+// computer: either choice would scan another machine than somebody meant.
+func localNameFree(ctx context.Context, st *store.Store, files []string) error {
+	taken := false
+	if st != nil {
+		var err error
+		if _, taken, err = st.InventoryHost(ctx, transport.LocalName); err != nil {
+			return err
+		}
+	}
+	hosts, err := transport.ListHosts(files)
+	if err != nil {
+		return err
+	}
+	if taken || slices.ContainsFunc(hosts, func(h transport.HostEntry) bool { return h.Alias == transport.LocalName }) {
+		return fmt.Errorf("%q is the name Driftkey keeps for the computer it runs on, but one of your SSH hosts has it too; give that host another name, or scan it as user@%[1]s", transport.LocalName)
+	}
+	return nil
 }
 
 // Resolve finds a destination among the hosts added in Driftkey, then in the

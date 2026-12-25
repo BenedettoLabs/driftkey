@@ -437,6 +437,7 @@ func (reverseShell) Technique() string { return "T1059.004" }
 
 func (c reverseShell) Run(f collect.Facts) []Finding {
 	var out []Finding
+	held, systemd := tcpSockets(f.Sockets), systemdPorts(f.Sockets)
 	for _, p := range f.Processes {
 		id := identify(p)
 		name := id.name()
@@ -463,10 +464,10 @@ func (c reverseShell) Run(f collect.Facts) []Finding {
 			}
 		}
 		key := "P5:" + name
-		if s, ok := tcpSocketOf(f.Sockets, p.PID); ok {
+		if s, ok := held[p.PID]; ok {
 			ev["connection"] = connString(s)
 			key += ":" + s.PeerAddr + ":" + strconv.Itoa(s.PeerPort)
-			if socketService(p, id, s, f.Sockets) {
+			if socketService(p, id, s, systemd) {
 				// The other end chose the port, so keying on it would raise
 				// a new alert for every connection to the same service.
 				severity, key = Low, "P5:service:"+name+":"+strconv.Itoa(s.LocalPort)
@@ -499,7 +500,7 @@ func (c reverseShell) Run(f collect.Facts) []Finding {
 // does, and neither does code given on the command line, which is what a bind
 // shell looks like. Nor does a name that is neither the language's nor the
 // script's, or a port that the process or anything else but systemd listens on.
-func socketService(p collect.Process, id program, conn collect.Socket, socks []collect.Socket) bool {
+func socketService(p collect.Process, id program, conn collect.Socket, systemd map[protoPort]bool) bool {
 	if p.PPID != 1 || !scriptRunners[id.name()] || p.Exe != "" && !scriptRunners[id.byFile] || conn.State != "ESTAB" || !heldBySystemd(conn) {
 		return false
 	}
@@ -510,12 +511,23 @@ func socketService(p collect.Process, id program, conn collect.Socket, socks []c
 	if len(args) < 2 || !strings.HasPrefix(args[1], "/") || underAny(args[1], "/tmp/", "/var/tmp/", "/dev/shm/", "/dev/", "/proc/") || hasHiddenComponent(args[1]) {
 		return false
 	}
+	return systemd[protoPort{conn.Proto, conn.LocalPort}]
+}
+
+type protoPort struct {
+	proto string
+	port  int
+}
+
+// systemdPorts are the ports systemd itself listens on.
+func systemdPorts(socks []collect.Socket) map[protoPort]bool {
+	out := map[protoPort]bool{}
 	for _, s := range socks {
-		if s.Proto == conn.Proto && s.State == "LISTEN" && s.LocalPort == conn.LocalPort && heldBySystemd(s) {
-			return true
+		if s.State == "LISTEN" && heldBySystemd(s) {
+			out[protoPort{s.Proto, s.LocalPort}] = true
 		}
 	}
-	return false
+	return out
 }
 
 func heldBySystemd(s collect.Socket) bool {
@@ -529,25 +541,21 @@ func heldBySystemd(s collect.Socket) bool {
 
 func isSocket(fd string) bool { return strings.HasPrefix(fd, "socket:[") }
 
-// tcpSocketOf finds the TCP socket held by pid, preferring an established
-// connection over a listener.
-func tcpSocketOf(socks []collect.Socket, pid int) (collect.Socket, bool) {
-	var best collect.Socket
-	found := false
+// tcpSockets finds the TCP socket each process holds, preferring an
+// established connection over a listener.
+func tcpSockets(socks []collect.Socket) map[int]collect.Socket {
+	out := map[int]collect.Socket{}
 	for _, s := range socks {
 		if s.Proto != "tcp" {
 			continue
 		}
-		for _, sp := range s.Procs {
-			if sp.PID != pid {
-				continue
-			}
-			if !found || (s.State == "ESTAB" && best.State != "ESTAB") {
-				best, found = s, true
+		for _, p := range s.Procs {
+			if best, found := out[p.PID]; !found || s.State == "ESTAB" && best.State != "ESTAB" {
+				out[p.PID] = s
 			}
 		}
 	}
-	return best, found
+	return out
 }
 
 func connString(s collect.Socket) string {

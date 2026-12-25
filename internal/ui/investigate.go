@@ -71,7 +71,7 @@ func (s *Server) handleStartInvestigation(r *http.Request) (int, any) {
 	switch {
 	case errors.Is(err, scan.ErrNoIncident):
 		return http.StatusNotFound, apiError("that incident has changed since the page loaded; reload it")
-	case err != nil && req.Host != "":
+	case errors.Is(err, scan.ErrImported), err != nil && req.Host != "":
 		return http.StatusBadRequest, apiError(err.Error())
 	case err != nil:
 		return storeError(err)

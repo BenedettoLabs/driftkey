@@ -80,6 +80,8 @@ SSH config.
 ## How it works
 
 1. **Connect** over SSH with your existing keys. Nothing is installed on the target.
+   Driftkey can also scan [the Linux computer it runs on, or a server it cannot
+   reach](#this-computer-and-servers-you-cannot-reach).
 2. **Collect** facts with a fixed allowlist of read-only commands.
 3. **Check** for attacker techniques (mapped to MITRE ATT&CK) and diff against the host's baseline.
 4. **Explain** findings with the AI model of your choice: Claude, any OpenAI-compatible API, or a local model.
@@ -189,6 +191,27 @@ how many it left. Decide those one by one with `driftkey triage <host>`;
 `--format json` keeps its keys (`host`, `collected_at`, `counts`, `errors`, `findings`) and
 adds `mode`, `scan_id`, `baseline`, `items_added`, `removed` and `known_findings`.
 `findings` holds the active ones.
+
+### This computer and servers you cannot reach
+
+```sh
+sudo "$(command -v driftkey)" scan --local    # the Linux computer Driftkey runs on
+driftkey collect-script > collect.sh          # for a server Driftkey cannot reach:
+sudo sh collect.sh                            #   run it there, bring back the one file it writes
+driftkey import driftkey-web01-20270102-1a2b3c4d.gz
+```
+
+Both run the same fixed, read-only commands and the same checks as a scan over SSH, and keep a
+baseline. The dashboard has them under **Hosts**, **Add hosts**.
+
+This computer is listed as `this-computer`. With `sudo`, Driftkey uses root's settings and database;
+to keep your own, run `sudo -v` first and then `driftkey scan --local`. If an SSH host of yours is
+called `this-computer`, Driftkey refuses the name instead of guessing which one you mean. A tool that
+runs on a hacked computer is easier to fool than one looking from outside: if you suspect a break-in,
+scan it over SSH from another computer too.
+
+An imported host is listed as `file:<name>`. It cannot be rescanned, scheduled or given follow-up
+checks; import a newer file instead. See [docs/OFFLINE.md](docs/OFFLINE.md).
 
 ### Web interface
 
@@ -522,6 +545,8 @@ lab/lab.sh destroy     # remove the lab VMs
 warns about any P findings (false positives), accepts that scan as the baseline, then runs
 every scenario in `lab/scenarios/` and prints PASS or FAIL for each, or SKIP for one the VM cannot run. To try one by hand: `lab/lab.sh attack webshell`, `lab/lab.sh scan web`,
 `lab/lab.sh cleanup webshell`. `lab/lab.sh scenarios` lists them.
+`lab/lab.sh ways web` plants every attack at once and checks that a scan over SSH, one on the VM
+itself and an imported file agree.
 
 ## License
 

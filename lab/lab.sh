@@ -15,6 +15,9 @@
 #                              like test, but plant every attack next to ordinary
 #                              changes (lab/ordinary) and keep each scan in a
 #                              folder, for lab/score to test an AI model with
+#   lab/lab.sh ways <vm>       plant every attack at once and check that a scan over
+#                              SSH, one on the VM itself (as a user and as root)
+#                              and an imported file from the collection script agree
 #   lab/lab.sh ui ...          build driftkey and open the web UI with the lab VMs listed
 #   lab/lab.sh distro <template> ...
 #                              for each Lima template (e.g. debian-11, alpine):
@@ -26,6 +29,9 @@
 #   lab/lab.sh reset <vm>      destroy and rebuild one VM from scratch
 #   lab/lab.sh down            stop all lab VMs (keeps disks)
 #   lab/lab.sh destroy         delete all lab VMs and their pinned host keys
+#
+# Set LAB_CONFIG to a Driftkey config file to scan with those settings and known
+# hosts instead of your own.
 #
 # VMs run in Lima "plain" mode: no host folders are mounted, so attack
 # scenarios inside a VM cannot touch the Mac.
@@ -92,7 +98,7 @@ driftkey_scan() {
   local vm="$1"; shift
   local rc=0 config="$LIMA_HOME/$(name "$vm")/ssh.config"
   [[ "$vm" != local ]] || config="$LAB_SSH_CONFIG"
-  "$ROOT/bin/driftkey" scan ${LAB_NO_AI:+--no-ai} --accept-new-host-keys --ssh-config "$config" "$(driftkey_target "$vm")" "$@" || rc=$?
+  "$ROOT/bin/driftkey" scan ${LAB_CONFIG:+--config "$LAB_CONFIG"} ${LAB_NO_AI:+--no-ai} --accept-new-host-keys --ssh-config "$config" "$(driftkey_target "$vm")" "$@" || rc=$?
   # Exit status 2 means the scan worked and reported findings.
   [[ $rc -eq 0 || $rc -eq 2 ]]
 }
@@ -322,8 +328,64 @@ case "$cmd" in
     done
     echo "Now run: go run ./lab/score -cases $out"
     ;;
+  ways)
+    vm="${1:-}"; [[ -n "$vm" && "$vm" != local ]] || die "usage: lab.sh ways <vm>"
+    valid_vm "$vm"; need limactl lima; build
+    export LAB_NO_AI=1
+    n="$(name "$vm")" dk="$ROOT/bin/driftkey" work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    # Its own settings and known hosts, so your Driftkey is left alone.
+    export LAB_CONFIG="$work/config.yaml"
+    printf 'ssh:\n  known_hosts: %s\n' "$work/known_hosts" > "$LAB_CONFIG"
+    in_vm() { limactl shell --workdir / "$n" "$@"; }
+    case "$(in_vm uname -m)" in aarch64) arch=arm64 ;; *) arch=amd64 ;; esac
+    (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -o "$work/driftkey" ./cmd/driftkey)
+    # Where install.sh puts it. The rest goes in memory-backed folders, gone
+    # when the VM stops.
+    in_vm sh -c 'mkdir -p ~/.local/bin && cat > ~/.local/bin/.new && chmod 755 ~/.local/bin/.new && mv ~/.local/bin/.new ~/.local/bin/driftkey' < "$work/driftkey"
+    prog="$(in_vm sh -c 'echo ~/.local/bin/driftkey')"
+    mine="$(in_vm mktemp -d /dev/shm/driftkey-lab.XXXXXX)"
+    roots="$(in_vm sudo mktemp -d /run/driftkey-lab.XXXXXX)"
+    "$dk" collect-script | in_vm sudo tee "$roots/collect.sh" >/dev/null
+
+    found_ok() { local rc=0; "$@" >/dev/null || rc=$?; [[ $rc -eq 0 || $rc -eq 2 ]]; }
+    look() {
+      # These start and stop by themselves, and would differ by time only.
+      in_vm sudo sh -c 'systemctl stop packagekit fwupd' >/dev/null 2>&1 || true
+      DRIFTKEY_STORE="$work/ssh.db" driftkey_scan "$vm" >/dev/null || die "scan over SSH failed"
+      found_ok in_vm "$prog" scan --local --no-ai --store "$mine/dk.db" || die "scan on the VM as a user failed"
+      found_ok in_vm sudo "$prog" scan --local --no-ai --store "$roots/dk.db" || die "scan on the VM as root failed"
+      local file
+      file="$(in_vm sudo sh -c 'cd "$1" && sh collect.sh 2>collect.log' sh "$roots")" || die "the collection script failed"
+      in_vm sudo cat "$file" > "$work/collected"
+      found_ok "$dk" import --config "$LAB_CONFIG" --no-ai --name lab --store "$work/file.db" "$work/collected" || die "import failed"
+    }
+    compare() {
+      in_vm cat "$mine/dk.db" > "$work/user.db"
+      in_vm sudo cat "$roots/dk.db" > "$work/root.db"
+      (cd "$ROOT" && go run ./lab/ways "ssh=$work/ssh.db" "local-user=$work/user.db" "local-root=$work/root.db" "file=$work/file.db")
+    }
+    for sc in $(scenario_names); do cleanup "$vm" "$sc" >/dev/null 2>&1 || true; done
+    result=0
+    echo "==> Clean $vm"
+    look; compare || result=1
+    DRIFTKEY_STORE="$work/ssh.db" "$dk" baseline accept --config "$LAB_CONFIG" "$(driftkey_target "$vm")" >/dev/null
+    in_vm "$prog" baseline accept this-computer --store "$mine/dk.db" >/dev/null
+    in_vm sudo "$prog" baseline accept this-computer --store "$roots/dk.db" >/dev/null
+    "$dk" baseline accept --config "$LAB_CONFIG" file:lab --store "$work/file.db" >/dev/null
+    echo "==> Every attack planted"
+    for sc in $(scenario_names); do
+      if [[ -e "$SCENARIOS/$sc/needs-systemd" ]] && ! in_vm test -d /run/systemd/system; then continue; fi
+      plant "$vm" "$sc" >/dev/null || { echo "FAIL  could not plant $sc"; result=1; }
+    done
+    sleep 2
+    look; compare || result=1
+    for sc in $(scenario_names); do cleanup "$vm" "$sc" >/dev/null 2>&1 || echo "warning: cleanup of $sc failed" >&2; done
+    if (( result == 0 )); then echo "PASS  every way of looking agrees on $vm"; else echo "FAIL  the ways differ on $vm"; fi
+    exit "$result"
+    ;;
   *)
-    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
     [[ -z "$cmd" ]] || exit 1
     ;;
 esac

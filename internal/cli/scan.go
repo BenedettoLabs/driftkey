@@ -20,6 +20,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/config"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 type scanOpts struct {
@@ -32,6 +33,7 @@ type scanOpts struct {
 	noSUID     bool
 	noPackages bool
 	group      string
+	local      bool
 	failOn     string
 	// run and asker replace the real scan and terminal in tests.
 	run   scanFunc
@@ -48,26 +50,31 @@ func newScanCmd(g *globalOpts) *cobra.Command {
 
 func scanCommand(g *globalOpts, o *scanOpts) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "scan <host>... [--group <name>]",
-		Short: "Scan hosts over SSH",
+		Use:   "scan <host>... [--group <name>] [--local]",
+		Short: "Scan hosts over SSH, or this computer",
 		Long: "Scan hosts over SSH. <host> is an alias from your ssh config, or user@host[:port].\n" +
+			"With --local it scans the Linux computer Driftkey runs on, without SSH.\n" +
 			"Driftkey collects facts with read-only commands, runs its checks and prints the findings.\n" +
 			"It exits 0 with no findings, 2 with findings and 1 when the scan itself failed.\n" +
 			"With several hosts or --group it exits 3 when any host could not be scanned.\n" +
 			"With --fail-on, only findings at least that severe give exit 2.",
 		Args: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 && o.group == "" {
-				return errors.New("name a host to scan, or a group with --group")
+			if len(args) == 0 && o.group == "" && !o.local {
+				return errors.New("name a host to scan, a group with --group, or this computer with --local")
 			}
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if o.local {
+				args = append(args, transport.LocalName)
+			}
 			return runScan(cmd.Context(), cmd.OutOrStdout(), g, o, args)
 		},
 	}
 	cmd.Flags().BoolVar(&o.noAI, "no-ai", false, "run checks only, without asking the AI model")
 	cmd.Flags().StringVar(&o.format, "format", "text", "output format: text, json or jsonl (one line per finding)")
 	cmd.Flags().StringVar(&o.group, "group", "", "scan the hosts of a saved group")
+	cmd.Flags().BoolVar(&o.local, "local", false, "scan the computer Driftkey runs on (Linux only); run as root to see everything")
 	cmd.Flags().StringVar(&o.failOn, "fail-on", "", "exit 2 only for findings at least this severe: low, medium, high or critical")
 	cmd.Flags().StringArrayVar(&o.sshConfigs, "ssh-config", nil, "extra OpenSSH client config file (repeatable, globs allowed)")
 	cmd.Flags().BoolVar(&o.reviewAll, "review-all", false, "on a first scan, leave every item for review instead of accepting low-risk ones automatically; later scans do the same until you have decided them")
@@ -78,7 +85,8 @@ func scanCommand(g *globalOpts, o *scanOpts) *cobra.Command {
 	return cmd
 }
 
-func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, hosts []string) error {
+// checkOutput checks the flags that say how to report.
+func (o *scanOpts) checkOutput() error {
 	if o.format != "text" && o.format != "json" && o.format != "jsonl" {
 		return fmt.Errorf("unknown --format %q (use text, json or jsonl)", o.format)
 	}
@@ -86,6 +94,13 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, hos
 	case "", "low", "medium", "high", "critical":
 	default:
 		return fmt.Errorf("unknown --fail-on %q (use low, medium, high or critical)", o.failOn)
+	}
+	return nil
+}
+
+func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, hosts []string) error {
+	if err := o.checkOutput(); err != nil {
+		return err
 	}
 	cfg, err := g.load()
 	if err != nil {
@@ -122,6 +137,11 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, hos
 		}
 		return err
 	}
+	return o.show(ctx, out, cfg, st, res)
+}
+
+// show prints one host's result, with the AI's explanation when it is on.
+func (o *scanOpts) show(ctx context.Context, out io.Writer, cfg *config.Config, st *store.Store, res *scan.Result) error {
 	if o.format == "jsonl" {
 		if err := writeEvents(ctx, out, st, res); err != nil {
 			return err
@@ -142,6 +162,7 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, hos
 			r.NotChecked = scanGaps(ctx, st, res.ScanID)
 		}
 	}
+	var err error
 	if o.format == "json" {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
@@ -246,7 +267,11 @@ func (r report) writeText(w io.Writer) error {
 	var b strings.Builder
 	h := r.Host
 	kernel := strings.TrimSpace(h.Kernel + " " + h.Release)
-	fmt.Fprintf(&b, "Host: %s (%s, %s@%s)\n", h.Hostname, kernel, h.User, h.Address)
+	from := h.User + "@" + h.Address
+	if transport.IsImported(r.target) {
+		from = "collected " + r.CollectedAt.Format("2006-01-02 15:04 UTC") + ", imported as " + r.target
+	}
+	fmt.Fprintf(&b, "Host: %s (%s, %s)\n", h.Hostname, kernel, from)
 	c := r.Counts
 	fmt.Fprintf(&b, "Collected: %d processes, %d sockets, %d users, %d cron entries, %d systemd units, %d SSH keys in %s\n",
 		c.Processes, c.Sockets, c.Users, c.Cron, c.Units, c.Keys, r.took.Round(time.Millisecond))
@@ -254,7 +279,10 @@ func (r report) writeText(w io.Writer) error {
 		fmt.Fprintf(&b, "Warning: %s\n", e)
 	}
 	if r.Limited {
-		fmt.Fprintf(&b, "Warning: %s\n", scan.LimitedNote)
+		fmt.Fprintf(&b, "Warning: %s\n", scan.LimitedText(r.target))
+	}
+	if r.target == transport.LocalName {
+		fmt.Fprintf(&b, "Note: %s\n", scan.LocalNote)
 	}
 	b.WriteString("\n")
 
