@@ -199,4 +199,7 @@ var migrations = []string{
 	ALTER TABLE response_done ADD COLUMN by_who TEXT NOT NULL DEFAULT '';`,
 	// 16: the package that brought an item, as JSON; empty when not known.
 	`ALTER TABLE baseline_items ADD COLUMN install_json TEXT NOT NULL DEFAULT '';`,
+	// 17: what an item looked like when it was last accepted, kept while a
+	// change to it waits for a decision; empty otherwise.
+	`ALTER TABLE baseline_items ADD COLUMN accepted_json TEXT NOT NULL DEFAULT '';`,
 }

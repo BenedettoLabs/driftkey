@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"sort"
 	"strings"
@@ -207,6 +208,7 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	status, decided := map[string]string{}, map[string]bool{}
 	baseMap := map[string]baseline.Item{}
 	installed := map[string]json.RawMessage{}
+	acceptedAs := map[string]map[string]string{} // changed items, as they were accepted
 	accepted := 0
 	for _, b := range base {
 		it := baseline.Item{Kind: b.Kind, Key: b.Key, Label: b.Label}
@@ -215,6 +217,12 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		status[it.ID()] = b.Status
 		decided[it.ID()] = !b.DecidedAt.IsZero()
 		installed[it.ID()] = b.Install
+		if len(b.Accepted) > 0 {
+			var data map[string]string
+			if json.Unmarshal(b.Accepted, &data) == nil {
+				acceptedAs[it.ID()] = data
+			}
+		}
 		if b.Status == store.StatusAccepted {
 			accepted++
 		}
@@ -270,6 +278,14 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		drift = append(drift, f)
 		driftItems = append(driftItems, it)
 		return true
+	}
+
+	// putBack reports an item that was changed and is again exactly what was
+	// accepted. Its status stays: a change that somebody took back is no less
+	// worth a look, so only a person can settle it.
+	putBack := func(it baseline.Item) bool {
+		was, ok := acceptedAs[it.ID()]
+		return ok && len(was) > 0 && maps.Equal(was, it.Data)
 	}
 
 	// Accepted items that are gone may have been replaced.
@@ -349,13 +365,17 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 			if status[id] != store.StatusSuspicious {
 				op = store.OpRepend
 				status[id] = store.StatusPending
-				if f, ok := baseline.DriftFinding(ch.New, &ch.Old); ok && f.Severity.Rank() >= checks.High.Rank() {
+				if f, ok := baseline.DriftFinding(ch.New, &ch.Old); ok && !putBack(ch.New) && f.Severity.Rank() >= checks.High.Rank() {
 					status[id] = store.StatusSuspicious
 				}
 			}
 			moved[id] = true
 			old := ch.Old
-			if addDrift(ch.New, &old, status[id]) && status[id] == store.StatusPending {
+			if putBack(ch.New) {
+				if addDrift(ch.New, nil, status[id]) {
+					seenPutBack(&drift[len(drift)-1], ch.New)
+				}
+			} else if addDrift(ch.New, &old, status[id]) && status[id] == store.StatusPending {
 				brought[id] = view.installs.Explain(ch.New, drift[len(drift)-1])
 			}
 		}
@@ -368,6 +388,10 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 			if status[id] == store.StatusSuspicious && it.Kind != baseline.KindFinding && !moved[id] && baseMap[id].Key != "" &&
 				addDrift(it, nil, store.StatusSuspicious) {
 				f := &drift[len(drift)-1]
+				if putBack(it) {
+					seenPutBack(f, it)
+					continue
+				}
 				f.Title = stillPresentTitle(f.Title)
 				f.Detail += " It is held as suspicious (high-risk changes are held automatically, or you marked it), so Driftkey reports it on every scan until it is removed or you mark it as normal, on the dashboard or with driftkey triage --suspicious."
 			}
@@ -504,6 +528,18 @@ func unitMoved(old, cur baseline.Item) bool {
 func seenOnFirstLook(f *checks.Finding) {
 	f.Title = "Found on the first look here: " + strings.TrimPrefix(f.Title, "New ")
 	f.Detail += " Driftkey did not look here in earlier scans, so it cannot say when this appeared."
+}
+
+// seenPutBack rewords the finding of an item that is again what was accepted.
+// It stays at medium: an intruder can take a change back too.
+func seenPutBack(f *checks.Finding, it baseline.Item) {
+	f.Title = "Changed, and now back to what was accepted: " + it.Label
+	f.Detail = "An earlier scan found this changed. Now everything Driftkey records about it is the same as when it was last accepted. " +
+		"If you or a colleague put it back, mark it as expected. If nobody did, someone changed it for a while and covered it up: the earlier scan shows what it was."
+	if f.Severity.Rank() > checks.Medium.Rank() {
+		f.Severity = checks.Medium
+	}
+	f.Evidence["put_back"] = "yes"
 }
 
 // stillPresentTitle rewords a drift title for an item that was already
