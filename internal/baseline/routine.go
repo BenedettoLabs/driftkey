@@ -77,9 +77,10 @@ func unitAlias(d map[string]string) bool {
 		(strings.HasPrefix(d["link"], "/lib/systemd/system/") || strings.HasPrefix(d["link"], "/usr/lib/systemd/system/"))
 }
 
-// snapCommand is how snapd starts and stops a snap's service. Other options of
+// snapCommand is how snapd starts and stops a snap's service, some of them on
+// a timer, such as certbot's. Other options of
 // "snap run", such as --shell, run whatever follows.
-var snapCommand = regexp.MustCompile(`^/usr/bin/snap run( --command=[a-z-]+)? [A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)?$`)
+var snapCommand = regexp.MustCompile(`^/usr/bin/snap run( --command=[a-z-]+| --timer="[A-Za-z0-9:~/,. -]*")? [A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)?$`)
 
 // snapUnit reports a unit that snapd writes for an installed snap: everything
 // it runs goes through "snap run".
