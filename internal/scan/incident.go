@@ -130,7 +130,11 @@ func TellIncident(ctx context.Context, st *store.Store, p ai.Provider, inc incid
 	if err != nil {
 		return nil, err
 	}
-	story, err := agent.TellIncident(ctx, p, agent.StoryInput{Incident: inc, Roles: hostRoles(ctx, st, inc.Hosts), Logins: logins, Redact: redact})
+	gaps, err := GapsOn(ctx, st, inc.Hosts, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	story, err := agent.TellIncident(ctx, p, agent.StoryInput{Incident: inc, Roles: hostRoles(ctx, st, inc.Hosts), Logins: logins, NotChecked: gaps, Redact: redact})
 	if err != nil {
 		return nil, err
 	}
@@ -185,40 +189,51 @@ func IncidentReport(ctx context.Context, st *store.Store, inc incident.Incident,
 	return incidentReport(ctx, st, inc, version, redact, store.CaseOpen, notes[inc.ID], time.Now())
 }
 
-// IncidentReportAt is IncidentReport with a given time of writing, for a case
-// export that must come out the same each time.
-func IncidentReportAt(ctx context.Context, st *store.Store, inc incident.Incident, version string, redact bool, at time.Time) (string, error) {
+// CaseInput gathers what a report of an incident, or of one host's case, is
+// made from, as of at.
+func CaseInput(ctx context.Context, st *store.Store, inc incident.Incident, version string, redact bool, at time.Time, host bool) (report.IncidentInput, error) {
+	if host {
+		return caseInput(ctx, st, inc, HostScope(inc.Hosts[0]), version, redact, "", "", at, true)
+	}
 	notes, err := st.CaseNotes(ctx)
 	if err != nil {
-		return "", err
+		return report.IncidentInput{}, err
 	}
-	return incidentReport(ctx, st, inc, version, redact, store.CaseOpen, notes[inc.ID], at)
+	return caseInput(ctx, st, inc, IncidentScope(inc.ID), version, redact, store.CaseOpen, notes[inc.ID], at, false)
 }
 
 // maxReportOutput is how much of one check's output goes in a report.
 const maxReportOutput = 1500
 
 func incidentReport(ctx context.Context, st *store.Store, inc incident.Incident, version string, redact bool, status, note string, at time.Time) (string, error) {
-	return caseReport(ctx, st, inc, IncidentScope(inc.ID), version, redact, status, note, at, false)
-}
-
-// caseReport writes the report of an incident or of one host's case; scope
-// names the investigations whose checks belong in it.
-func caseReport(ctx context.Context, st *store.Store, inc incident.Incident, scope, version string, redact bool, status, note string, at time.Time, host bool) (string, error) {
-	story, err := LoadStory(ctx, st, inc.ID)
+	in, err := caseInput(ctx, st, inc, IncidentScope(inc.ID), version, redact, status, note, at, false)
 	if err != nil {
 		return "", err
+	}
+	return report.IncidentMarkdown(in), nil
+}
+
+// caseInput gathers the report of an incident or of one host's case; scope
+// names the investigations whose checks belong in it.
+func caseInput(ctx context.Context, st *store.Store, inc incident.Incident, scope, version string, redact bool, status, note string, at time.Time, host bool) (report.IncidentInput, error) {
+	var none report.IncidentInput
+	story, err := LoadStory(ctx, st, inc.ID)
+	if err != nil {
+		return none, err
 	}
 	in := report.IncidentInput{
 		Incident: inc, Story: story, Roles: hostRoles(ctx, st, inc.Hosts),
 		Generated: at, Version: version, Redact: redact, Status: status, Note: note, HostCase: host,
 	}
 	if in.Logins, err = IncidentLogins(ctx, st, inc); err != nil {
-		return "", err
+		return none, err
+	}
+	if in.NotChecked, err = GapsOn(ctx, st, inc.Hosts, at); err != nil {
+		return none, err
 	}
 	inv, err := LoadInvestigation(ctx, st, "", scope)
 	if err != nil {
-		return "", err
+		return none, err
 	}
 	if inv != nil {
 		for _, r := range inv.Rounds {
@@ -253,14 +268,14 @@ func caseReport(ctx context.Context, st *store.Store, inc incident.Incident, sco
 	}
 	plan, err := ResponsePlan(ctx, st, inc)
 	if err != nil {
-		return "", err
+		return none, err
 	}
 	for _, a := range plan {
 		if a.Done {
 			in.Done = append(in.Done, a.Title+" on "+a.Target)
 		}
 	}
-	return report.IncidentMarkdown(in), nil
+	return in, nil
 }
 
 // FindIncident returns the current incident whose ID starts with prefix.

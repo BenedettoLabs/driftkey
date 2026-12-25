@@ -19,7 +19,7 @@ func loggingOffGuide(e map[string]string) *Guide {
 		return g
 	}
 	path := e["path"]
-	remove := []Step{{Text: "If nobody can explain it, remove the link. Nothing is lost: it leads nowhere.", Command: "sudo rm -- " + q(path)}}
+	remove := []Step{{Text: "If nobody can explain it, remove the link. Nothing is lost: it leads nowhere.", Command: "ls -l " + q(path) + " | sudo tee /root/evidence-" + base(path) + ".txt && sudo rm -- " + q(path)}}
 	remove = append(remove, writeAgain(path)...)
 	return &Guide{
 		Investigate: []Step{

@@ -34,6 +34,8 @@ type IncidentInput struct {
 	Note   string
 	// Logins are the SSH logins around the incident, per host.
 	Logins []incident.HostLogins
+	// NotChecked is what the scans of these hosts could not see.
+	NotChecked []agent.Gap
 	// Rounds are the follow-up checks that ran.
 	Rounds []CheckRound
 	// Done names the things the person ticked off as dealt with.
@@ -166,6 +168,22 @@ func IncidentMarkdown(in IncidentInput) string {
 		w("| %s | %s | %d | %s |\n", val(h, 160), role, count[h], Text(worst[h]))
 	}
 	b.WriteString("\n")
+
+	if len(in.NotChecked) > 0 {
+		w("## Not checked\n\nWhat Driftkey's scans of these hosts could not see:\n\n")
+		for _, g := range in.NotChecked {
+			var hosts []string
+			for _, h := range g.Hosts {
+				hosts = append(hosts, val(h, 160))
+			}
+			more := ""
+			if g.MoreHosts > 0 {
+				more = fmt.Sprintf(" and %d more", g.MoreHosts)
+			}
+			w("- %s (%s%s)\n", g.What, strings.Join(hosts, ", "), more)
+		}
+		b.WriteString("\n")
+	}
 
 	w("## Timeline\n\nTimes are when a Driftkey scan first saw each event, which can be well after it happened.\n\n")
 	w("| First seen | Host | Severity | Event |\n|---|---|---|---|\n")
@@ -338,7 +356,7 @@ func IncidentMarkdown(in IncidentInput) string {
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			if v := r.Evidence[k]; v != "" {
+			if v := r.Evidence[k]; v != "" && !internalField(k) {
 				w("- **%s:** %s\n", val(k, 40), Defang(val(v, maxValue)))
 			}
 		}
@@ -346,6 +364,10 @@ func IncidentMarkdown(in IncidentInput) string {
 	}
 	return b.String()
 }
+
+// internalField reports evidence kept to compare scans, which tells a reader
+// nothing.
+func internalField(k string) bool { return strings.HasSuffix(k, "_hash") }
 
 func linkSummary(inc incident.Incident) string {
 	if len(inc.Links) == 0 {

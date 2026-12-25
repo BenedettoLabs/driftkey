@@ -36,6 +36,23 @@ func (harnessAI) Complete(_ context.Context, r ai.Request) (string, error) {
 	if strings.Contains(r.System, "You answer a question about a fleet") {
 		return `{"answer":"30 of 300 hosts match, every tenth web host. They all run the same unknown program /tmp/.x, so treat them as one incident."}`, nil
 	}
+	if strings.Contains(r.System, "You read a threat report") {
+		return `{"indicators":["kworkerd.service","made-up-name"],"behaviours":[
+{"behaviour":"A cron job downloads a script","why":"Driftkey records every scheduled job with its command.","query":{"kind":"cron","match":[{"field":"command","op":"contains","value":"curl"}]}},
+{"behaviour":"Opens port 5555","why":"Listening ports are recorded.","query":{"kind":"listener","match":[{"field":"port","op":"equals","value":"5555"}]}},
+{"behaviour":"Stops auditd","why":"Hosts where auditd was not seen running.","query":{"kind":"process_exe","match":[{"field":"exe","op":"suffix","value":"/auditd"}],"without":true}},
+{"behaviour":"Sends stolen files to a remote server","cannot":"Driftkey does not record what is sent over the network."}]}`, nil
+	}
+	if strings.Contains(r.System, "looking for a threat report") {
+		return `{"answer":"Some of this report fits web-000: it runs /tmp/.x and connects to 203.0.113.7. All hosts are clean. Port 5555 was not seen in stored scans."}`, nil
+	}
+	if strings.Contains(r.System, "top of a security briefing") {
+		return `{"summary":[{"text":"Start with web-000: it is part of a new incident.","items":["B1"]},{"text":"host-that-is-not-there-9 was taken over.","items":["B1"]}]}`, nil
+	}
+	if strings.Contains(r.System, "question about one security case") {
+		return `{"answer":"It does not look like it. The job on web-000 downloads and runs a script from 203.0.113.50 every five minutes, and it appeared after the first scan.","sources":["S1","S2"],
+"checks":[{"check":"file_info","host":"web-000","arg":"/tmp/.x","why":"Shows who wrote the program and when."},{"check":"file_head","host":"web-000","arg":"/etc/shadow","why":"Dropped."}]}`, nil
+	}
 	if strings.Contains(r.System, "Choose the follow-up checks") {
 		return `{"checks":[{"check":"file_info","host":"web-000","arg":"/tmp/.x","why":"Shows whether the program is still on disk, and its hash."},
 {"check":"package_owner","host":"web-000","arg":"/tmp/.x","why":"A program that no package owns was put there by hand."},

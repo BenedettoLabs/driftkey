@@ -14,6 +14,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/collect"
 	"github.com/BenedettoLabs/driftkey/internal/store"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // Scan modes.
@@ -32,6 +33,8 @@ type Meta struct {
 	Addr       string
 	NewHostKey string
 	StartedAt  time.Time
+	// Took is how long collecting took; 0 means since StartedAt.
+	Took time.Duration
 	// ReviewAll makes a deep first scan leave every item for review
 	// instead of accepting the low-risk ones itself. Later scans do the
 	// same until a person has decided the waiting items.
@@ -50,6 +53,9 @@ type summary struct {
 	Covered []string `json:"covered,omitempty"`
 	// Root says whether the scan had root.
 	Root bool `json:"root,omitempty"`
+	// Steps lists the parts of a host the version that scanned it collects;
+	// empty in scans saved before this was recorded.
+	Steps []string `json:"steps,omitempty"`
 	// HadRoot says whether an earlier scan had root.
 	HadRoot bool `json:"had_root,omitempty"`
 	// ReviewAll says a full review was asked for and is not finished.
@@ -68,14 +74,14 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 	if st == nil {
 		out := NewResult(facts, errs, pf)
 		m.apply(out)
-		out.DurationMS = time.Since(m.StartedAt).Milliseconds()
+		out.DurationMS = m.took().Milliseconds()
 		return out, nil
 	}
 
 	current := baseline.Derive(facts, pf)
 	out := NewResult(facts, errs, nil)
 	m.apply(out)
-	out.DurationMS = time.Since(m.StartedAt).Milliseconds()
+	out.DurationMS = m.took().Milliseconds()
 
 	countsJSON, _ := json.Marshal(out.Counts)
 	factsJSON, err := json.Marshal(facts)
@@ -126,7 +132,7 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 		now := coveredNow(covered, current, errs)
 		all, sf, removed, added, auto, mode = p.findings, p.stored, p.removed, p.added, p.autoAccepted, p.mode
 		sum, _ := json.Marshal(summary{ItemsAdded: added, AutoAccepted: auto, Removed: removed, NewHostKey: m.NewHostKey, User: m.User, Addr: m.Addr,
-			Covered: now, Root: facts.Host.Root, HadRoot: rootSeen,
+			Covered: now, Root: facts.Host.Root, HadRoot: rootSeen, Steps: stepNames(),
 			ReviewAll: reviewAll, Unfinished: unfinishedNow(view, covered, now)})
 		return store.Plan{Mode: p.mode, Findings: sf, Items: p.ops, Summary: sum}, nil
 	})
@@ -153,6 +159,13 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 func (m Meta) apply(r *Result) {
 	r.Target, r.User, r.Addr = m.Target, m.User, m.Addr
 	r.StartedAt, r.NewHostKey = m.StartedAt, m.NewHostKey
+}
+
+func (m Meta) took() time.Duration {
+	if m.Took != 0 {
+		return m.Took
+	}
+	return time.Since(m.StartedAt)
 }
 
 type planned struct {
@@ -518,6 +531,10 @@ func RecordFailure(ctx context.Context, st *store.Store, target string, started 
 	// A scan refused for want of room leaves no trace of a host that was
 	// never taken on.
 	if errors.As(cause, new(*store.HostLimitError)) {
+		return 0
+	}
+	// Nothing was tried either.
+	if errors.Is(cause, ErrImported) || errors.Is(cause, transport.ErrNotLinux) {
 		return 0
 	}
 	id, err := st.RecordError(ctx, target, started, time.Since(started).Milliseconds(), cause.Error())

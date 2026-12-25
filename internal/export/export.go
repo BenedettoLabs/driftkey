@@ -24,6 +24,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/incident"
+	"github.com/BenedettoLabs/driftkey/internal/report"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 	"github.com/BenedettoLabs/driftkey/internal/sweep"
@@ -312,15 +313,22 @@ func (p *pack) open(inc incident.Incident) error {
 	p.id = inc.ID
 	members := slices.Clone(inc.Members())
 
-	report, scope, status := scan.IncidentReportAt, scan.IncidentScope(inc.ID), store.CaseOpen
+	scope, status := scan.IncidentScope(inc.ID), store.CaseOpen
 	if p.host != "" {
-		report, scope, status = scan.HostReportAt, scan.HostScope(p.host), "host"
+		scope, status = scan.HostScope(p.host), "host"
 	}
-	md, err := report(p.ctx, p.st, inc, p.o.Version, !p.o.Full, p.o.Now)
+	in, err := scan.CaseInput(p.ctx, p.st, inc, p.o.Version, !p.o.Full, p.o.Now, p.host != "")
 	if err != nil {
 		return err
 	}
-	if err := p.report(md); err != nil {
+	if err := p.report(report.IncidentMarkdown(in)); err != nil {
+		return err
+	}
+	page, err := p.html(in)
+	if err != nil {
+		return err
+	}
+	if err := p.add("report.html", page); err != nil {
 		return err
 	}
 
@@ -564,22 +572,9 @@ func (p *pack) hosts(inc incident.Incident) error {
 }
 
 func (p *pack) indicators(inc incident.Incident) error {
-	latest := map[string]time.Time{}
-	for _, t := range inc.Hosts {
-		h, err := p.st.HostByTarget(p.ctx, t)
-		if errors.Is(err, store.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		scans, err := p.st.ScanIndexes(p.ctx, h.ID)
-		if err != nil {
-			return err
-		}
-		if len(scans) > 0 {
-			latest[t] = scans[0].StartedAt
-		}
+	latest, err := p.latest(inc)
+	if err != nil {
+		return err
 	}
 	rows, masked := Indicators(inc, latest, !p.o.Full)
 	if masked > 0 {
@@ -618,6 +613,28 @@ func (p *pack) indicators(inc incident.Incident) error {
 	return p.add("indicators.csv", b.Bytes())
 }
 
+// latest is when each host of the case was last scanned.
+func (p *pack) latest(inc incident.Incident) (map[string]time.Time, error) {
+	latest := map[string]time.Time{}
+	for _, t := range inc.Hosts {
+		h, err := p.st.HostByTarget(p.ctx, t)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		scans, err := p.st.ScanIndexes(p.ctx, h.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(scans) > 0 {
+			latest[t] = scans[0].StartedAt
+		}
+	}
+	return latest, nil
+}
+
 // closedCase writes what a closed record keeps: the report saved when the
 // incident was closed, and its summary.
 func (p *pack) closedCase(c store.Case) error {
@@ -627,6 +644,13 @@ func (p *pack) closedCase(c store.Case) error {
 		return errors.New("the closed record could not be read")
 	}
 	if err := p.report(p.text(rec.Report)); err != nil {
+		return err
+	}
+	page, err := p.closedHTML(c, rec)
+	if err != nil {
+		return err
+	}
+	if err := p.add("report.html", page); err != nil {
 		return err
 	}
 	b, err := p.json(map[string]any{
@@ -660,6 +684,7 @@ func (p *pack) finish() error {
 
 var about = []struct{ prefix, text string }{
 	{"report.md", "report.md: the draft incident report, for a person to check and complete."},
+	{"report.html", "report.html: the same case as one page to open in a browser, print or send."},
 	{"incident.json", "incident.json: the incident as data."},
 	{"indicators.csv", "indicators.csv: addresses, hashes, paths, key fingerprints, accounts and names seen in\n  this case. Being listed does not mean a value is malicious. last_seen is empty when the\n  latest scan of the host no longer saw it. Values are not defanged. `driftkey sweep\n  --file indicators.csv` searches all stored scans for them (at most 1000 different values)."},
 	{"attack-navigator-layer.json", "attack-navigator-layer.json: the ATT&CK techniques found, as an ATT&CK Navigator layer."},

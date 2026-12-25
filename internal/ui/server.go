@@ -20,6 +20,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,6 +91,8 @@ type Scan struct {
 	Mode    string       `json:"mode,omitempty"`
 	// AI is the saved AI triage report, if one was made.
 	AI *agent.Report `json:"ai,omitempty"`
+	// NotChecked is what this scan could not see, shown by the AI's words.
+	NotChecked []string `json:"not_checked,omitempty"`
 }
 
 // Summary is a history entry without the full results.
@@ -188,6 +191,9 @@ func (s *Server) Handler(addr string) http.Handler {
 	s.route(mux, "GET /api/review", LevelRead, s.handleFleetReview)
 	s.route(mux, "POST /api/review/decisions", LevelRespond, s.handleFleetDecision)
 	s.route(mux, "GET /api/incidents", LevelRead, s.handleIncidents)
+	s.route(mux, "GET /api/briefing", LevelRead, s.handleBriefing)
+	s.route(mux, "POST /api/briefing/summary", LevelRespond, s.handleSumUpBriefing)
+	s.route(mux, "POST /api/briefing/read", LevelRespond, s.handleReadBriefing)
 	s.route(mux, "POST /api/incidents/{id}/story", LevelRespond, s.handleTellIncident)
 	s.route(mux, "GET /api/incidents/{id}/logins", LevelRead, s.handleIncidentLogins)
 	s.route(mux, "GET /api/incidents/{id}/report", LevelRead, s.handleIncidentReport)
@@ -197,6 +203,8 @@ func (s *Server) Handler(addr string) http.Handler {
 	s.route(mux, "POST /api/incidents/{id}/close", LevelRespond, s.handleCloseIncident)
 	s.route(mux, "GET /api/closed/{n}/report", LevelRead, s.handleClosedReport)
 	// A full export holds secrets as they are, so reading is not enough.
+	s.route(mux, "GET /api/incidents/{id}/html", LevelRead, s.handleHTML())
+	s.route(mux, "GET /api/closed/{n}/html", LevelRead, s.handleHTML())
 	s.route(mux, "GET /api/incidents/{id}/export", LevelRead, s.handleExport(false))
 	s.route(mux, "GET /api/incidents/{id}/export-full", LevelRespond, s.handleExport(true))
 	s.route(mux, "GET /api/closed/{n}/export", LevelRead, s.handleExport(false))
@@ -204,12 +212,17 @@ func (s *Server) Handler(addr string) http.Handler {
 	s.route(mux, "GET /api/investigations", LevelRead, s.handleInvestigation)
 	s.route(mux, "POST /api/investigations", LevelRespond, s.handleStartInvestigation)
 	s.route(mux, "POST /api/investigations/{id}/run", LevelRespond, s.handleRunInvestigation)
+	s.route(mux, "POST /api/investigations/propose", LevelRespond, s.handleProposeChecks)
+	s.route(mux, "GET /api/questions", LevelRead, s.handleCaseAnswers)
+	s.route(mux, "POST /api/questions", LevelRespond, s.handleAskCase)
 	s.route(mux, "GET /api/assistant", LevelRead, s.handleThreads)
 	s.route(mux, "GET /api/activity", LevelRead, s.handleActivity)
 	s.route(mux, "GET /api/activity/{id}", LevelRead, s.handleActivityItem)
 	s.route(mux, "GET /api/ask", LevelRead, s.handleAskSchema)
 	s.route(mux, "POST /api/ask", LevelRead, s.handleAsk)
 	s.route(mux, "POST /api/sweep", LevelRead, s.handleSweep)
+	s.route(mux, "GET /api/hunt", LevelRead, s.handleLatestHunt)
+	s.route(mux, "POST /api/hunt", LevelRead, s.handleHunt)
 	s.route(mux, "GET /api/groups", LevelRead, s.handleGroups)
 	s.route(mux, "POST /api/groups", LevelAdmin, s.handleCreateGroup)
 	s.route(mux, "PUT /api/groups/{id}/members", LevelAdmin, s.handleGroupMembers)
@@ -222,6 +235,8 @@ func (s *Server) Handler(addr string) http.Handler {
 	s.route(mux, "DELETE /api/inventory/{name}", LevelAdmin, s.handleDeleteHost)
 	s.route(mux, "DELETE /api/hosts/{target}", LevelAdmin, s.handleRemoveHost)
 	s.route(mux, "POST /api/inventory/import", LevelAdmin, s.handleImport)
+	s.route(mux, "GET /api/collect-script", LevelAdmin, s.handleCollectScript)
+	s.route(mux, "POST /api/collected", LevelAdmin, s.handleImportCollected)
 	s.route(mux, "POST /api/check", LevelRespond, s.handleCheck)
 	s.route(mux, "POST /api/setup", LevelAdmin, s.handleSetup)
 	s.route(mux, "POST /api/alerting/test", LevelAdmin, s.handleTestAlert)
@@ -230,6 +245,7 @@ func (s *Server) Handler(addr string) http.Handler {
 	s.route(mux, "GET /api/scans/{id}", LevelRead, s.handleGetScan)
 	s.route(mux, "POST /api/scans/{id}/ai", LevelRespond, s.handleExplain)
 	s.route(mux, "GET /api/hosts/{target}/scans", LevelRead, s.handleHostScans)
+	s.route(mux, "GET /api/hosts/{target}/html", LevelRead, s.handleHTML())
 	s.route(mux, "GET /api/hosts/{target}/export", LevelRead, s.handleExport(false))
 	s.route(mux, "GET /api/hosts/{target}/export-full", LevelRespond, s.handleExport(true))
 	s.route(mux, "GET /api/hosts/{target}/profile", LevelRead, s.handleProfile)
@@ -278,16 +294,17 @@ func (s *Server) handleInfo(r *http.Request) (int, any) {
 		data = s.opts.Store.Path()
 	}
 	return http.StatusOK, map[string]any{
-		"version":     s.opts.Version,
-		"edition":     edition,
-		"notice":      s.opts.Notice,
-		"host_limit":  license.MaxHosts,
-		"hosts_used":  hosts,
-		"theme":       theme,
-		"data_path":   data,
-		"ssh_configs": s.sshConfigs(),
-		"ai":          s.aiInfo(r.Context()),
-		"alerting":    s.conf(r.Context()).Alerts.Destinations(),
+		"version":       s.opts.Version,
+		"edition":       edition,
+		"notice":        s.opts.Notice,
+		"can_scan_self": runtime.GOOS == "linux",
+		"host_limit":    license.MaxHosts,
+		"hosts_used":    hosts,
+		"theme":         theme,
+		"data_path":     data,
+		"ssh_configs":   s.sshConfigs(),
+		"ai":            s.aiInfo(r.Context()),
+		"alerting":      s.conf(r.Context()).Alerts.Destinations(),
 	}
 }
 
@@ -408,7 +425,20 @@ func (s *Server) handleAlerts(r *http.Request) (int, any) {
 			scanned++
 		}
 	}
-	return http.StatusOK, map[string]any{"alerts": out, "scanned_hosts": scanned}
+	// The AI's notes are read beside what their hosts' scans could not see.
+	var noted []string
+	for _, a := range out {
+		if a.AI != nil {
+			noted = append(noted, a.Target)
+		}
+	}
+	var gaps []agent.Gap
+	if len(noted) > 0 {
+		if gaps, err = scan.GapsOn(r.Context(), s.opts.Store, noted, time.Now()); err != nil {
+			return storeError(err)
+		}
+	}
+	return http.StatusOK, map[string]any{"alerts": out, "scanned_hosts": scanned, "not_checked": gaps}
 }
 
 func (s *Server) handleListScans(r *http.Request) (int, any) {
@@ -472,6 +502,9 @@ func (s *Server) handleScan(r *http.Request) (int, any) {
 		return http.StatusBadRequest, apiError(err.Error())
 	}
 
+	if transport.IsImported(target) {
+		return http.StatusBadRequest, apiError(scan.ErrImported.Error())
+	}
 	if !isAdmin(r.Context()) && !s.savedHost(r.Context(), target) {
 		return http.StatusForbidden, apiError("only an admin can scan a host that is not saved yet")
 	}
@@ -492,12 +525,19 @@ func (s *Server) handleScan(r *http.Request) (int, any) {
 	if limit := new(store.HostLimitError); errors.As(err, &limit) {
 		return http.StatusConflict, apiError(limit.Error())
 	}
+	if errors.Is(err, transport.ErrNotLinux) {
+		return http.StatusBadRequest, apiError(err.Error())
+	}
 	if err != nil {
 		sc.Status, sc.Error = "error", err.Error()
 		sc.ID = int(scan.RecordFailure(r.Context(), s.opts.Store, target, sc.Started, err))
 	} else {
 		sc.Status, sc.Result = "ok", res
 		sc.ID, sc.Mode = int(res.ScanID), res.Mode
+		if s.opts.Store == nil {
+		} else if h, err := s.opts.Store.HostByTarget(r.Context(), target); err == nil {
+			sc.NotChecked, _ = scan.HostGaps(r.Context(), s.opts.Store, h.ID, time.Now())
+		}
 		// A host's first scan is when to ask what it is for.
 		if s.opts.Store != nil && res.Mode == store.ModeDeep && res.ScanID != 0 {
 			if rec, _, _, err := s.opts.Store.GetScan(r.Context(), res.ScanID); err == nil {
@@ -533,6 +573,11 @@ func (s *Server) storedScan(ctx context.Context, id int64) (*Scan, error) {
 	sc := &Scan{ID: int(rec.ID), Target: rec.Target, Status: rec.Status, Error: rec.Error, Started: rec.StartedAt, Result: res, Mode: rec.Mode}
 	if sc.AI, err = scan.LoadExplanation(ctx, s.opts.Store, id); err != nil {
 		return nil, err
+	}
+	if rec.Status == store.ScanOK {
+		if sc.NotChecked, err = scan.ScanGaps(ctx, s.opts.Store, rec, time.Now()); err != nil {
+			return nil, err
+		}
 	}
 	return sc, nil
 }
@@ -758,7 +803,13 @@ func (s *Server) handleBaseline(r *http.Request) (int, any) {
 		row.Gone = seen != nil && !seen[it.Kind+"\x00"+it.Key]
 		out = append(out, row)
 	}
-	return http.StatusOK, map[string]any{"elsewhere": elsewhere, "target": h.Target, "counts": counts, "items": out}
+	var gaps []string
+	if len(hints) > 0 {
+		if gaps, err = scan.HostGaps(r.Context(), s.opts.Store, h.ID, time.Now()); err != nil {
+			return storeError(err)
+		}
+	}
+	return http.StatusOK, map[string]any{"not_checked": gaps, "elsewhere": elsewhere, "target": h.Target, "counts": counts, "items": out}
 }
 
 const (

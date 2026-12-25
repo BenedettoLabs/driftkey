@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
@@ -459,5 +460,18 @@ func TestAllWithSkipsCollectors(t *testing.T) {
 	}
 	if !strings.Contains(joined, "process_memory: ran") || !strings.Contains(joined, "suid: ran") {
 		t.Errorf("errors without skipping = %q", joined)
+	}
+}
+
+// A host chooses the frame's first line. A long one must not be compared
+// with every line that follows.
+func TestSectionsLongNonce(t *testing.T) {
+	out := []byte("DKMARK " + strings.Repeat("n", 900_000) + "\n" + strings.Repeat("a\n", 200_000))
+	began := time.Now()
+	if got := parseSections(out); len(got) != 0 {
+		t.Errorf("%d sections", len(got))
+	}
+	if d := time.Since(began); d > 2*time.Second {
+		t.Errorf("took %s", d)
 	}
 }

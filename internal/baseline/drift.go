@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/BenedettoLabs/driftkey/internal/checks"
+	"github.com/BenedettoLabs/driftkey/internal/collect"
 )
 
 // Baseline-drift check IDs. They compare a host with its own baseline, so
@@ -105,10 +106,7 @@ func driftID(it Item) string {
 
 func isSudoers(p string) bool { return p == "/etc/sudoers" || strings.HasPrefix(p, "/etc/sudoers.d/") }
 
-// riskyContent matches shell startup or sudo lines that attackers write:
-// downloads piped to a shell, network redirections, decoders, programs in
-// temporary folders, preloads, and command hooks.
-var riskyContent = regexp.MustCompile(`(?i)((curl|wget)\b[^|]*\|\s*(ba|z|da)?sh\b|/dev/(tcp|udp)/|\bnc(at)?\s+-[a-z]*e\b|\bsocat\b|base64\s+(-d|--decode)|/tmp/|/dev/shm/|/var/tmp/|LD_PRELOAD|PROMPT_COMMAND|trap\s+.*\bDEBUG\b|\balias\s+(sudo|su|ssh|passwd)=)`)
+var riskyContent = collect.RiskyShell
 
 // RiskyFileContent reports a watched file whose lines look like an attacker's.
 func RiskyFileContent(content string) bool { return riskyContent.MatchString(content) }

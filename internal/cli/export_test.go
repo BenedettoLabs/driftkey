@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,6 +58,25 @@ func TestExportNeverReplacesAFile(t *testing.T) {
 	}
 	if _, err := os.Stat(other); err == nil {
 		t.Error("left a file behind")
+	}
+	page := filepath.Join(t.TempDir(), "report.html")
+	for _, o := range []incidentsOpts{{html: incs[0].ID[:8], output: page}, {htmlHost: "a", output: page + "2"}} {
+		if err := run(o); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(o.output)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("%v %v", info, err)
+		}
+		if b, _ := os.ReadFile(o.output); !strings.HasPrefix(string(b), "<!DOCTYPE html>") {
+			t.Errorf("not a page: %.40s", b)
+		}
+		if err := run(o); err == nil {
+			t.Error("replaced a file")
+		}
+	}
+	if err := run(incidentsOpts{html: incs[0].ID, export: incs[0].ID}); err == nil {
+		t.Error("--html with --export")
 	}
 	if err := run(incidentsOpts{full: true}); err == nil {
 		t.Error("--full without --export")

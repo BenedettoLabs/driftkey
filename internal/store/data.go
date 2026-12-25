@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/BenedettoLabs/driftkey/internal/collect"
 )
 
 // Host is a scanned machine, identified by the target the user typed.
@@ -344,7 +346,7 @@ func queryItems(ctx context.Context, q queryer, hostID int64, status, kind strin
 		if err := rows.Scan(&it.Kind, &it.Key, &it.Label, &data, &it.Status, &it.FirstSeenScan, &decided, &it.Note, &it.DecidedBy, &install); err != nil {
 			return nil, err
 		}
-		it.Data = json.RawMessage(data)
+		it.Data = collect.MaskStored([]byte(data))
 		if install != "" {
 			it.Install = json.RawMessage(install)
 		}
@@ -504,7 +506,8 @@ func decide(ctx context.Context, tx *sql.Tx, hostID, latest int64, d Decision) e
 		if err != nil {
 			return err
 		}
-		same := fingerprint(data, status, install) == d.Seen
+		// As the item was shown: see collect.MaskStored.
+		same := fingerprint(string(collect.MaskStored([]byte(data))), status, install) == d.Seen
 		if d.Seen == SeenSettled {
 			same = status == StatusAccepted
 		}
@@ -556,10 +559,11 @@ func (s *Store) AcceptAll(ctx context.Context, hostID int64, current []ItemOp) (
 		latest, _ := latestScanID(ctx, tx, hostID)
 		for _, op := range current {
 			data := string(orJSON(op.Data, "{}"))
-			var held bool
+			var held, accepted bool
+			var old string
 			err := tx.QueryRowContext(ctx,
-				`SELECT status='suspicious' OR (status<>'accepted' AND `+highRisk+`) FROM baseline_items WHERE host_id=? AND kind=? AND key=?`,
-				hostID, op.Kind, op.Key).Scan(&held)
+				`SELECT status='suspicious' OR (status<>'accepted' AND `+highRisk+`), status='accepted', data_json FROM baseline_items WHERE host_id=? AND kind=? AND key=?`,
+				hostID, op.Kind, op.Key).Scan(&held, &accepted, &old)
 			if errors.Is(err, sql.ErrNoRows) {
 				// Not in the baseline yet.
 				err = tx.QueryRowContext(ctx, `SELECT `+highRisk+` FROM (SELECT ? AS kind, ? AS data_json)`, op.Kind, data).Scan(&held)
@@ -567,7 +571,8 @@ func (s *Store) AcceptAll(ctx context.Context, hostID int64, current []ItemOp) (
 			if err != nil {
 				return err
 			}
-			if held {
+			// An accepted item that differs only by masking keeps its decision.
+			if held || accepted && string(collect.MaskStored([]byte(old))) == data {
 				continue
 			}
 			res, err := tx.ExecContext(ctx,
@@ -723,7 +728,7 @@ func (s *Store) queryScans(ctx context.Context, tail string, args ...any) ([]Sca
 			return nil, err
 		}
 		r.StartedAt = fromMS(started)
-		r.Counts, r.Summary = json.RawMessage(counts), json.RawMessage(summary)
+		r.Counts, r.Summary = json.RawMessage(counts), collect.MaskStored([]byte(summary))
 		if json.Unmarshal([]byte(errsJSON), &r.Errors) != nil || r.Errors == nil {
 			r.Errors = []string{}
 		}
@@ -759,7 +764,7 @@ func (s *Store) GetScan(ctx context.Context, id int64) (ScanRecord, []Finding, j
 	if err != nil {
 		return ScanRecord{}, nil, nil, fmt.Errorf("store: facts of scan %d: %w", id, err)
 	}
-	return recs[0], fs, raw, nil
+	return recs[0], fs, collect.MaskStored(raw), nil
 }
 
 // Findings returns the findings of a scan in insertion order.
@@ -778,7 +783,7 @@ func (s *Store) Findings(ctx context.Context, scanID int64) ([]Finding, error) {
 		if err := rows.Scan(&f.ID, &f.CheckID, &f.Technique, &f.Severity, &f.Title, &f.Detail, &ev, &f.Key, &f.BaselineStatus, &f.ItemKind, &f.ItemKey); err != nil {
 			return nil, err
 		}
-		if json.Unmarshal([]byte(ev), &f.Evidence) != nil || f.Evidence == nil {
+		if json.Unmarshal(collect.MaskStored([]byte(ev)), &f.Evidence) != nil || f.Evidence == nil {
 			f.Evidence = map[string]string{}
 		}
 		out = append(out, f)
@@ -829,6 +834,25 @@ func (s *Store) HostScans(ctx context.Context, hostID int64, limit int) ([]ScanR
 		limit = 100
 	}
 	return s.queryScans(ctx, `WHERE s.host_id = ? ORDER BY s.started_at DESC, s.id DESC LIMIT ?`, hostID, limit)
+}
+
+// LastLooks returns a host's latest successful scan and its latest attempt,
+// successful or not. Either is nil when there is none.
+func (s *Store) LastLooks(ctx context.Context, hostID int64) (ok, last *ScanRecord, err error) {
+	const tail = `ORDER BY s.started_at DESC, s.id DESC LIMIT 1`
+	for _, q := range []struct {
+		where string
+		into  **ScanRecord
+	}{{`WHERE s.host_id = ? AND s.status = 'ok' `, &ok}, {`WHERE s.host_id = ? `, &last}} {
+		recs, err := s.queryScans(ctx, q.where+tail, hostID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(recs) > 0 {
+			*q.into = &recs[0]
+		}
+	}
+	return ok, last, nil
 }
 
 // FindingCounts returns, per scan id, the number of active findings (those

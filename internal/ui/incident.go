@@ -81,8 +81,18 @@ func (s *Server) handleIncidents(r *http.Request) (int, any) {
 	for i := range closed {
 		closed[i].Report = "" // fetched when asked for
 	}
+	gaps := map[string][]agent.Gap{}
+	for _, inc := range incs {
+		g, err := scan.GapsOn(r.Context(), s.opts.Store, inc.Hosts, time.Now())
+		if err != nil {
+			return storeError(err)
+		}
+		if g != nil {
+			gaps[inc.ID] = g
+		}
+	}
 	_, aiErr := s.provider(r.Context())
-	return http.StatusOK, map[string]any{"plans": plans, "steps": steps, "seen": seen, "notes": notes, "closed": closed, "incidents": incs, "stories": stories, "working": working, "failed": failed, "widespread": common, "ai": aiErr == nil}
+	return http.StatusOK, map[string]any{"not_checked": gaps, "plans": plans, "steps": steps, "seen": seen, "notes": notes, "closed": closed, "incidents": incs, "stories": stories, "working": working, "failed": failed, "widespread": common, "ai": aiErr == nil}
 }
 
 // handleTellIncident asks the AI for an incident's story, in the

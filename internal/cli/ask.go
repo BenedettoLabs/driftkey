@@ -114,6 +114,7 @@ func runAsk(ctx context.Context, st *store.Store, p ai.Provider, question string
 	}
 	r := ans.Result
 	fmt.Fprintf(out, "Searched: %s\n\n", ans.Search)
+	printGaps(out, ans.NotChecked)
 	if ans.Warning != "" {
 		fmt.Fprintf(out, "Warning: %s\n", ans.Warning)
 	}

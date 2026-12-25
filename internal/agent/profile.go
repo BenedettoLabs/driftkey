@@ -11,6 +11,7 @@ import (
 
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // Profile is the model's description of what a host is. It is advice: it
@@ -33,6 +34,8 @@ type ProfileInput struct {
 	Host   Host
 	Items  []baseline.Item
 	Redact bool
+	// NotChecked is what the scan could not see.
+	NotChecked []string
 }
 
 // profileSections are the kinds of item that say what a server is for, with
@@ -75,7 +78,7 @@ func ProfileHost(ctx context.Context, p ai.Provider, in ProfileInput) (*Profile,
 	nonce := nonceFor(data)
 	tag := "host-data-" + nonce
 	user := fmt.Sprintf("Describe this server.\n\n<%s>\n%s\n</%s>\n\nReply with the JSON object only.", tag, data, tag)
-	text, err := p.Complete(ctx, ai.Request{System: profilePrompt(nonce), User: user, MaxTokens: 4000, JSON: true})
+	text, err := p.Complete(ctx, ai.Request{System: gapRule(profilePrompt(nonce), len(in.NotChecked)), User: user, MaxTokens: 4000, JSON: true})
 	if err != nil {
 		return nil, err
 	}
@@ -102,10 +105,14 @@ func profileData(in ProfileInput, share int) ([]byte, bool) {
 		return truncate(s, maxProfileLabel)
 	}
 	injected := false
-	doc := map[string]any{"host": map[string]string{
+	host := map[string]string{
 		"name": clip(in.Host.Target), "hostname": clip(in.Host.Hostname),
 		"kernel": clip(in.Host.Kernel), "release": clip(in.Host.Release),
-	}}
+	}
+	if note := transport.SourceNote(in.Host.Target); note != "" {
+		host["how_collected"] = note
+	}
+	doc := map[string]any{"host": host}
 	for _, sec := range profileSections {
 		limit := max(1, sec.max*share/100)
 		var list []string
@@ -127,6 +134,9 @@ func profileData(in ProfileInput, share int) ([]byte, bool) {
 		if len(list) > 0 {
 			doc[sec.name] = list
 		}
+	}
+	if len(in.NotChecked) > 0 {
+		doc["not_checked"] = in.NotChecked
 	}
 	data, _ := json.MarshalIndent(doc, "", " ")
 	return data, injected

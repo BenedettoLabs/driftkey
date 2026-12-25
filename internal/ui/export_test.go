@@ -67,6 +67,20 @@ func TestExportDownloadAndLevels(t *testing.T) {
 	if c := get("/api/incidents/" + incs[0].ID[:6] + "/export").Code; c != http.StatusNotFound {
 		t.Errorf("part of an ID = %d", c)
 	}
+	for path, name := range map[string]string{base + "/html": "report-", "/api/hosts/a/html": "report-host-a"} {
+		rec := get(path)
+		hd := rec.Header()
+		if rec.Code != 200 || hd.Get("Content-Type") != "text/html; charset=utf-8" || hd.Get("X-Content-Type-Options") != "nosniff" ||
+			!strings.HasPrefix(hd.Get("Content-Disposition"), `attachment; filename="`+name) {
+			t.Fatalf("%s: %d %v", path, rec.Code, hd)
+		}
+		if s := rec.Body.String(); !strings.HasPrefix(s, "<!DOCTYPE html>") || strings.Contains(s, "hunter2secret") {
+			t.Errorf("%s: %s", path, s)
+		}
+		if rec := do(t, h, "GET", path, "", "evil.example", ""); rec.Code == 200 {
+			t.Errorf("%s served to another host name", path)
+		}
+	}
 	level = LevelRespond
 	if !strings.Contains(text(get(base+"/export-full")), "hunter2secret") {
 		t.Error("the full download is masked")

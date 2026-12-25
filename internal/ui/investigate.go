@@ -25,7 +25,12 @@ func (s *Server) investigationReply(inv *scan.Investigation) map[string]any {
 		s.mu.Unlock()
 	}
 	_, aiErr := s.provider(context.Background())
-	return map[string]any{"investigation": inv, "working": working, "ai": aiErr == nil, "catalog": transport.FollowUps}
+	out := map[string]any{"investigation": inv, "working": working, "ai": aiErr == nil, "catalog": transport.FollowUps}
+	if inv != nil && s.opts.Store != nil {
+		// A failed read leaves the line out; the case still shows.
+		out["not_checked"], _ = scan.GapsOn(context.Background(), s.opts.Store, inv.Incident.Hosts, time.Now())
+	}
+	return out
 }
 
 // handleInvestigation returns an investigation by id, or the newest of a
@@ -66,7 +71,7 @@ func (s *Server) handleStartInvestigation(r *http.Request) (int, any) {
 	switch {
 	case errors.Is(err, scan.ErrNoIncident):
 		return http.StatusNotFound, apiError("that incident has changed since the page loaded; reload it")
-	case err != nil && req.Host != "":
+	case errors.Is(err, scan.ErrImported), err != nil && req.Host != "":
 		return http.StatusBadRequest, apiError(err.Error())
 	case err != nil:
 		return storeError(err)

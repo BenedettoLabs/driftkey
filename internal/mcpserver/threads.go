@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BenedettoLabs/driftkey/internal/agent"
+	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
 
@@ -36,6 +38,9 @@ type Ask struct {
 	// Answer is what the assistant saved with save_answer, if it did.
 	Answer string `json:"answer,omitempty"`
 	Calls  []Call `json:"calls"`
+	// NotChecked is what the searches of this ask could not see when they
+	// ran. The caller fills it from their results.
+	NotChecked []agent.Gap `json:"not_checked,omitempty"`
 }
 
 // Call is one lookup; its full result is in the activity log under ID.
@@ -174,6 +179,14 @@ func addCall(t *Thread, a store.Activity) {
 		if json.Unmarshal(a.Input, &in) == nil && in.Answer != "" && a.Error == "" {
 			k.Answer = clip(in.Answer, 4000)
 			return
+		}
+	}
+	if a.Tool == scan.CaseAskTool || a.Tool == scan.CaseSaveTool {
+		var in struct {
+			Answer string `json:"answer"`
+		}
+		if json.Unmarshal(a.Input, &in) == nil && in.Answer != "" && a.Error == "" {
+			k.Answer = clip(in.Answer, 4000)
 		}
 	}
 	k.Calls = append(k.Calls, Call{ID: a.ID, At: a.At, Tool: a.Tool, Summary: a.Summary, Error: a.Error, Review: a.Review})

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/BenedettoLabs/driftkey/internal/collect"
 )
 
 // Activity is one request an AI assistant made through the MCP server.
@@ -120,6 +122,6 @@ func (s *Store) ActivityByID(ctx context.Context, id int64) (*Activity, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.At, a.Input, a.Result = fromMS(at), json.RawMessage(in), json.RawMessage(res)
+	a.At, a.Input, a.Result = fromMS(at), json.RawMessage(in), collect.MaskStored([]byte(res))
 	return &a, nil
 }

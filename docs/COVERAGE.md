@@ -72,6 +72,11 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
 
 ## Known gaps
 
+- A scan of the computer Driftkey runs on (`--local`) leaves out Driftkey's own processes: its
+  scripts, the `sudo` that started it, and every process running the same program file. Someone who
+  controls that computer can hide behind this or change what Driftkey says; scan it over SSH too.
+- A collected file ([OFFLINE.md](OFFLINE.md)) leaves out the collection script and what it started,
+  as the file itself names them. Whoever controls the server controls what the file says.
 - A program replaced by a package update or a deploy while it is still running is
   reported at low or medium severity until it is restarted. If the update removed the
   file or moved it, as a new version folder does, it still shows as a deleted program.
@@ -239,8 +244,13 @@ low or medium severity. The setups are in `lab/provision/busy.sh` and `busy2.sh`
   older version, what is already in these places is not reported as new, only lines that look
   like an attacker's.
 - Package updates and new snap packages change some of these files, which is then reported.
-- Values that look like passwords or tokens are masked in the stored lines. The masking
-  goes by common patterns and will not catch every secret.
+- Values that look like passwords or tokens are masked in the stored lines, shell startup
+  files included (not sudo rules or the preload list). The masking goes by common patterns
+  and will not catch every secret, and a startup line where masking would hide part of a
+  command is kept as it is. Scans stored by an earlier version keep those lines in the
+  database as the host wrote them; Driftkey masks them as it reads them back, so pages,
+  reports, exports, AI requests and MCP answers show them masked. Text an AI had already
+  written about them is not changed.
 - systemd: only the `Exec` lines of unit and drop-in files are read. Timer schedules,
   `Environment=` and other settings are not, and units are not merged the way systemd
   merges them. Generators are read from the `/etc`, `/run` and `/usr/local` folders, not

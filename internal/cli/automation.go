@@ -20,6 +20,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/event"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // Exit statuses of `scan`; 1 is any other failure.
@@ -121,7 +122,16 @@ func scanTargets(ctx context.Context, st *store.Store, hosts []string, group str
 		if len(groups[i].Members) == 0 {
 			return nil, fmt.Errorf("group %q has no hosts", group)
 		}
-		all = append(all, groups[i].Members...)
+		for _, t := range groups[i].Members {
+			if transport.IsImported(t) {
+				fmt.Fprintf(os.Stderr, "Skipping %s: it was imported from a file\n", t)
+				continue
+			}
+			all = append(all, t)
+		}
+		if len(all) == 0 {
+			return nil, fmt.Errorf("every host in group %q was imported from a file; import new files to update them", group)
+		}
 	}
 	var out []string
 	for _, t := range all {
@@ -190,7 +200,9 @@ func scanBatch(ctx context.Context, out io.Writer, cfg *config.Config, st *store
 				if res.Mode == store.ModeDeep {
 					profileAfterScan(ctx, cfg, st, res)
 				}
-				r.AI = explainAfterScan(ctx, cfg, st, res)
+				if r.AI = explainAfterScan(ctx, cfg, st, res); r.AI != nil {
+					r.NotChecked = scanGaps(ctx, st, res.ScanID)
+				}
 			}
 			ai.Unlock()
 		}
