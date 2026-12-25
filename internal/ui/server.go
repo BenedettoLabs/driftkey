@@ -410,7 +410,20 @@ func (s *Server) handleAlerts(r *http.Request) (int, any) {
 			scanned++
 		}
 	}
-	return http.StatusOK, map[string]any{"alerts": out, "scanned_hosts": scanned}
+	// The AI's notes are read beside what their hosts' scans could not see.
+	var noted []string
+	for _, a := range out {
+		if a.AI != nil {
+			noted = append(noted, a.Target)
+		}
+	}
+	var gaps []agent.Gap
+	if len(noted) > 0 {
+		if gaps, err = scan.GapsOn(r.Context(), s.opts.Store, noted, time.Now()); err != nil {
+			return storeError(err)
+		}
+	}
+	return http.StatusOK, map[string]any{"alerts": out, "scanned_hosts": scanned, "not_checked": gaps}
 }
 
 func (s *Server) handleListScans(r *http.Request) (int, any) {
@@ -769,7 +782,13 @@ func (s *Server) handleBaseline(r *http.Request) (int, any) {
 		row.Gone = seen != nil && !seen[it.Kind+"\x00"+it.Key]
 		out = append(out, row)
 	}
-	return http.StatusOK, map[string]any{"elsewhere": elsewhere, "target": h.Target, "counts": counts, "items": out}
+	var gaps []string
+	if len(hints) > 0 {
+		if gaps, err = scan.HostGaps(r.Context(), s.opts.Store, h.ID, time.Now()); err != nil {
+			return storeError(err)
+		}
+	}
+	return http.StatusOK, map[string]any{"not_checked": gaps, "elsewhere": elsewhere, "target": h.Target, "counts": counts, "items": out}
 }
 
 const (

@@ -24,7 +24,7 @@ func TestExplainAndTriageHints(t *testing.T) {
 		t.Fatal(err)
 	}
 	var b bytes.Buffer
-	writeAI(&b, rep, "web")
+	writeAI(&b, rep, "web", nil)
 	out := b.String()
 	for _, want := range []string{"AI triage (fake/m)", "One program runs from /tmp.", "suspicious: runs from /tmp", "- ls -l /tmp/.x", "0 look normal, 1 suspicious"} {
 		if !strings.Contains(out, want) {

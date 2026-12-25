@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 )
 
@@ -36,6 +37,9 @@ type Ask struct {
 	// Answer is what the assistant saved with save_answer, if it did.
 	Answer string `json:"answer,omitempty"`
 	Calls  []Call `json:"calls"`
+	// NotChecked is what the searches of this ask could not see when they
+	// ran. The caller fills it from their results.
+	NotChecked []agent.Gap `json:"not_checked,omitempty"`
 }
 
 // Call is one lookup; its full result is in the activity log under ID.

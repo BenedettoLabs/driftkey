@@ -1,10 +1,13 @@
 package ui
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/BenedettoLabs/driftkey/internal/agent"
 	"github.com/BenedettoLabs/driftkey/internal/mcpserver"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 )
@@ -27,7 +30,44 @@ func (s *Server) handleThreads(r *http.Request) (int, any) {
 	if err != nil {
 		return storeError(err)
 	}
-	return http.StatusOK, map[string]any{"threads": mcpserver.Threads(list), "last": last, "not_checked": gaps}
+	threads := mcpserver.Threads(list)
+	for _, t := range threads {
+		for _, k := range t.Asks {
+			if k.NotChecked, err = s.askGaps(r.Context(), k); err != nil {
+				return storeError(err)
+			}
+		}
+	}
+	return http.StatusOK, map[string]any{"threads": threads, "last": last, "not_checked": gaps}
+}
+
+// askGaps collects what the searches behind an answer recorded as not
+// checked, one entry per gap.
+func (s *Server) askGaps(ctx context.Context, k *mcpserver.Ask) ([]agent.Gap, error) {
+	var out []agent.Gap
+	seen := map[string]bool{}
+	for _, c := range k.Calls {
+		if k.Answer == "" || c.Tool != "search_fleet" {
+			continue
+		}
+		a, err := s.opts.Store.ActivityByID(ctx, c.ID)
+		if err != nil {
+			return nil, err
+		}
+		var res struct {
+			NotChecked []agent.Gap `json:"not_checked"`
+		}
+		if a == nil || json.Unmarshal(a.Result, &res) != nil {
+			continue
+		}
+		for _, g := range res.NotChecked {
+			if !seen[g.What] {
+				seen[g.What] = true
+				out = append(out, g)
+			}
+		}
+	}
+	return out, nil
 }
 
 // handleActivity lists what AI assistants asked through `driftkey mcp`,

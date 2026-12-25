@@ -138,7 +138,9 @@ func runScan(ctx context.Context, out io.Writer, g *globalOpts, o *scanOpts, hos
 		if res.Mode == store.ModeDeep {
 			profileAfterScan(ctx, cfg, st, res)
 		}
-		r.AI = explainAfterScan(ctx, cfg, st, res)
+		if r.AI = explainAfterScan(ctx, cfg, st, res); r.AI != nil {
+			r.NotChecked = scanGaps(ctx, st, res.ScanID)
+		}
 	}
 	if o.format == "json" {
 		enc := json.NewEncoder(out)
@@ -202,8 +204,10 @@ type report struct {
 	Limited       bool                `json:"limited,omitempty"` // the scan had no root
 	Removed       []baseline.Item     `json:"removed"`
 	AI            *agent.Report       `json:"ai,omitempty"`
-	target        string
-	took          time.Duration
+	// NotChecked goes with AI: what the scan it read could not see.
+	NotChecked []string `json:"not_checked,omitempty"`
+	target     string
+	took       time.Duration
 }
 
 func newReport(res *scan.Result) report {
@@ -391,6 +395,6 @@ func (r report) writeTail(b *strings.Builder) {
 		}
 	}
 	if r.AI != nil {
-		writeAI(b, r.AI, r.target)
+		writeAI(b, r.AI, r.target, r.NotChecked)
 	}
 }

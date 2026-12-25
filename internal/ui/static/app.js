@@ -1048,6 +1048,7 @@
     var skip = {};
     var confirming = {};
     var scannedHosts = 0;
+    var notChecked = [];
     var groups = [];
     api('/api/groups').then(function (d) {
       if (!cur()) return;
@@ -1086,6 +1087,7 @@
       return api('/api/alerts').then(function (res) {
         if (!cur()) return;
         alerts = (res && res.alerts) || [];
+        notChecked = (res && res.not_checked) || [];
         scannedHosts = (res && res.scanned_hosts) || 0;
         draw();
       });
@@ -1279,6 +1281,7 @@
         list.appendChild(el('p', { class: 'empty-note' }, el('a', { href: '#/hosts', text: 'Go to Hosts' }), ' to run a scan.'));
         return;
       }
+      if (alerts.some(function (a) { return a.ai; })) appendChild(list, gapLine(notChecked, 'Not checked, so weigh the AI\'s verdicts with this in mind'));
       head.className = 'alerts-summary has-findings';
       head.textContent = ['critical', 'high', 'medium', 'low', 'info'].filter(function (k) { return c[k]; })
         .map(function (k) { return c[k] + ' ' + k; }).join(', ') + ' on ' + plural(nh, 'host');
@@ -1309,6 +1312,7 @@
     Promise.all([api('/api/alerts'), loadHosts()]).then(function (res) {
       if (!cur()) return;
       alerts = (res[0] && res[0].alerts) || [];
+      notChecked = (res[0] && res[0].not_checked) || [];
       scannedHosts = (res[0] && res[0].scanned_hosts) || 0;
       draw();
     }).catch(fail);
@@ -1692,6 +1696,7 @@
       return api('/api/hosts/' + encodeURIComponent(target) + '/baseline?status=review').then(function (d) {
         if (!cur()) return;
         T.counts = d.counts;
+        T.notChecked = d.not_checked;
         other.textContent = elsewhereText(d.elsewhere || 0);
         T.items = (d.items || []).map(function (it) {
           var data = it.data && typeof it.data === 'object' ? it.data : {};
@@ -1896,6 +1901,7 @@
       clear(box);
       var vis = visible();
       box.appendChild(summaryCard(vis));
+      if (vis.some(function (it) { return it.ai; })) appendChild(box, gapLine(T.notChecked, 'Not checked, so weigh the AI\'s suggestions with this in mind'));
       if (!vis.length && !T.error) {
         box.appendChild(el('div', { class: 'card empty-card' },
           el('h2', { text: 'All caught up' }),
@@ -2516,8 +2522,8 @@
     }).join('; ');
   }
 
-  function gapLine(gaps) {
-    return gaps && gaps.length ? el('p', { class: 'muted small', text: 'Not checked: ' + gapText(gaps) + '.' }) : null;
+  function gapLine(gaps, lead) {
+    return gaps && gaps.length ? el('p', { class: 'muted small', text: (lead || 'Not checked') + ': ' + gapText(gaps) + '.' }) : null;
   }
 
   function gapPrompt(gaps) {
@@ -3186,6 +3192,7 @@
         var lastCall = calls[calls.length - 1];
         box.appendChild(el('p', { class: 'muted topic-pending', text: 'No answer saved. Last lookup: ' + (lastCall.error ? 'refused' : String(lastCall.summary || TOOL_NAMES[lastCall.tool] || lastCall.tool)) }));
       }
+      appendChild(box, gapLine(k.not_checked, 'Not checked when this was asked'));
       if (calls.length) {
         var open = !!ui.lookups[key];
         box.appendChild(el('button', { class: 'btn btn-small', type: 'button', 'aria-expanded': open ? 'true' : 'false', onclick: function () { flip(ui.lookups, key); } },
@@ -3250,7 +3257,7 @@
         var followUp = open && aiReady !== null && (aiReady || usesOwn()) && t.client === DASHBOARD_CLIENT ? questionForm(t.key, 'Ask a follow-up', t.key, t.title) : null;
         list.appendChild(el('section', { class: 'card topic' }, head,
           open ? el('div', { class: 'topic-body' }, asks.map(function (k, i) { return askView(t, k, i); }),
-            asks.some(function (k) { return k.answer; }) ? gapLine(notChecked) : null, followUp) : null));
+            asks.some(function (k) { return k.answer && !k.not_checked; }) ? gapLine(notChecked, 'Not checked by the scans as they are now') : null, followUp) : null));
       });
     }
 
