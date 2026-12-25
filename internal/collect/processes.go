@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,6 +29,9 @@ type Process struct {
 	FD1     string `json:"fd1"`
 	FD2     string `json:"fd2"`
 	Cmdline string `json:"cmdline"`
+	// Args are the arguments of Cmdline one by one, only when its spaces do
+	// not tell them apart: one has a space in it, or is empty.
+	Args []string `json:"args,omitempty"`
 	// Replaced says a deleted program's path holds a file again.
 	Replaced bool `json:"replaced,omitempty"`
 	// In is the container it runs in, nil for none.
@@ -99,7 +103,7 @@ func ParseProcesses(out []byte) ([]Process, error) {
 			PID: pid, PPID: ppid, UID: uid,
 			Comm: clean(f[3]), Exe: clean(f[4]), Cwd: clean(f[5]),
 			FD0: clean(f[6]), FD1: clean(f[7]), FD2: clean(f[8]),
-			Cmdline: strings.TrimSpace(clean(f[9])), Replaced: replaced,
+			Cmdline: strings.TrimSpace(clean(f[9])), Args: splitArgs(f[9]), Replaced: replaced,
 		})
 		return true
 	})
@@ -126,6 +130,22 @@ func ParseProcesses(out []byte) ([]Process, error) {
 		errs = append(errs, fmt.Errorf("process list incomplete: %d rows could not be read", skipped+cut))
 	}
 	return procs, errors.Join(errs...)
+}
+
+// splitArgs reads a command line whose arguments each end with the byte 0x1f,
+// nil when spaces tell them apart just as well.
+func splitArgs(s string) []string {
+	if !strings.Contains(s, "\x1f") {
+		return nil // from a version that did not mark them
+	}
+	args := strings.Split(strings.TrimRight(s, "\x1f"), "\x1f")
+	for i := range args {
+		args[i] = clean(args[i])
+	}
+	if slices.Equal(args, strings.Fields(strings.Join(args, " "))) {
+		return nil
+	}
+	return args
 }
 
 // ResolveUsers fills in Process.User from the uid. Unknown uids show as the number.

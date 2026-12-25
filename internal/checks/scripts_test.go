@@ -161,3 +161,28 @@ func TestP2HostileCommandLines(t *testing.T) {
 		}
 	}
 }
+
+func TestP2ScriptWithASpaceInItsName(t *testing.T) {
+	for _, x := range []struct{ exe, cmdline, want string }{
+		{"/usr/bin/bash", "bash\x1f/tmp/a b.sh\x1f", "/tmp/a b.sh"},
+		{"/usr/bin/python3", "python3\x1f-u\x1f/dev/shm/x  y.py\x1f--to\x1fz\x1f", "/dev/shm/x  y.py"},
+		{"/usr/bin/bash", "bash\x1f\x1f/tmp/x\x1f", "/tmp/x"},
+		{"/usr/bin/bash", "bash\x1f/opt/ok.sh\x1f/tmp/x y\x1f", ""},
+		// One long argument does not hide the script in it.
+		{"/usr/bin/python3", "python3 /tmp/x.py\x1f", "/tmp/x.py"},
+		{"/usr/bin/bash", "bash\x1f/tmp/x.sh\x1f", "/tmp/x.sh"},
+		{"/usr/bin/bash", "bash /tmp/x.sh", "/tmp/x.sh"}, // from an older version
+	} {
+		ps, err := collect.ParseProcesses([]byte("10\t1\t0\tx\t" + x.exe + "\t/\t\t\t\t" + x.cmdline + "\n#END\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, f := range runCheck(t, "P2", collect.Facts{Processes: ps}) {
+			got = f.Evidence["script"]
+		}
+		if got != x.want {
+			t.Errorf("%q: %q, want %q", x.cmdline, got, x.want)
+		}
+	}
+}

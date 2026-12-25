@@ -261,3 +261,13 @@ func TestWatchedFilesScriptPlaces(t *testing.T) {
 		}
 	})
 }
+
+func TestProcessesScriptMarksArguments(t *testing.T) {
+	root := t.TempDir()
+	fakeProc(t, root, 10, "1", "/dev/null", "", "", "sh\x00/tmp/a b\t\n\x1f\x7f.sh\x00\x00")
+	runScript(t, processesScript, root, []string{"/proc"}, func(t *testing.T, out string) {
+		if f := strings.Split(strings.Split(out, "\n")[0], "\t"); len(f) != 10 || f[9] != "sh\x1f/tmp/a b    .sh\x1f\x1f" {
+			t.Errorf("%q", out)
+		}
+	})
+}
