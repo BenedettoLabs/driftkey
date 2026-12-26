@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -152,5 +153,29 @@ func TestFollowUpsKeepOutOfContainers(t *testing.T) {
 				t.Errorf("may look at the host's %s (%s)", a, kind)
 			}
 		}
+	}
+}
+
+// A host can claim any number of programs in containers without a name.
+func TestManyNamelessPrograms(t *testing.T) {
+	facts := func(dir string) collect.Facts {
+		f := collect.Facts{Kube: &collect.Kube{}}
+		for i := range 20_000 {
+			name := strings.Map(func(r rune) rune { return r + 'a' - '0' }, strconv.Itoa(i)) // numbers do not count in a key
+			f.Processes = append(f.Processes, collect.Process{PID: i + 2, Exe: dir + name, In: &collect.InContainer{ID: strings.Repeat("a", 64), Kube: true}})
+		}
+		return f
+	}
+	covered := map[string]bool{}
+	for _, l := range coveredNow(nil, nil, nil) {
+		covered[l] = true
+	}
+	base := kept(derive(facts("/a/")))
+	start := time.Now()
+	if p := planScan(base, derive(facts("/b/")), nil, true, covered, scanView{}); p.added != 20_000 {
+		t.Errorf("%d added", p.added)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("took %v", d)
 	}
 }
