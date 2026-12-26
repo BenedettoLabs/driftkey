@@ -408,7 +408,7 @@ case "$cmd" in
     found_ok() { local rc=0; "$@" >/dev/null || rc=$?; [[ $rc -eq 0 || $rc -eq 2 ]]; }
     look() {
       # These start and stop by themselves, and would differ by time only.
-      in_vm sudo sh -c 'systemctl stop packagekit fwupd' >/dev/null 2>&1 || true
+      in_vm sudo sh -c 'systemctl stop fwupd-refresh.timer packagekit fwupd' >/dev/null 2>&1 || true
       DRIFTKEY_STORE="$work/ssh.db" driftkey_scan "$vm" >/dev/null || die "scan over SSH failed"
       found_ok in_vm "$prog" scan --local --no-ai --store "$mine/dk.db" || die "scan on the VM as a user failed"
       found_ok in_vm sudo "$prog" scan --local --no-ai --store "$roots/dk.db" || die "scan on the VM as root failed"
