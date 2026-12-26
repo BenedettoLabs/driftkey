@@ -396,7 +396,8 @@ read-only follow-up check would settle it, you can propose it from there, and it
 approval like any other. Your own assistant does the same with `get_case_records`,
 `save_case_answer` and `propose_checks`. The answer can be wrong, and a job called "backup" is
 not proof of one. A small model on your own computer often gets these wrong: in our test with
-made-up cases (`lab/assist`), llama3.1 8B answered 12 of 20 correctly. Go by the records shown.
+made-up cases (`lab/assist`), llama3.1 8B answered 12 of 20 correctly, and only 2 of the 5 it had
+not been tuned on. We have not measured other models. Go by the records shown.
 
 ### Ask your fleet
 
@@ -470,8 +471,8 @@ behaviour the report describes also becomes searches of the stored scans. You se
 why it was chosen, and its result: **seen**, **not seen in stored scans**, **not checked** (the
 records cannot show it, or the AI gave no usable search), or **inconclusive** (most of your hosts
 are alike in it, or it fits only what was there at the first scan or is marked as normal). Names
-the AI adds must be in the report, word for word. Nothing runs on a host and no address in the report is contacted. The report is kept in
-Driftkey's activity log.
+the AI adds must be in the report, word for word. Nothing runs on a host and no address in the
+report is contacted. The report is kept in Driftkey's activity log.
 
 ### Connect any AI assistant (MCP)
 

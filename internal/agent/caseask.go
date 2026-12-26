@@ -102,7 +102,7 @@ func AskCase(ctx context.Context, p ai.Provider, in CaseQuestion) (*CaseReply, e
 	for _, r := range in.Records {
 		if slices.Contains(out.Sources, r.ID) && strings.Contains(r.Detail, SameProgram) {
 			// A fact that a small model overlooks.
-			warn = append(warn, "One of the sources runs the same program as something marked as normal, which speaks for its being your own. See the sources.")
+			warn = append(warn, "One of the sources runs the same program as something marked as normal, which speaks for its being your own, unless somebody changed that program. See the sources.")
 			break
 		}
 	}
@@ -324,7 +324,7 @@ Rules:
 `
 	if same {
 		// Said only when a record has it: a small model claims it otherwise.
-		s += `- "same program as" in a record names a known item that runs the same program file. That speaks for its being the person's own, though they should confirm it.
+		s += `- "same program as" in a record names a known item that runs the same program file. That speaks for its being the person's own, unless that program was changed; they should confirm it.
 `
 	}
 	if !checks {

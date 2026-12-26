@@ -148,7 +148,7 @@ func LoadCase(ctx context.Context, st *store.Store, incidentID, target, question
 	return c, nil
 }
 
-func (c *Case) addEvents(inc incident.Incident, known map[string]string, add func(agent.CaseRecord)) {
+func (c *Case) addEvents(inc incident.Incident, known map[string][]knownJob, add func(agent.CaseRecord)) {
 	rows := inc.Rows()
 	// The most serious first when not all fit.
 	sort.SliceStable(rows, func(i, j int) bool { return incident.Rank(rows[i].Severity) > incident.Rank(rows[j].Severity) })
@@ -175,18 +175,25 @@ func (c *Case) addEvents(inc incident.Incident, known map[string]string, add fun
 // a shell would act on, or a comment, the program in front could be cover.
 var (
 	plainCommand = regexp.MustCompile(`^(/[\w@%+.,/-]+)(\s[\w@%+.,:=/ -]*)?$`)
+	plainSwitch  = regexp.MustCompile(`^--?[\w-]+$`)
 	commonFolder = regexp.MustCompile(`^(/usr)?/s?bin/|^/dev/|^/proc/|^/tmp/|^/var/tmp/|/\.`)
 )
 
+// knownJob is an accepted job: what to call it, and the words after its program.
+type knownJob struct {
+	name string
+	args []string
+}
+
 // knownPrograms maps the program files that accepted jobs on the case's hosts
-// run to a short name of one of those jobs. "Is this ours?" often turns
+// run to those jobs. "Is this ours?" often turns
 // on it, and it is a fact, so no AI has to find it.
-func knownPrograms(ctx context.Context, st *store.Store, inc incident.Incident) (map[string]string, error) {
+func knownPrograms(ctx context.Context, st *store.Store, inc incident.Incident) (map[string][]knownJob, error) {
 	inCase := map[string]bool{}
 	for _, e := range inc.Members() {
 		inCase[e.Target+"\x00"+e.ItemKind+"\x00"+e.ItemKey] = true
 	}
-	out := map[string]string{}
+	out := map[string][]knownJob{}
 	for _, target := range inc.Hosts[:min(len(inc.Hosts), maxCaseHosts)] {
 		h, err := st.HostByTarget(ctx, target)
 		if errors.Is(err, store.ErrNotFound) {
@@ -205,25 +212,32 @@ func knownPrograms(ctx context.Context, st *store.Store, inc incident.Incident) 
 			}
 			var data map[string]string
 			_ = json.Unmarshal(it.Data, &data)
-			if p := program(data); p != "" && out[p] == "" {
-				out[p] = changeNoun[it.Kind] + " " + line(it.Label, 160) + " on " + target
+			if p, args := program(data); p != "" {
+				out[p] = append(out[p], knownJob{changeNoun[it.Kind] + " " + line(it.Label, 160) + " on " + target, args})
 			}
 		}
 	}
 	return out, nil
 }
 
-func program(data map[string]string) string {
+// program is the program file a job starts, with the words after it.
+func program(data map[string]string) (string, []string) {
 	m := plainCommand.FindStringSubmatch(strings.TrimSpace(data["command"]))
 	if m == nil || commonFolder.MatchString(m[1]) {
-		return ""
+		return "", nil
 	}
-	return m[1]
+	return m[1], strings.Fields(m[2])
 }
 
-func sameProgram(evidence, known map[string]string) string {
-	if p := program(evidence); p != "" && known[p] != "" {
-		return agent.SameProgram + known[p]
+// sameProgram names a known job that does the same as this one. What a program
+// is told matters as much as the program: /opt/venv/bin/python runs anything.
+// So the known job must have every word of this one, plain switches aside.
+func sameProgram(evidence map[string]string, known map[string][]knownJob) string {
+	p, args := program(evidence)
+	for _, k := range known[p] {
+		if !slices.ContainsFunc(args, func(w string) bool { return !slices.Contains(k.args, w) && !plainSwitch.MatchString(w) }) {
+			return agent.SameProgram + k.name
+		}
 	}
 	return ""
 }
