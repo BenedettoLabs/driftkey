@@ -18,6 +18,7 @@ package remedy
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -104,6 +105,24 @@ func moveAway(p string) string {
 }
 
 func move(p, text string) Step { return Step{Text: text, Command: moveAway(p)} }
+
+// moveNamed moves a file that a link, a unit's command or a command line names.
+// Whoever wrote that can name any file, such as /etc/passwd, to have root move
+// it away: a file of the system is left to the person, and one that an ordinary
+// account named must be its own.
+func moveNamed(p, user, text string) Step {
+	ordinary := user != "" && user != "root"
+	system := strings.HasPrefix(p, "/etc/") && !strings.HasPrefix(p, "/etc/systemd/") || strings.HasPrefix(p, "/boot/") || strings.HasPrefix(p, "/dev/") && !strings.HasPrefix(p, "/dev/shm/")
+	if !strings.HasPrefix(p, "/") || path.Clean(p) != p || system || ordinary && (rootOnly(p) || !plainUser(user)) {
+		return Step{Text: "It names " + p + ". Do not move that away before you know what it is: the name can be a trick to make you remove a file the host needs."}
+	}
+	if !ordinary {
+		return move(p, text)
+	}
+	mv := "if sudo find " + file(p) + " -maxdepth 0 -user " + Quote(user) + " | grep -q .; then " + makeDir + "sudo mv -T " + file(p) + " " + saved("removed", p) +
+		"; else echo 'Nothing moved: this file is not there, or belongs to another account.'; fi"
+	return Step{Text: text, Command: inPlace(p, mv, "Nothing moved")}
+}
 
 // edit is the steps that take lines out of a file.
 func edit(p, user, text string) []Step {

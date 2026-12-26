@@ -50,7 +50,7 @@ func programGuide(check string, e map[string]string, pid string, see Step) *Guid
 		// space in it ends too early.
 		g.Investigate = append(g.Investigate, Step{Text: "See each argument on a line of its own. If the script's real name has a space in it, use that name, in quotes, in the commands here.", Command: show("sudo cat /proc/" + pid + "/cmdline | tr '\\0' '\\n'")})
 		g.Investigate = append(g.Investigate, Step{Text: "Read the copy.", Command: show("sudo cat " + saved("copy", script))})
-		g.Contain = append(g.Contain, move(script, "Move the script out of the way (do not delete it yet)."))
+		g.Contain = append(g.Contain, moveNamed(script, e["user"], "Move the script out of the way (do not delete it yet)."))
 	case systemPath(exe) || systemPath(script):
 		// Moving a shell or a service's program away can break the host.
 		g.Contain = append(g.Contain, Step{Text: "Its file is in a system folder, so leave it in place: check which package owns it and whether it was changed.", Command: owners(exe)})
