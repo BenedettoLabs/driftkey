@@ -156,3 +156,25 @@ func TestKubernetesScriptElsewhere(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// The kubelet starts a file whatever its name, so one that cannot be listed
+// line by line must not go unsaid.
+func TestManifestWithANewLineInItsName(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(root+"/var/lib/kubelet", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root+"/etc/kubernetes/manifests/a\nb.yaml", "hostPID: true")
+	write(t, root+"/etc/kubernetes/manifests/c\nd.yaml", "hostPID: true")
+	sh := "dash" // the old bash of a Mac cannot read this script
+	if _, err := exec.LookPath(sh); err != nil {
+		sh = "sh"
+	}
+	out, err := exec.Command(sh, "-c", strings.Replace(kubernetesScript, "H=\n", "H="+root+"\n", 1)).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(out); strings.Count(got, "#CAP manifests\n") != 1 {
+		t.Errorf("%q", got)
+	}
+}
