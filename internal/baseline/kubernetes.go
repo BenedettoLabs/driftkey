@@ -149,9 +149,26 @@ func containerItem(c collect.Container) (it Item, ok bool) {
 	return Item{
 		Kind:  KindContainer,
 		Key:   field(steady(where)) + ":" + field(steady(c.Name)) + ":" + part(image),
-		Label: fmt.Sprintf("%s (container %s, image %s) %s", where, c.Name, image, strings.Join(list, ", ")),
+		Label: containerLabel(d),
 		Data:  d,
 	}, true
+}
+
+func containerLabel(d map[string]string) string {
+	return fmt.Sprintf("%s (container %s, image %s) %s", d["workload"], d["name"], d["image"], strings.ReplaceAll(d["power"], "\n", ", "))
+}
+
+// joinPower is the item of two containers with one key: what either can do
+// counts, or the first one read would hide the other.
+func joinPower(a, b Item) Item {
+	list := append(strings.Split(a.Data["power"], "\n"), strings.Split(b.Data["power"], "\n")...)
+	slices.Sort(list)
+	a.Data["power"] = strings.Join(slices.Compact(list), "\n")
+	if b.Data["direct"] != "" {
+		a.Data["direct"] = b.Data["direct"]
+	}
+	a.Label = containerLabel(a.Data)
+	return a
 }
 
 // morePower reports a container that can now do something it could not before.
@@ -189,7 +206,8 @@ func manifestData(f collect.WatchedFile, d map[string]string) {
 				images = append(images, r)
 			}
 		case "privileged", "hostPID":
-			if v == "true" {
+			// YAML has many ways to say yes, and few to say no.
+			if !slices.Contains([]string{"false", "no", "off", "n", "null", "~"}, strings.ToLower(v)) {
 				runs = append(runs, l)
 			}
 		case "hostPath":

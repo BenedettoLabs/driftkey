@@ -137,6 +137,18 @@ func TestContainerGainsPower(t *testing.T) {
 	}
 }
 
+// Two containers can share a key. The one that can do less must not hide the
+// other, whichever is read first.
+func TestContainersOfOneKeyAddUp(t *testing.T) {
+	small, big := box("privileged"), box("", collect.HostPath{Source: "/", Target: "/host"})
+	for _, l := range [][]collect.Container{{small, big}, {big, small}} {
+		it := only(t, Derive(collect.Facts{Kube: &collect.Kube{Containers: l}}, nil), KindContainer)
+		if it.Data["power"] != "can write to the host's whole disk\nis privileged" || it.Data["direct"] != "yes" || !strings.Contains(it.Label, "whole disk, is privileged") {
+			t.Errorf("%+v", it)
+		}
+	}
+}
+
 func fileItem(t *testing.T, path, sha string, lines ...string) Item {
 	t.Helper()
 	f := collect.WatchedFile{Path: path, SHA256: sha, Size: 3, Owner: "root:600", Lines: lines}
@@ -157,6 +169,9 @@ func TestManifestAndPluginFindings(t *testing.T) {
 		{"new version", mine, []string{"image: a:1"}, []string{"image: a:2"}, "K3", checks.Medium},
 		{"gains rights", mine, []string{"image: a:1"}, []string{"image: a:1", "privileged: true"}, "K3", checks.High},
 		{"gains the disk", own, []string{"image: a:1"}, []string{"image: a:1", "hostPath: /"}, "K3", checks.High},
+		{"gains rights, k3s's file", own, []string{"image: a:1", "privileged: false"}, []string{"image: a:1", "privileged: True"}, "K3", checks.High},
+		{"gains processes, k3s's file", own, []string{"image: a:1"}, []string{"image: a:1", "hostPID: yes"}, "K3", checks.High},
+		{"says no, k3s's file", own, []string{"image: a:1"}, []string{"image: a:2", "privileged: False"}, "K3", checks.Low},
 		{"update of k3s", own, []string{"image: a:1", "hostPath: /run/x"}, []string{"image: a:2"}, "K3", checks.Low},
 		{"k3s's file, other image", own, []string{"image: a:1"}, []string{"image: b:1"}, "K3", checks.Medium},
 		{"plugins", "/opt/cni/bin/", []string{"bridge 1", "loopback 2"}, []string{"bridge 9", "loopback 2"}, "K6", checks.Medium},

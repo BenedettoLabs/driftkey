@@ -95,8 +95,14 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 		if it.Key == "" {
 			return
 		}
-		if _, dup := byID[it.ID()]; !dup {
+		had, dup := byID[it.ID()]
+		switch {
+		case !dup:
 			byID[it.ID()] = it
+		case it.Kind == KindContainer:
+			had = joinPower(had, it)
+			had.Label = label(oddLabel(had))
+			byID[it.ID()] = had
 		}
 	}
 
