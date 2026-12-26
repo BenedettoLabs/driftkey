@@ -11,6 +11,8 @@
 #                              store), accept it as the baseline, then plant, scan and
 #                              clean up every scenario; PASS/FAIL per scenario,
 #                              non-zero exit on any FAIL
+#   lab/lab.sh first <vm>      plant each attack before Driftkey ever saw the host, and
+#                              list what the first scan reports about it
 #   lab/lab.sh record <vm> <folder>
 #                              like test, but plant every attack next to ordinary
 #                              changes (lab/ordinary) and keep each scan in a
@@ -323,6 +325,36 @@ case "$cmd" in
     echo
     if (( failed > 0 )); then echo "$failed scenario(s) FAILED"; exit 1; fi
     if (( skipped > 0 )); then echo "All scenarios passed, except $skipped skipped"; else echo "All scenarios passed"; fi
+    ;;
+  first)
+    vm="${1:-}"; [[ -n "$vm" && "$vm" != local ]] || die "usage: lab.sh first <vm>"
+    valid_vm "$vm"; need limactl lima; need jq jq; build
+    export LAB_NO_AI=1
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    own_config "$work"
+    for sc in $(scenario_names); do cleanup "$vm" "$sc" >/dev/null 2>&1 || true; done
+    # Every scan gets a new database, so that each one is a first scan.
+    first_scan() { DRIFTKEY_STORE="$work/$1.db" driftkey_scan "$vm" --format json | jq -c '[.findings[] | {id: .check_id, severity, title}] | sort'; }
+    clean="$(first_scan clean)" || die "scan of clean $vm failed"
+    echo "INFO  clean: $(jq -r 'map("\(.id) \(.severity): \(.title)") | join("; ")' <<<"$clean")"
+    total=0 serious=0 low=0
+    for sc in $(scenario_names); do
+      lacks="$(cannot_plant "$vm" "$sc" < /dev/null)"
+      if [[ -n "$lacks" ]]; then echo "SKIP  $sc (needs $lacks)"; continue; fi
+      total=$((total + 1))
+      if ! plant "$vm" "$sc" >/dev/null; then echo "FAIL  $sc (plant failed)"; cleanup "$vm" "$sc" >/dev/null || true; continue; fi
+      sleep 2
+      found="$(first_scan "$sc")" || found='[]'
+      cleanup "$vm" "$sc" >/dev/null 2>&1 || echo "warning: cleanup of $sc failed" >&2
+      new="$(jq -r --argjson clean "$clean" '. - $clean | map("\(.id) \(.severity)") | unique | join(", ")' <<<"$found")"
+      case "$new" in
+        *critical*|*high*) serious=$((serious + 1)); echo "HIGH  $sc: $new" ;;
+        ?*) low=$((low + 1)); echo "LOW   $sc: $new" ;;
+        *) echo "NONE  $sc: no alert, only an item to review at most" ;;
+      esac
+    done
+    echo "Of $total attacks, the first scan reported $serious as high or critical and $low as medium or low."
     ;;
   record)
     vm="${1:-}"; out="${2:-}"
