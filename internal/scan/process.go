@@ -296,8 +296,9 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		}
 	}
 	movedPorts := baseline.MovedPorts(delta.Added, gone)
+	named := namedIn(baseMap)
 	for _, it := range delta.Added {
-		if view.hiddenName(it, baseMap) {
+		if view.hiddenName(it, named) {
 			continue
 		}
 		st := initial(it)

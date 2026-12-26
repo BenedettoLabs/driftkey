@@ -58,6 +58,16 @@ func TestImmutableScript(t *testing.T) {
 		}
 	})
 
+	// A folder's name must not write a line about another file.
+	for _, d := range []string{"/tmp/x\n----i--- ", "/home/bo/.ssh/x\n----i--- "} {
+		write(t, root+d+"/etc/ld.so.preload", "x")
+	}
+	runScript(t, script, root, nil, func(t *testing.T, out string) {
+		if strings.Contains(out, "\t/etc/ld.so.preload") {
+			t.Errorf("forged: %q", out)
+		}
+	})
+
 	// Nothing answered: the file system does not support it.
 	if err := os.WriteFile(filepath.Join(bin, "lsattr"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)

@@ -131,11 +131,14 @@ Y=$(cat <<"AWK"
 }
 AWK
 )
+# A name with a new line cannot be read below, so that is said.
+N=$(printf "\nx"); N=${N%x}
 n=0
 for d in /etc/kubernetes/manifests /var/lib/rancher/k3s/agent/pod-manifests /var/lib/rancher/rke2/agent/pod-manifests \
   /var/lib/rancher/k3s/server/manifests /var/lib/rancher/rke2/server/manifests /var/lib/k0s/manifests; do
-  if [ -d "$H$d" ]; then find "$H$d/" -maxdepth 2 ! -type d ! -name ".*" 2>/dev/null; fi
-done | sort | while IFS= read -r f; do
+  if [ -d "$H$d" ]; then find "$H$d/" -maxdepth 2 ! -type d ! -name ".*" \( -path "*$N*" -exec echo "#CAP manifests" \; -o -print \) 2>/dev/null; fi
+done | sort -u | while IFS= read -r f; do
+  if [ "$f" = "#CAP manifests" ]; then echo "$f"; continue; fi
   if ! [ -f "$f" ]; then continue; fi
   case ${f#"$H"} in */server/manifests/*|/var/lib/k0s/*) case $f in *.yaml|*.yml|*.json) ;; *) continue;; esac;; esac
   n=$((n+1)); if [ "$n" -gt 200 ]; then echo "#CAP manifests"; break; fi

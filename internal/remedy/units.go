@@ -161,7 +161,7 @@ func (u unit) stopStarted() []Step {
 		out = append(out, look,
 			Step{Text: "Keep a copy of that program.", Command: copyTo(p, saved("copy", p))},
 			stop("PID", "If any are left, stop those processes, using the numbers you noted in place of PID."),
-			move(p, "Move the program away as well, unless something else uses it."))
+			moveNamed(p, u.user, "Move the program away as well, unless something else uses it."))
 	}
 	if len(out) == 0 {
 		out = append(out, Step{Text: "Look for processes its commands started, keep a copy of each program (sudo cp /proc/PID/exe " + saveDir + "/program-PID), then stop them.", Command: show(psAll)})
@@ -337,7 +337,7 @@ func (u unit) added() *Guide {
 	}
 	g.Contain = []Step{keep(u.path), move(u.path, "If you do not want it, move the unit file away.")}
 	if l := u.e["link"]; l != "" {
-		g.Contain = append(g.Contain, move(l, "The file was a link. Move what it led to away as well, unless something else uses it."))
+		g.Contain = append(g.Contain, moveNamed(l, u.user, "The file was a link. Move what it led to away as well, unless something else uses it."))
 	}
 	stopIt := Step{Text: "If no packaged unit has this name, stop it. A message that it is not loaded is normal: it was not running.", Command: u.do("stop", n)}
 	again := Step{Text: "If a packaged unit has this name, do not stop or disable it: restart it, so the packaged one runs.", Command: u.do("try-restart", n)}

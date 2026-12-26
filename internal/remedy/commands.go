@@ -9,12 +9,16 @@ package remedy
 //   - a file that an ordinary account can swap for a link is moved only after a
 //     check, never given to chmod, and edited with that account's rights;
 //   - names that a tool would read as an option, a pattern or a number are
-//     escaped or left out.
+//     escaped or left out;
+//   - no text from the host stands between double quotes, not even inside a
+//     $(...) there: older versions of bash replace !! in it with the command
+//     before, which can close the quotes.
 // They also have to work with BusyBox and without systemd.
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -101,11 +105,29 @@ func inPlace(p, cmd, refused string) string {
 	if i := strings.LastIndexByte(p, '/'); i > 0 {
 		dir = p[:i]
 	}
-	return "if [ \"$(sudo readlink -f " + file(dir) + ")\" = " + Quote(dir) + " ]; then " + cmd +
+	return "d=$(sudo readlink -f " + file(dir) + "); if [ \"$d\" = " + Quote(dir) + " ]; then " + cmd +
 		"; else echo '" + refused + ": a folder in this path is a link. See where it leads first.'; fi"
 }
 
 func move(p, text string) Step { return Step{Text: text, Command: moveAway(p)} }
+
+// moveNamed moves a file that a link, a unit's command or a command line names.
+// Whoever wrote that can name any file, such as /etc/passwd, to have root move
+// it away: a file of the system is left to the person, and one that an ordinary
+// account named must be its own.
+func moveNamed(p, user, text string) Step {
+	ordinary := user != "" && user != "root"
+	system := strings.HasPrefix(p, "/etc/") && !strings.HasPrefix(p, "/etc/systemd/") || strings.HasPrefix(p, "/boot/") || strings.HasPrefix(p, "/dev/") && !strings.HasPrefix(p, "/dev/shm/")
+	if !strings.HasPrefix(p, "/") || path.Clean(p) != p || system || ordinary && (rootOnly(p) || !plainUser(user)) {
+		return Step{Text: "It names " + p + ". Do not move that away before you know what it is: the name can be a trick to make you remove a file the host needs."}
+	}
+	if !ordinary {
+		return move(p, text)
+	}
+	mv := "if sudo find " + file(p) + " -maxdepth 0 -user " + Quote(user) + " | grep -q .; then " + makeDir + "sudo mv -T " + file(p) + " " + saved("removed", p) +
+		"; else echo 'Nothing moved: this file is not there, or belongs to another account.'; fi"
+	return Step{Text: text, Command: inPlace(p, mv, "Nothing moved")}
+}
 
 // edit is the steps that take lines out of a file.
 func edit(p, user, text string) []Step {
@@ -180,7 +202,7 @@ func matches(p string) Step {
 		find += " || dpkg -S " + file(literal.Replace(o))
 	}
 	return Step{Text: "If a package installed it, see whether its content was changed: a changed file is listed with a 5.",
-		Command: showAll("dpkg -V \"$({ " + find + "; } 2>/dev/null | head -n 1 | cut -d: -f1)\" || rpm -Vf " + file(p))}
+		Command: showAll("p=$({ " + find + "; } 2>/dev/null | head -n 1 | cut -d: -f1); dpkg -V \"$p\" || rpm -Vf " + file(p))}
 }
 
 // restore puts a package's own file back. A reinstall leaves a changed file

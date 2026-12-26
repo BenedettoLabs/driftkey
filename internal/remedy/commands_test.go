@@ -111,7 +111,7 @@ func TestFilesAnAccountCanSwap(t *testing.T) {
 		t.Error(c)
 	}
 	c = commands(t, "A3", map[string]string{"path": "/tmp/.x/sudo"})
-	if strings.Contains(c, "chmod u-s,g-s /tmp") || !strings.Contains(c, `if [ "$(sudo readlink -f /tmp/.x)" = /tmp/.x ]; then`) || !strings.Contains(c, "-links 1 -exec chmod") {
+	if strings.Contains(c, "chmod u-s,g-s /tmp") || !strings.Contains(c, `d=$(sudo readlink -f /tmp/.x); if [ "$d" = /tmp/.x ]; then`) || !strings.Contains(c, "-links 1 -exec chmod") {
 		t.Error(c)
 	}
 }
@@ -218,5 +218,28 @@ func TestAChangeThatWasTakenBack(t *testing.T) {
 	c := commands(t, "S7", map[string]string{"path": "/etc/pam.d/su", "put_back": "yes"})
 	if strings.Contains(c, "/etc/pam.d/su") {
 		t.Errorf("touches what was accepted:\n%s", c)
+	}
+}
+
+// An interactive bash of an older version (seen in 3.2) replaces !! even between single quotes, when
+// these stand in a "$(...)": the command before could then close the quotes.
+func TestNoHostTextInDoubleQuotes(t *testing.T) {
+	evil := "/home/u/;touch pwned;!!/.x"
+	for _, id := range everyCheck {
+		c := commands(t, id, map[string]string{"pid": "42", "ppid": "7", "exe": evil, "path": evil, "file": evil, "source": evil, "library": evil, "script": evil,
+			"name": evil, "user": evil, "link": evil, "commands": "ExecStart=/home/u/!!/x", "unit": evil, "address": evil, "port": "81", "command": evil, "paths": evil, "count": "1"})
+		single, double := false, false
+		for i := 0; i < len(c); i++ {
+			switch {
+			case c[i] == '\\' && !single:
+				i++
+			case c[i] == '\'' && !double:
+				single = !single
+			case c[i] == '"' && !single:
+				double = !double
+			case c[i] == '!' && !single && !strings.HasPrefix(c[i:], "! "):
+				t.Fatalf("%s: a ! of the host is open to the shell in\n%s", id, c)
+			}
+		}
 	}
 }

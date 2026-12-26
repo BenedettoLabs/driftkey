@@ -47,7 +47,7 @@ func programGuide(check string, e map[string]string, pid string, see Step) *Guid
 		}
 		g.Investigate[2] = Step{Text: "Save a copy of the script.", Command: copyTo(script, saved("copy", script))}
 		g.Investigate = append(g.Investigate, Step{Text: "Read the copy.", Command: show("sudo cat " + saved("copy", script))})
-		g.Contain = append(g.Contain, move(script, "Move the script out of the way (do not delete it yet)."))
+		g.Contain = append(g.Contain, moveNamed(script, e["user"], "Move the script out of the way (do not delete it yet)."))
 	case systemPath(exe) || systemPath(script):
 		// Moving a shell or a service's program away can break the host.
 		g.Contain = append(g.Contain, Step{Text: "Its file is in a system folder, so leave it in place: check which package owns it and whether it was changed.", Command: owners(exe)})

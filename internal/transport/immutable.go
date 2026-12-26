@@ -12,19 +12,22 @@ package transport
 // files" that more than 200 were found, "#CAP time" that there was too much to
 // look at, and "#END" comes last.
 //
-// lsattr gets its file names from find, never through the shell. A name with a
-// new line in it only cuts its own line short.
+// lsattr gets its file names from find, never as text the shell reads. Of a name
+// with a new line in it only the first line is kept: the rest could look like the
+// line of another file.
 const immutableScript = cfunc + `LC_ALL=C; export LC_ALL
 # H is always empty; tests set it to try a made-up system.
 H=
 T=$(printf "\t")
+N=$(printf "\nx"); N=${N%x}
 if ! { command -v lsattr && command -v find && command -v awk; } >/dev/null 2>&1; then printf "#SKIP tools\n#END\n"; exit 0; fi
 W=
 if command -v timeout >/dev/null 2>&1; then W="timeout 5"; fi
 # look depth path...
 look() {
   n=$1; shift
-  $W find -H "$@" -maxdepth "$n" \( -type f -o -type d \) -exec lsattr -d {} + 2>/dev/null
+  $W find -H "$@" -maxdepth "$n" \( -type f -o -type d \) \
+    \( -path "*$N*" -exec sh -c "lsattr -d \"\$1\" | head -n 1" x {} \; -o -exec lsattr -d {} + \) 2>/dev/null
   if [ $? = 124 ]; then printf "#CAP time\n"; fi
 }
 prog=$(cat <<"AWK"

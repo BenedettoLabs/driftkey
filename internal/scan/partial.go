@@ -64,33 +64,39 @@ func (v scanView) cannotTell(it baseline.Item) bool {
 	return slices.ContainsFunc(needs, func(c string) bool { return v.failed[c] })
 }
 
+// namedIn holds what hiddenName looks up in a baseline. A host can list a great
+// many programs, so they are not compared one by one.
+func namedIn(base map[string]baseline.Item) map[string]bool {
+	out := map[string]bool{}
+	for _, b := range base {
+		if b.Kind == baseline.KindProcessExe && b.Data["image"] != "" || b.Kind == baseline.KindListener && b.Data["process"] != "" {
+			out[nameless(b)] = true
+		}
+	}
+	return out
+}
+
+// nameless is a program without its image, or a listener without its program.
+func nameless(it baseline.Item) string {
+	if it.Kind == baseline.KindProcessExe {
+		return it.Kind + "\x00" + it.Data["exe"]
+	}
+	return it.Kind + "\x00" + it.Data["proto"] + "\x00" + it.Data["addr"] + "\x00" + it.Data["port"]
+}
+
 // hiddenName reports a container's program without its image, and a listener whose program this partial scan could not
 // name, on a port the baseline already has with a name. It is the same port
 // seen with less, not a new one.
-func (v scanView) hiddenName(it baseline.Item, base map[string]baseline.Item) bool {
+func (v scanView) hiddenName(it baseline.Item, named map[string]bool) bool {
 	// A container's program whose image could not be read this time, or whose
 	// pod ended between two steps while the same program is known in a pod.
 	if it.Kind == baseline.KindProcessExe && it.Data["image"] == "?" {
-		if v.failed["kubernetes"] {
-			return true
-		}
-		for _, b := range base {
-			if b.Kind == baseline.KindProcessExe && b.Data["image"] != "" && b.Data["exe"] == it.Data["exe"] {
-				return true
-			}
-		}
-		return false
+		return v.failed["kubernetes"] || named[nameless(it)]
 	}
 	if it.Kind != baseline.KindListener || it.Data["process"] != "" || !v.cannotTell(it) {
 		return false
 	}
-	for _, b := range base {
-		if b.Kind == baseline.KindListener && b.Data["process"] != "" && b.Data["proto"] == it.Data["proto"] &&
-			b.Data["addr"] == it.Data["addr"] && b.Data["port"] == it.Data["port"] {
-			return true
-		}
-	}
-	return false
+	return named[nameless(it)]
 }
 
 // onlyLost reports a change that is nothing but values going missing.

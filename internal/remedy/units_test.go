@@ -169,3 +169,34 @@ func TestUnitGuidesQuoteHostileValues(t *testing.T) {
 		}
 	}
 }
+
+// Whoever writes a unit or a command line can name any file in it.
+func TestNamedFilesOfTheSystemStay(t *testing.T) {
+	const unit = "/home/bo/.config/systemd/user/x.service"
+	for _, x := range []struct {
+		check string
+		e     map[string]string
+	}{
+		{"S2", map[string]string{"name": "x.service", "path": unit, "link": "/etc/passwd"}},
+		{"S2", map[string]string{"name": "x.service", "path": unit, "link": "/root/x.service"}},
+		{"S2", map[string]string{"name": "x.service", "path": unit, "exec_start": "/bin/sh /etc/passwd"}},
+		{"S2", map[string]string{"name": "x.service", "path": "/etc/systemd/system/x.service", "exec_start": "/bin/sh /etc/shadow"}},
+		{"S2", map[string]string{"name": "x.service", "path": "/etc/systemd/system/x.service", "link": "../../passwd"}},
+		{"P2", map[string]string{"pid": "42", "user": "bo", "exe": "/usr/bin/dash", "script": "/root/.ssh/authorized_keys"}},
+	} {
+		_, contain := guide(t, x.check, x.e)
+		for _, l := range strings.Split(contain, "\n") {
+			if i := strings.Index(l, "sudo mv -T "); i >= 0 && !strings.HasPrefix(l[i:], "sudo mv -T "+x.e["path"]+" ") {
+				t.Errorf("%s %v: %s", x.check, x.e, l)
+			}
+		}
+		if !strings.Contains(contain, "Do not move that away") {
+			t.Errorf("%s %v: no warning:\n%s", x.check, x.e, contain)
+		}
+	}
+	// Another account's file is moved only if it is the unit owner's own.
+	_, contain := guide(t, "S2", map[string]string{"name": "x.service", "path": unit, "exec_start": "/bin/sh /home/al/.ssh/authorized_keys"})
+	if !strings.Contains(contain, "if sudo find /home/al/.ssh/authorized_keys -maxdepth 0 -user bo | grep -q .; then") {
+		t.Error(contain)
+	}
+}
