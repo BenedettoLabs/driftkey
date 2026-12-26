@@ -66,7 +66,8 @@ func (s *Server) handleAskCase(r *http.Request) (int, any) {
 	})
 	_ = c.Record(r.Context(), s.opts.Store, ans, err, scan.AskLog{Who: store.Actor(r.Context()), Client: DashboardClient, Session: "dashboard"})
 	if err != nil {
-		return http.StatusBadGateway, apiError(err.Error())
+		// Without the AI, the records themselves still help.
+		return http.StatusOK, map[string]any{"error": err.Error(), "records": c.Related(5), "not_checked": c.NotChecked}
 	}
 	return http.StatusOK, map[string]any{"answer": ans}
 }

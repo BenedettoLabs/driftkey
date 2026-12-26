@@ -36,7 +36,7 @@ const (
 	maxCaseLogins  = 15
 	maxCaseResults = 8
 	maxCaseHosts   = 5 // hosts whose baseline is searched
-	maxCaseHistory = 6
+	maxCaseHistory = 20
 )
 
 // Case is what a question about an incident or a host is answered from.
@@ -299,6 +299,24 @@ func (c *Case) addItems(ctx context.Context, st *store.Store, inc incident.Incid
 	return nil
 }
 
+// Related returns the records that share the most with the question, for when
+// there is no usable answer from an AI.
+func (c *Case) Related(most int) []agent.CaseRecord {
+	words := questionWords(c.Question)
+	score := func(r agent.CaseRecord) int {
+		text, n := strings.ToLower(r.Kind+" "+r.Text+" "+r.Detail), 0
+		for _, w := range words {
+			if strings.Contains(text, w) {
+				n++
+			}
+		}
+		return n
+	}
+	out := slices.Clone(c.Records)
+	slices.SortStableFunc(out, func(a, b agent.CaseRecord) int { return cmp.Compare(score(b), score(a)) })
+	return out[:min(len(out), most)]
+}
+
 func (c *Case) addLogins(ctx context.Context, st *store.Store, inc incident.Incident, add func(agent.CaseRecord)) error {
 	if len(inc.Events) == 0 {
 		return nil
@@ -428,19 +446,12 @@ func (c *Case) Record(ctx context.Context, st *store.Store, a *CaseAnswer, askEr
 
 // CaseAnswers lists the latest answers on a case, newest first.
 func CaseAnswers(ctx context.Context, st *store.Store, scope string) ([]*CaseAnswer, error) {
-	list, err := st.ActivitySince(ctx, 0, 500)
+	list, err := st.ActivityOf(ctx, []string{CaseAskTool, CaseSaveTool}, scope, maxCaseHistory)
 	if err != nil {
 		return nil, err
 	}
 	out := []*CaseAnswer{}
 	for _, a := range list {
-		if a.Tool != CaseAskTool && a.Tool != CaseSaveTool || a.Error != "" || len(out) == maxCaseHistory {
-			continue
-		}
-		var in caseLog
-		if json.Unmarshal(a.Input, &in) != nil || in.Scope != scope {
-			continue
-		}
 		full, err := st.ActivityByID(ctx, a.ID)
 		if err != nil {
 			return nil, err

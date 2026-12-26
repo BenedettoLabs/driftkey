@@ -427,8 +427,8 @@ driftkey hunt --file report.txt     # --file - reads standard input; --no-ai, --
 Driftkey looks for the addresses, SHA-256 hashes, SSH key fingerprints, paths and file names
 in the text, as a sweep does. With AI (built in, or your own assistant with `hunt_report`), the
 behaviour the report describes also becomes searches of the stored scans. You see each search,
-why it was chosen, and one of three results: **seen**, **not seen in stored scans**, or
-**cannot be checked by Driftkey**. Names the AI adds must be in the report, word for word.
+why it was chosen, and its result: **seen**, **not seen in stored scans**, **cannot be checked
+by Driftkey**, or **inconclusive** when most of your hosts lack the same thing. Names the AI adds must be in the report, word for word.
 Nothing runs on a host and no address in the report is contacted. The report is kept in
 Driftkey's activity log.
 

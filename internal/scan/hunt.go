@@ -26,6 +26,9 @@ const (
 	HuntSeen    = "seen"
 	HuntNotSeen = "not_seen"
 	HuntCannot  = "cannot_check"
+	// HuntUnclear is for hosts that lack something most others lack too: what
+	// they have in common says nothing about an attack.
+	HuntUnclear = "inconclusive"
 )
 
 const (
@@ -253,7 +256,13 @@ func huntFor(ctx context.Context, st *store.Store, b agent.Behaviour, now time.T
 		out.Status = HuntNotSeen
 	default:
 		out.Status = HuntSeen
-		if res.Searched > 2 && len(res.Hosts)*2 > res.Searched {
+		if q.Without && len(res.Hosts)*2 > res.Searched {
+			out.Status = HuntUnclear
+			out.Reason = fmt.Sprintf("%d of %s lack this, so it is more likely how your hosts are set up than the attack.", len(res.Hosts), count(res.Searched, "host", "hosts"))
+			if res.Searched == 1 {
+				out.Reason = "Your only scanned host lacks this, and there is no other host to compare it with."
+			}
+		} else if res.Searched > 2 && len(res.Hosts)*2 > res.Searched {
 			out.Reason = "This fits most of your hosts, so it is more likely ordinary than an attack."
 		}
 	}
@@ -302,6 +311,9 @@ func (h *Hunt) headline() string {
 		s := fmt.Sprintf("%d of %s fits something on your hosts", n[HuntSeen], count(all, "behaviour", "behaviours"))
 		if n[HuntSeen] != 1 {
 			s = strings.Replace(s, "fits", "fit", 1)
+		}
+		if n[HuntUnclear] > 0 {
+			s += fmt.Sprintf(", %d inconclusive", n[HuntUnclear])
 		}
 		if n[HuntCannot] > 0 {
 			s += fmt.Sprintf(", %d cannot be checked by Driftkey", n[HuntCannot])
@@ -484,15 +496,12 @@ type HuntSummary struct {
 // LatestHunt returns the newest hunt for the report first hunted as root, or
 // the newest of all when root is 0, with the newest explanation of it.
 func LatestHunt(ctx context.Context, st *store.Store, root int64) (*Hunt, int64, error) {
-	list, err := st.ActivitySince(ctx, max(0, root-1), 500)
+	list, err := st.ActivityOf(ctx, []string{HuntTool, HuntSummaryTool}, "", 500)
 	if err != nil {
 		return nil, 0, err
 	}
 	summaries := map[int64]HuntSummary{}
 	for _, a := range list {
-		if a.Error != "" {
-			continue
-		}
 		if a.Tool == HuntSummaryTool {
 			var s HuntSummary
 			if json.Unmarshal(a.Input, &s) == nil && summaries[s.HuntID].Summary == "" {

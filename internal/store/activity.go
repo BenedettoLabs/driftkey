@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/collect"
@@ -88,8 +89,12 @@ func (s *Store) ActivitySince(ctx context.Context, after int64, limit int) ([]Ac
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	rows, err := s.db.QueryContext(ctx,
+	return s.activities(ctx,
 		`SELECT id, at, who, client, session, thread, question, tool, input_json, summary, error, review, outdated FROM activity WHERE id > ? ORDER BY id DESC LIMIT ?`, after, limit)
+}
+
+func (s *Store) activities(ctx context.Context, query string, args ...any) ([]Activity, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -106,6 +111,26 @@ func (s *Store) ActivitySince(ctx context.Context, after int64, limit int) ([]Ac
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// ActivityOf returns up to limit records without an error made with these
+// tools, newest first and without results. With a scope, only those whose
+// input has it as "scope". Other tools' records do not count, however many
+// came later.
+func (s *Store) ActivityOf(ctx context.Context, tools []string, scope string, limit int) ([]Activity, error) {
+	if len(tools) == 0 {
+		return nil, nil
+	}
+	q := `SELECT id, at, who, client, session, thread, question, tool, input_json, summary, error, review, outdated FROM activity WHERE error = '' AND tool IN (?` + strings.Repeat(",?", len(tools)-1) + `)`
+	var args []any
+	for _, t := range tools {
+		args = append(args, t)
+	}
+	if scope != "" {
+		q += ` AND CASE WHEN json_valid(input_json) THEN json_extract(input_json, '$.scope') = ? ELSE 0 END`
+		args = append(args, scope)
+	}
+	return s.activities(ctx, q+` ORDER BY id DESC LIMIT ?`, append(args, limit)...)
 }
 
 // ActivityByID returns one record with its result, or nil.

@@ -211,3 +211,33 @@ func TestRecordHunt(t *testing.T) {
 		t.Errorf("latest: %v %+v", err, got)
 	}
 }
+
+// Hosts that lack something most others lack too say nothing about an attack.
+func TestHuntWithoutIsInconclusive(t *testing.T) {
+	st := caseStore(t)
+	ctx := context.Background()
+	lack := func(exe string) agent.Behaviour {
+		return agent.Behaviour{What: "Stops " + exe, Query: &fleet.Query{Kind: "process_exe", Without: true, Match: []fleet.Match{{Field: "exe", Op: "suffix", Value: exe}}}}
+	}
+	h, err := RunHunt(ctx, st, nil, HuntRequest{Report: "It stops things.", Behaviours: []agent.Behaviour{lack("/auditd"), lack("/sshd"), lack("/.kw")}, By: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := h.Behaviours
+	if b[0].Status != HuntUnclear || !strings.HasPrefix(b[0].Reason, "2 of 2 hosts lack this") || len(b[0].Hosts) != 2 {
+		t.Errorf("no host runs it: %+v", b[0])
+	}
+	if b[1].Status != HuntNotSeen {
+		t.Errorf("every host runs it: %+v", b[1])
+	}
+	if b[2].Status != HuntSeen || len(b[2].Hosts) != 1 {
+		t.Errorf("one of two lacks it: %+v", b[2])
+	}
+	if !strings.Contains(h.Headline, "1 of 3 behaviours fits something on your hosts, 1 inconclusive") {
+		t.Errorf("%q", h.Headline)
+	}
+	h, err = RunHunt(ctx, st, nil, HuntRequest{Report: "It stops things.", Behaviours: []agent.Behaviour{lack("/auditd")}, By: "x"})
+	if err != nil || h.Seen() {
+		t.Errorf("an inconclusive search counts as seen: %v %+v", err, h)
+	}
+}
