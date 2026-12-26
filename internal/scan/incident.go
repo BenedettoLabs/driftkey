@@ -21,6 +21,7 @@ var changeNoun = map[string]string{
 	baseline.KindListener: "listening port", baseline.KindUser: "account", baseline.KindCron: "scheduled job",
 	baseline.KindUnit: "service", baseline.KindSSHKey: "SSH key", baseline.KindProcessExe: "program",
 	baseline.KindFile: "watched file", baseline.KindModule: "kernel module", baseline.KindSUID: "root-power program",
+	baseline.KindContainer: "container with power over the host",
 }
 
 // Signals gathers every alert and every unreviewed or suspicious change on

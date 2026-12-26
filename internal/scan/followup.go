@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -117,6 +118,8 @@ func NewInvestigation(ctx context.Context, st *store.Store, incidentID, target s
 			return nil, err
 		}
 		inc, scope = found, IncidentScope(found.ID)
+	case transport.IsImported(target):
+		return nil, fmt.Errorf("%w, so no follow-up check can run on it", ErrImported)
 	case target != "":
 		sigs, _, err := Signals(ctx, st)
 		if err != nil {
@@ -138,12 +141,22 @@ func NewInvestigation(ctx context.Context, st *store.Store, incidentID, target s
 	default:
 		return nil, errors.New("name an incident or a host")
 	}
+	// Nothing can run on an imported host, so none is offered for it.
+	allowed := allowedArgs(inc)
+	for _, h := range inc.Hosts {
+		if transport.IsImported(h) {
+			delete(allowed, h)
+		}
+	}
+	if !slices.ContainsFunc(inc.Hosts, func(h string) bool { return !transport.IsImported(h) }) {
+		return nil, fmt.Errorf("%w, so no follow-up check can run on it", ErrImported)
+	}
 	var b [12]byte
 	_, _ = rand.Read(b[:])
 	now := time.Now().UTC()
 	return &Investigation{
 		ID: hex.EncodeToString(b[:]), Scope: scope, Title: inc.Title, Incident: inc,
-		Rounds: []Round{}, Status: InvProposing, Allowed: allowedArgs(inc), CreatedAt: now, UpdatedAt: now,
+		Rounds: []Round{}, Status: InvProposing, Allowed: allowed, CreatedAt: now, UpdatedAt: now,
 	}, nil
 }
 
@@ -253,6 +266,8 @@ func (inv *Investigation) acceptWhy(props []agent.CheckProposal) ([]FollowCheck,
 			reason = "no such check"
 		case !hosts[p.Host]:
 			reason = "that host is not part of this case"
+		case transport.IsImported(p.Host):
+			reason = ErrImported.Error() + ", so no check can run on it"
 		case done[k]:
 			reason = "already proposed or run"
 		case len(out) >= room:
@@ -380,7 +395,8 @@ func contains(list []string, v string) bool {
 // Runner runs follow-up commands on one host.
 type Runner func(ctx context.Context, host string, cmds []transport.Command) ([]transport.Result, []error)
 
-// SSHRunner runs follow-up commands over SSH. It trusts only host keys that
+// SSHRunner runs follow-up commands over SSH, or directly when the host is
+// this computer. It trusts only host keys that
 // are already pinned: a follow-up never meets a host for the first time.
 func SSHRunner(cfg *config.Config, st *store.Store, sshConfigs []string) Runner {
 	return func(ctx context.Context, host string, cmds []transport.Command) ([]transport.Result, []error) {
@@ -392,13 +408,7 @@ func SSHRunner(cfg *config.Config, st *store.Store, sshConfigs []string) Runner 
 			}
 			return res, errs
 		}
-		files := append(append([]string{}, sshConfigs...), cfg.SSH.ConfigFiles...)
-		target, err := Resolve(ctx, st, host, files)
-		if err != nil {
-			return fail(err)
-		}
-		t, err := transport.DialSSH(ctx, target, transport.SSHOptions{
-			KnownHosts: cfg.SSH.KnownHosts, Sudo: cfg.Scan.Sudo,
+		t, _, err := Open(ctx, cfg, st, host, sshConfigs, transport.SSHOptions{
 			Approve: func(string, ssh.PublicKey) bool { return false },
 		})
 		if err != nil {
@@ -554,14 +564,24 @@ func allowedArgs(inc incident.Incident) map[string]map[string][]string {
 	for _, e := range inc.Events {
 		add := addFor(out, e.Target)
 		ev := e.Evidence
+		// A path inside a container is another file on the host.
+		inside := ev["container"] != "" || ev["image"] != "" && ev["exe"] != ""
 		for _, k := range []string{"exe", "script", "parent_exe", "file", "path", "source", "home"} {
+			if inside {
+				break
+			}
 			p := strings.TrimSuffix(ev[k], " (deleted)")
 			add(transport.ArgPath, p)
 			add(transport.ArgDir, parentDir(p))
 		}
-		add(transport.ArgDir, ev["cwd"])
+		if !inside {
+			add(transport.ArgDir, ev["cwd"])
+		}
 		add(transport.ArgDir, ev["home"])
 		for _, k := range []string{"cmdline", "parent_cmdline", "command", "exec_start", "entries"} {
+			if inside {
+				break
+			}
 			for _, m := range absPathRe.FindAllStringSubmatch(ev[k], 10) {
 				add(transport.ArgPath, m[1])
 				add(transport.ArgDir, parentDir(m[1]))
@@ -625,6 +645,7 @@ func addFor(out map[string]map[string][]string, host string) func(kind, v string
 func (inv *Investigation) learn(results []FollowResult) {
 	for _, r := range results {
 		add := addFor(inv.Allowed, r.Host)
+		inside := strings.Contains(r.Output, "\n"+transport.OtherRoot)
 		for _, line := range strings.Split(r.Output, "\n") {
 			switch r.Check {
 			case "process_detail":
@@ -637,10 +658,10 @@ func (inv *Investigation) learn(results []FollowResult) {
 						add(transport.ArgPath, f[len(f)-1])
 					}
 				}
-				if v, ok := strings.CutPrefix(line, "exe: "); ok {
+				if v, ok := strings.CutPrefix(line, "exe: "); ok && !inside {
 					add(transport.ArgPath, strings.TrimSuffix(v, " (deleted)"))
 				}
-				if v, ok := strings.CutPrefix(line, "cwd: "); ok {
+				if v, ok := strings.CutPrefix(line, "cwd: "); ok && !inside {
 					add(transport.ArgDir, v)
 				}
 			case "dir_list":

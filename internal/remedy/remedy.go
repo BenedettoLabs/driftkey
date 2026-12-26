@@ -38,8 +38,13 @@ func For(f checks.Finding) *Guide {
 	e := f.Evidence
 	q := Quote
 	pid := digits(e["pid"])
+	if g := inContainer(f); g != nil {
+		return g
+	}
 	var g *Guide
 	switch f.CheckID {
+	case "K1", "K2", "K3", "K4", "K5", "K6":
+		g = kubeGuide(f)
 	case "P1", "P2", "P4":
 		if f.CheckID == "P1" && e["replaced"] == "yes" {
 			g = &Guide{
@@ -156,6 +161,10 @@ func For(f checks.Finding) *Guide {
 		}
 	case "P9":
 		g = hiddenProcGuide(e, pid)
+	case "P11":
+		g = injectedCodeGuide(e, pid)
+	case "P10":
+		g = packetSocketGuide(e, pid)
 	case "N1":
 		g = listenerGuide(e)
 	case "S1":
@@ -208,6 +217,10 @@ func For(f checks.Finding) *Guide {
 		g = loggingOffGuide(e)
 	case "L1":
 		g = guessedLoginGuide(e)
+	case "S11":
+		g = hiddenModuleGuide(e)
+	case "S10":
+		g = lockedFilesGuide(e)
 	case "S9":
 		g = strayProgramGuide(e)
 	case "S8":
@@ -253,7 +266,12 @@ func For(f checks.Finding) *Guide {
 			Contain: []Step{{Text: "If you do not recognize it, investigate it like an unknown process: save a copy, then stop it."}},
 			Verify:  "If it is yours, mark it as expected; it will not be reported again.",
 		}
-		if systemPath(exe) {
+		if image := e["image"]; image != "" {
+			g.Investigate = []Step{
+				{Text: "See which processes run it. The path is inside the container, not on the host.", Command: "pgrep -af " + q(base(exe))},
+				{Text: "Check that the image (" + safe(image) + ") has this program, and ask whether someone opened a shell in the container."},
+			}
+		} else if systemPath(exe) {
 			// Stopping every process of a shell or a system program would
 			// take down sessions and services.
 			g.Contain = []Step{{Text: "It is in a system folder, where many processes may share it: do not remove it or stop them all. Check it against its package, and look into the one process you do not recognize."}}

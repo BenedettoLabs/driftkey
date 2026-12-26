@@ -28,6 +28,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/ai"
 	"github.com/BenedettoLabs/driftkey/internal/baseline"
 	"github.com/BenedettoLabs/driftkey/internal/checks"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // Limits on what is sent and what is accepted back.
@@ -472,6 +473,8 @@ func itemName(it baseline.Item) string {
 		return "module " + d["name"]
 	case baseline.KindSUID:
 		return "setuid " + d["path"]
+	case baseline.KindContainer:
+		return "container " + d["workload"]
 	case baseline.KindFinding:
 		return "detection " + d["check_id"]
 	}
@@ -614,6 +617,9 @@ func buildPrompt(in Input) (string, string, map[string]ref, map[string]ref) {
 	}
 	if in.Host.Role != "" {
 		host["server_role"] = clip(in.Host.Role)
+	}
+	if note := transport.SourceNote(in.Host.Target); note != "" {
+		host["how_collected"] = note
 	}
 	doc := map[string]any{"scan": scanKind, "host": host, "items": items}
 	if len(in.NotChecked) > 0 {

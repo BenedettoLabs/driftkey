@@ -21,6 +21,7 @@ const (
 	maxRecords   = 200_000 // per collector
 	maxValueLen  = 4096    // characters kept from one value
 	maxLineBytes = 1 << 20 // longer lines are cut before parsing
+	maxNonce     = 100     // of a framing script; every line is compared with it
 )
 
 // Host identifies the target.
@@ -45,6 +46,9 @@ type Facts struct {
 	Files       []WatchedFile `json:"files"`
 	Modules     []Module      `json:"modules"`
 	SUID        []SUIDFile    `json:"suid"`
+	// ModuleView is where the kernel's lists of modules differ, and its taint
+	// flags; nil when they could not be compared.
+	ModuleView *ModuleView `json:"module_view,omitempty"`
 	// ProcMem lists what is odd about processes' memory and environment.
 	ProcMem []ProcAnomaly `json:"proc_memory,omitempty"`
 	// HiddenProcs lists signs of processes kept out of the process list.
@@ -58,9 +62,17 @@ type Facts struct {
 	// Logins sums up the SSH server's log; nil in scans made before
 	// Driftkey read it.
 	Logins *LoginLog `json:"logins,omitempty"`
+	// PacketSocks lists who holds packet and raw sockets, which see traffic
+	// meant for other programs.
+	PacketSocks []PacketSocket `json:"packet_sockets,omitempty"`
 	// Tracks lists places where logging was turned off, and the state of
 	// the logging services.
 	Tracks []Track `json:"tracks,omitempty"`
+	// Kube is set on a Kubernetes node.
+	Kube *Kube `json:"kubernetes,omitempty"`
+	// Immutable lists files locked with chattr in the places an intruder uses
+	// to stay.
+	Immutable []ImmutableFile `json:"immutable,omitempty"`
 }
 
 // Options turns off the collectors that take the most time and work on a big
@@ -98,6 +110,7 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 		record(name, fn())
 	}
 
+	var kubeFiles []WatchedFile
 	info := t.OS()
 	f.Host = Host{Hostname: info.Hostname, Kernel: info.Kernel, Root: info.Root}
 	step("host", func() error {
@@ -108,16 +121,28 @@ func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []er
 	// Users first: the process list resolves uids with it.
 	step("users", func() (err error) { f.Users, err = Users(ctx, t); return })
 	step("processes", func() (err error) { f.Processes, err = Processes(ctx, t, f.Users); return })
+	// Right after the processes, before short-lived containers are gone.
+	step("kubernetes", func() error {
+		k, files, err := Kubernetes(ctx, t, info.Hostname)
+		f.Kube = k
+		labelProcesses(f.Processes, k)
+		kubeFiles = files
+		return err
+	})
 	step("hidden_processes", func() (err error) { f.HiddenProcs, err = HiddenProcesses(ctx, t); return })
 	step("sockets", func() (err error) { f.Sockets, err = Sockets(ctx, t); return })
+	step("packet_sockets", func() (err error) { f.PacketSocks, err = PacketSockets(ctx, t); return })
 	step("cron", func() (err error) { f.Cron, err = Cron(ctx, t); return })
 	step("systemd", func() (err error) { f.Units, err = Units(ctx, t); return })
 	step("authorized_keys", func() (err error) { f.Keys, err = AuthorizedKeys(ctx, t); return })
 	step("files", func() (err error) { f.Files, err = WatchedFiles(ctx, t); return })
 	step("autorun", func() error { files, err := AutorunFiles(ctx, t); f.Files = append(f.Files, files...); return err })
+	f.Files = append(f.Files, kubeFiles...)
 	step("logins", func() (err error) { f.Logins, err = SSHLogins(ctx, t); return })
 	step("tracks", func() (err error) { f.Tracks, err = Tracks(ctx, t); return })
+	step("immutable", func() (err error) { f.Immutable, err = ImmutableFiles(ctx, t); return })
 	step("modules", func() (err error) { f.Modules, err = Modules(ctx, t); return })
+	step("module_view", func() (err error) { f.ModuleView, err = CompareModules(ctx, t); return })
 	step("process_memory", func() (err error) {
 		if o.SkipProcessMemory {
 			return errSkipped
@@ -246,7 +271,7 @@ func parseSections(out []byte) []section {
 	)
 	eachLine(out, func(line string) bool {
 		if nonce == "" {
-			if rest, ok := strings.CutPrefix(line, "DKMARK "); ok && rest != "" {
+			if rest, ok := strings.CutPrefix(line, "DKMARK "); ok && rest != "" && len(rest) <= maxNonce {
 				nonce = rest
 			}
 			return true

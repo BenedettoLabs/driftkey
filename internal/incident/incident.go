@@ -148,7 +148,7 @@ func ChangeSeverity(kind string, data map[string]string, held bool) string {
 		return "high"
 	}
 	switch kind {
-	case "sshkey", "cron", "module", "suid", "file":
+	case "sshkey", "cron", "module", "suid", "file", "container":
 		return "medium"
 	case "user":
 		if sh := data["shell"]; sh != "" && !strings.HasSuffix(sh, "nologin") && !strings.HasSuffix(sh, "/false") {

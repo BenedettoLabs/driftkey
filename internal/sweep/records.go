@@ -182,7 +182,18 @@ func matchFacts(m *matcher, f *collect.Facts) []found {
 		m.path(x.Path, hit)
 		m.base(x.Path, hit)
 	}
+	if f.Kube != nil {
+		for _, x := range f.Kube.Containers {
+			c.record(baseline.KindContainer, func() string { return x.Namespace + "/" + x.Pod + " (image " + x.Image + ")" })
+			m.text(x.Image, hit)
+			m.name(x.Name, hit)
+			m.name(x.Pod, hit)
+		}
+	}
 	for _, a := range f.ProcMem {
+		if a.Kind == "code" {
+			continue // only a size, nothing to search for
+		}
 		c.record(KindProcMem, func() string {
 			prog := "process " + strconv.Itoa(a.PID)
 			if p := pids[a.PID]; p != nil && p.Exe != "" {
@@ -297,6 +308,9 @@ func matchItem(m *matcher, c *collector, it store.Item) {
 			m.text(l, hit)
 		}
 	case baseline.KindModule:
+		m.name(d["name"], hit)
+	case baseline.KindContainer:
+		m.text(d["image"], hit)
 		m.name(d["name"], hit)
 	case baseline.KindSUID:
 		m.path(d["path"], hit)

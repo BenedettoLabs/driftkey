@@ -25,6 +25,7 @@ var collectorOf = map[string]string{
 	baseline.KindListener: "sockets", baseline.KindUser: "users", baseline.KindCron: "cron",
 	baseline.KindUnit: "systemd", baseline.KindSSHKey: "authorized_keys", baseline.KindProcessExe: "processes",
 	baseline.KindFile: "files", baseline.KindModule: "modules", baseline.KindSUID: "suid",
+	baseline.KindContainer: "kubernetes",
 }
 
 // groupCollector names the collector of each group of sources added after
@@ -42,11 +43,16 @@ var groupCollector = map[string]string{
 	baseline.KindSUID + ":" + baseline.GroupSystemDir:    "suid",
 	baseline.KindFile + ":" + baseline.GroupShellMore:    "files",
 	baseline.KindFile + ":" + baseline.GroupSSHRC:        "files",
+	// A program is only known by its image when the node's files were read.
+	baseline.KindProcessExe + ":" + baseline.GroupContainer: "kubernetes",
 }
 
 func init() {
 	for _, g := range baseline.AutorunGroups {
 		groupCollector[baseline.KindFile+":"+g] = "autorun"
+	}
+	for _, g := range baseline.KubeGroups {
+		groupCollector[baseline.KindFile+":"+g] = "kubernetes"
 	}
 }
 

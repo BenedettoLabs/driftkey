@@ -30,6 +30,8 @@ type Process struct {
 	Cmdline string `json:"cmdline"`
 	// Replaced says a deleted program's path holds a file again.
 	Replaced bool `json:"replaced,omitempty"`
+	// In is the container it runs in, nil for none.
+	In *InContainer `json:"in,omitempty"`
 }
 
 // Processes lists running processes, resolving owners with users.
@@ -47,7 +49,8 @@ func Processes(ctx context.Context, t transport.Transport, users []User) ([]Proc
 // process with ten tab-separated fields (pid, ppid, uid, comm, exe, cwd,
 // fd0, fd1, fd2, cmdline) and sometimes an eleventh, "replaced", then "#END".
 // "#INET" lines before the end name sockets that are network sockets even
-// though a row calls them "unix". Lines that do not fit are skipped. The
+// though a row calls them "unix", and "#BOX" lines name the container of the
+// process above. Lines that do not fit are skipped. The
 // result is returned with an error when rows were skipped, when that lookup
 // did not finish, or when the end marker is missing.
 func ParseProcesses(out []byte) ([]Process, error) {
@@ -70,6 +73,11 @@ func ParseProcesses(out []byte) ([]Process, error) {
 			return true
 		case strings.HasPrefix(line, "#INET "):
 			inet[strings.TrimPrefix(line, "#INET ")] = true
+			return true
+		case strings.HasPrefix(line, "#BOX\t"):
+			if pid, in := parseBox(line); in != nil && len(procs) > 0 && procs[len(procs)-1].PID == pid {
+				procs[len(procs)-1].In = in
+			}
 			return true
 		case len(procs) >= maxRecords:
 			return false

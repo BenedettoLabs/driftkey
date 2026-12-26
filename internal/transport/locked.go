@@ -23,8 +23,9 @@ const refusedExit = 98
 // file_head is left out: it would show any file on the host to whoever holds
 // the key, and the check for secret files is only made on this side.
 func lockedCommands() []Command {
-	cmds := []Command{Processes(), Sockets(), CronTabs(), SystemdUnits(), AuthorizedKeys(), WatchedFiles(), ProcessMemory(), SUIDFiles(),
-		HiddenProcesses(), AutorunFiles(), FileOwners(), Logins(), Tracks(), ChangedPrograms(), StrayPrograms()}
+	// Kubernetes comes right after the processes, while their pods still run.
+	cmds := []Command{Processes(), Kubernetes(), Sockets(), CronTabs(), SystemdUnits(), AuthorizedKeys(), WatchedFiles(), ProcessMemory(), SUIDFiles(),
+		HiddenProcesses(), AutorunFiles(), FileOwners(), Logins(), Tracks(), ChangedPrograms(), StrayPrograms(), ImmutableFiles(), PacketSockets(), ModuleView()}
 	for _, s := range FollowUps {
 		if s.ID != "file_head" {
 			cmds = append(cmds, Command{id: s.Arg, argv: []string{"sh", "-c", s.script}})
@@ -113,17 +114,17 @@ func parseLockedList(out string) map[string]bool {
 	return known
 }
 
-// lockedWire is wire for a locked host.
-func (c Command) lockedWire(known map[string]bool) (line, stdin string, err error) {
+// lockedSent is sent for a locked host.
+func (c Command) lockedSent(known map[string]bool) (argv []string, stdin string, err error) {
 	if c.id == "followup-file_head" {
-		return "", "", errors.New("this host is set up in locked mode, which does not let Driftkey show file contents")
+		return nil, "", errors.New("this host is set up in locked mode, which does not let Driftkey show file contents")
 	}
 	if len(c.argv) < 3 || c.argv[0] != "sh" || c.argv[1] != "-c" || !known[scriptSum(c.argv[2])] {
-		return "", "", errors.New("this host is set up in locked mode by another version of Driftkey; make the setup script again and run it there")
+		return nil, "", errors.New("this host is set up in locked mode by another version of Driftkey; make the setup script again and run it there")
 	}
-	argv := []string{"sudo", "-n", LockedPath}
+	argv = []string{"sudo", "-n", LockedPath}
 	if len(c.argv) > 4 {
 		argv = append(argv, c.argv[4:]...)
 	}
-	return Command{argv: argv}.String(), lockedBody(c.argv[2]), nil
+	return argv, lockedBody(c.argv[2]), nil
 }

@@ -156,7 +156,8 @@ func secretPath(p string) bool {
 	if strings.HasPrefix(base, "id_") && !strings.HasSuffix(base, ".pub") {
 		return true
 	}
-	for _, d := range []string{"/.aws/", "/.gnupg/", "/.docker/", "/.kube/", "/etc/ssl/private/", "/.password-store/"} {
+	for _, d := range []string{"/.aws/", "/.gnupg/", "/.docker/", "/.kube/", "/etc/ssl/private/", "/.password-store/",
+		"/etc/kubernetes/", "/etc/rancher/", "/var/lib/rancher/", "/var/lib/kubelet/", "/var/lib/k0s/", "/var/snap/microk8s/"} {
 		if strings.Contains(p, d) {
 			return true
 		}
@@ -224,9 +225,14 @@ elif command -v apk >/dev/null 2>&1; then apk info --who-owns -- "$p" 2>&1 | hea
 else echo "no package manager found"; fi
 `
 
+// OtherRoot starts the line that process_detail prints for a process whose
+// paths are not the host's.
+const OtherRoot = "root folder: "
+
 const processDetailScript = `d=/proc/$1
 if [ ! -d "$d" ]; then echo "process $1 is gone"; exit 0; fi
 grep -E "^(Name|State|PPid|Uid|Gid|Threads):" $d/status 2>/dev/null
+if [ -e "$d/root/" ] && ! [ "$d/root/" -ef / ]; then echo "` + OtherRoot + `another one than the host has, as in a container; the program and folder below are inside it"; fi
 echo "exe: $(readlink $d/exe 2>/dev/null)"
 echo "cwd: $(readlink $d/cwd 2>/dev/null)"
 printf "cmdline: "; tr "\000" " " < $d/cmdline 2>/dev/null | head -c 2000; echo

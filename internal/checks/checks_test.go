@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BenedettoLabs/driftkey/internal/collect"
 )
@@ -30,7 +31,7 @@ func runCheck(t *testing.T, id string, f collect.Facts) []Finding {
 }
 
 func TestChecksMetadata(t *testing.T) {
-	want := map[string]string{"L1": "T1110", "L2": "T1070", "L3": "T1070.002", "P1": "T1070.004", "P2": "T1105", "P3": "T1505.003", "P4": "T1036.004", "P5": "T1059.004", "P6": "T1055.008", "P7": "T1055.001", "P8": "T1574.006", "P9": "T1564", "S5": "T1574.006", "S8": "T1554", "S9": "T1036.005", "A3": "T1548.001"}
+	want := map[string]string{"L1": "T1110", "L2": "T1070", "L3": "T1070.002", "P1": "T1070.004", "P2": "T1105", "P3": "T1505.003", "P4": "T1036.004", "P5": "T1059.004", "P6": "T1055.008", "P7": "T1055.001", "P8": "T1574.006", "P9": "T1564", "P10": "T1040", "P11": "T1055", "S5": "T1574.006", "S8": "T1554", "S9": "T1036.005", "S10": "T1222.002", "S11": "T1014", "A3": "T1548.001", "K1": "T1611", "K4": "T1133", "K5": "T1552.001"}
 	got := map[string]string{}
 	for _, c := range All() {
 		got[c.ID()] = c.Technique()
@@ -613,4 +614,24 @@ func TestP8ProcessPreload(t *testing.T) {
 			t.Errorf("got %+v", got)
 		}
 	})
+}
+
+// A collected file can claim any number of shells and sockets.
+func TestReverseShellManySockets(t *testing.T) {
+	var f collect.Facts
+	const n = 60_000
+	for i := range n {
+		pid := i + 2
+		f.Processes = append(f.Processes, collect.Process{PID: pid, PPID: 1, Comm: "python3", Exe: "/usr/bin/python3",
+			Cmdline: "python3 /opt/a.py", FD0: "socket:[1]"})
+		f.Sockets = append(f.Sockets, collect.Socket{Proto: "tcp", State: "ESTAB", LocalPort: 1 + i%60_000,
+			Procs: []collect.SocketProc{{Name: "systemd", PID: 1}, {Name: "python3", PID: pid}}})
+	}
+	began := time.Now()
+	if got := (reverseShell{}).Run(f); len(got) != n {
+		t.Errorf("%d findings", len(got))
+	}
+	if d := time.Since(began); d > 5*time.Second {
+		t.Errorf("took %s", d)
+	}
 }

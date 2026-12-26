@@ -14,6 +14,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"github.com/BenedettoLabs/driftkey/internal/collect"
 	"github.com/BenedettoLabs/driftkey/internal/store"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // Scan modes.
@@ -32,6 +33,8 @@ type Meta struct {
 	Addr       string
 	NewHostKey string
 	StartedAt  time.Time
+	// Took is how long collecting took; 0 means since StartedAt.
+	Took time.Duration
 	// ReviewAll makes a deep first scan leave every item for review
 	// instead of accepting the low-risk ones itself. Later scans do the
 	// same until a person has decided the waiting items.
@@ -71,14 +74,14 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 	if st == nil {
 		out := NewResult(facts, errs, pf)
 		m.apply(out)
-		out.DurationMS = time.Since(m.StartedAt).Milliseconds()
+		out.DurationMS = m.took().Milliseconds()
 		return out, nil
 	}
 
 	current := baseline.Derive(facts, pf)
 	out := NewResult(facts, errs, nil)
 	m.apply(out)
-	out.DurationMS = time.Since(m.StartedAt).Milliseconds()
+	out.DurationMS = m.took().Milliseconds()
 
 	countsJSON, _ := json.Marshal(out.Counts)
 	factsJSON, err := json.Marshal(facts)
@@ -158,6 +161,13 @@ func (m Meta) apply(r *Result) {
 	r.StartedAt, r.NewHostKey = m.StartedAt, m.NewHostKey
 }
 
+func (m Meta) took() time.Duration {
+	if m.Took != 0 {
+		return m.Took
+	}
+	return time.Since(m.StartedAt)
+}
+
 type planned struct {
 	mode     string
 	findings []checks.Finding
@@ -170,7 +180,9 @@ type planned struct {
 }
 
 // kinds whose disappearance is not worth reporting.
-var quietKinds = map[string]bool{baseline.KindFinding: true, baseline.KindProcessExe: true}
+var quietKinds = map[string]bool{baseline.KindFinding: true, baseline.KindProcessExe: true,
+	// Pods come and go, and the same one must not be new every time.
+	baseline.KindContainer: true}
 
 // homesOfNewAccounts returns the home folders of accounts new in this scan,
 // except those with root rights and those another account already had.
@@ -361,6 +373,13 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 			}
 		}
 		for _, it := range delta.Removed {
+			if baseline.ImageLayer(it) && (!decided[it.ID()] || status[it.ID()] == store.StatusAccepted) {
+				// No longer looked for, which is not news.
+				if !view.cannotTell(it) {
+					p.ops = append(p.ops, store.ItemOp{Op: store.OpDelete, Kind: it.Kind, Key: it.Key})
+				}
+				continue
+			}
 			if status[it.ID()] == store.StatusAccepted && !quietKinds[it.Kind] && !view.cannotTell(it) {
 				p.removed = append(p.removed, it)
 				p.ops = append(p.ops, store.ItemOp{Op: store.OpDelete, Kind: it.Kind, Key: it.Key})
@@ -370,6 +389,11 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 	// Undecided items that are gone from the host leave nothing to review.
 	// Suspicious ones stay so an analyst still sees what was detected.
 	for _, it := range delta.Removed {
+		// What a pod runs or may do waits even while the pod is gone, or a job
+		// that runs now and then would be new each time it is seen.
+		if !deep && (baseline.ImageLayer(it) || baseline.ComesAndGoes(it)) {
+			continue
+		}
 		if status[it.ID()] == store.StatusPending && !view.cannotTell(it) {
 			p.ops = append(p.ops, store.ItemOp{Op: store.OpDelete, Kind: it.Kind, Key: it.Key})
 		}
@@ -521,6 +545,10 @@ func RecordFailure(ctx context.Context, st *store.Store, target string, started 
 	// A scan refused for want of room leaves no trace of a host that was
 	// never taken on.
 	if errors.As(cause, new(*store.HostLimitError)) {
+		return 0
+	}
+	// Nothing was tried either.
+	if errors.Is(cause, ErrImported) || errors.Is(cause, transport.ErrNotLinux) {
 		return 0
 	}
 	id, err := st.RecordError(ctx, target, started, time.Since(started).Milliseconds(), cause.Error())

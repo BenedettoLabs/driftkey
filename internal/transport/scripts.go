@@ -47,6 +47,9 @@ z() { s=$(stat -L -c %s "$1" 2>/dev/null) || s=$(wc -c 2>/dev/null < "$1"); s=${
 // Working directories and descriptors are cut with "..." at the end. A
 // command line over 4096 bytes ends with " [cut, sha256 <hash of all of it>]".
 //
+// A process in a container is followed by "#BOX pid cgroup [host]", where "host"
+// says that it is in a Kubernetes pod but its root folder is the host's own.
+//
 // A final "#END" line makes a cut-off run detectable. The script skips its
 // own shell and any process that vanishes while being read.
 const processesScript = cfunc + `LC_ALL=C; export LC_ALL
@@ -104,6 +107,13 @@ for d in /proc/[0-9]*; do
     *" (deleted)") if [ -f "$d/root${exe%" (deleted)"}" ]; then r="\treplaced"; fi;;
   esac
   printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s%b\n" "$p" "$ppid" "$uid" "$comm" "$exe" "$cwd" "$f0" "$f1" "$f2" "$v" "$r"
+  while IFS= read -r v; do
+    case $v in *kubepods*|*docker*|*libpod*|*crio-*|*containerd-*) ;; *) continue;; esac
+    v=${v#*:}; v=${v#*:}; c; k 512; r=
+    case $v in *kubepods*) if [ "$d/root/" -ef / ]; then r=host; fi;; esac
+    printf "#BOX\t%s\t%s\t%s\n" "$p" "$v" "$r"
+    break
+  done 2>/dev/null < "$d/cgroup"
 done
 if [ -n "$I" ]; then
   {
@@ -123,6 +133,9 @@ printf "#END\n"
 //	library  pid  flags       path   (an executable file mapping that is deleted, in a temporary or hidden folder, or from memory;
 //	                                 deleted system libraries are left out, they are what a package update leaves)
 //	preload  pid  variable    value  (LD_PRELOAD or LD_AUDIT in the process's own environment)
+//	code     pid  flags       size   (executable memory with no file behind it, in kB. Flags are rwx when some can be written to as well,
+//	                                 else rx; hollow when nothing of the program's own file is mapped as code; and engine when a
+//	                                 library that generates code while it runs is loaded)
 //
 // followed by "#END". Only these lines leave the host: the rest of a process's
 // environment is read here and dropped, because it can hold secrets. A system
@@ -131,6 +144,15 @@ const procmemScript = cfunc + `prog=$(cat <<"AWK"
 {
   path = $6
   for (i = 7; i <= NF; i++) path = path " " $i
+  if (path ~ /\/lib(jvm|node|v8|mozjs|luajit|pcre|LLVM|ffi|ruby|python|pypy|webkit|javascriptcore|QtQml|Qt[0-9]Qml|Qt[0-9]*WebEngine|xul|coreclr|clrjit|mono|gallium|hs|wasm|guile|julia|clamav|php)/) engine = 1
+  if (substr($2, 3, 1) == "x") {
+    if (path == exe) own = 1
+    if (path == "" || path ~ /^\[(heap|anon)/ || path ~ /^\/(dev\/zero|SYSV|anon_hugepage)/) {
+      split($1, a, "-")
+      size += (num(a[2]) - num(a[1])) / 1024
+      if (substr($2, 2, 1) == "w") w = 1
+    }
+  }
   if (substr(path, 1, 1) != "/" || substr($2, 3, 1) != "x" || path == exe) next
   if (path ~ /^\/(SYSV|anon_hugepage|dev\/zero|drm)/) next
   f = ""
@@ -142,6 +164,8 @@ const procmemScript = cfunc + `prog=$(cat <<"AWK"
   if (f == "" || seen[path]++ || ++n > 20) next
   printf "library\t%s\t%s\t%s\n", pid, f, path
 }
+END { if (size) printf "code\t%s\t%s%s%s\t%d\n", pid, (w ? "rwx" : "rx"), (own || exe ~ /  / || exe !~ /^\/[A-Za-z0-9_.@:+,%~= ()\/-]+$/ ? "" : ",hollow"), (engine ? ",engine" : ""), size }
+function num(h,  i, v) { v = 0; for (i = 1; i <= length(h); i++) v = v * 16 + index("0123456789abcdef", substr(h, i, 1)) - 1; return v }
 AWK
 )
 awk=1
@@ -162,7 +186,7 @@ for d in /proc/[0-9]*; do
   esac
   if [ -n "$awk" ]; then
     v=$(readlink "$d/exe" 2>/dev/null); c
-    awk -v pid="$p" -v exe="$v" -v n=0 "$prog" "$d/maps" 2>/dev/null | head -n 20
+    awk -v pid="$p" -v exe="$v" -v n=0 "$prog" "$d/maps" 2>/dev/null | head -n 21
   fi
   tr "\0" "\n" 2>/dev/null < "$d/environ" | while IFS= read -r l; do
     case $l in
@@ -366,7 +390,9 @@ exit 0
 
 // suidScript prints one "<path><TAB><owner>:<mode>" line per set-user-id or
 // set-group-id file on the local file systems of the usual program and data
-// directories, then "#END". Container image layers are skipped.
+// directories, then "#END". Container image layers are skipped; those of
+// containerd only while other accounts cannot get to them, because a
+// set-user-id program is of no use to anyone there.
 //
 // /etc, /run, /boot, /mnt and /media are searched too, unless they are a
 // network mount, and so are the local file systems mounted below them, for at
@@ -374,8 +400,18 @@ exit 0
 // does nothing on them. "#SLOW" says that time ran out and "#MORE" that there
 // are over 2000 files.
 const suidScript = cfunc + `
+X=
+for r in /var/lib/containerd /var/lib/rancher/k3s/agent/containerd /var/lib/rancher/rke2/agent/containerd /var/snap/microk8s/common/var/lib/containerd /var/lib/k0s/containerd; do
+  if [ ! -d "$r" ]; then continue; fi
+  for n in overlayfs native btrfs zfs blockfile erofs fuse-overlayfs stargz; do
+    f=$r/io.containerd.snapshotter.v1.$n
+    for d in "$r" "$f"; do
+      case $(stat -c %a "$d" 2>/dev/null) in *[0246]) X="$X -o -path $f"; break;; esac
+    done
+  done
+done
 q() {
-  "$@" -xdev \( -path /var/lib/docker -o -path /var/lib/containers -o -path /var/lib/lxcfs \) -prune -o -type f \( -perm -4000 -o -perm -2000 \) -print 2>/dev/null
+  "$@" -xdev \( -path /var/lib/docker -o -path /var/lib/containers -o -path /var/lib/lxcfs $X \) -prune -o -type f \( -perm -4000 -o -perm -2000 \) -print 2>/dev/null
 }
 s=
 for d in /etc /run /boot /mnt /media; do

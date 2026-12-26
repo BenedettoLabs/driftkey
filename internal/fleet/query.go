@@ -40,10 +40,14 @@ var Fields = map[string][]string{
 	baseline.KindFile:       {"text", "host", "path", "sha256", "owner", "mode", "content"},
 	baseline.KindModule:     {"text", "host", "name", "taint"},
 	baseline.KindSUID:       {"text", "host", "path", "owner", "mode"},
-	baseline.KindProcessExe: {"text", "host", "exe"},
+	baseline.KindContainer:  {"text", "host", "workload", "namespace", "name", "image", "power"},
+	baseline.KindProcessExe: {"text", "host", "exe", "image", "workload"},
 	KindAlert:               {"text", "host", "check_id", "technique", "severity", "evidence"},
 	KindHost:                {"text", "target", "hostname", "kernel", "release", "group"},
 }
+
+// PodMeanings explains the fields about Kubernetes to every model.
+const PodMeanings = `Of a process_exe, image and workload are set only for a program in a Kubernetes pod; container holds only the Kubernetes containers with power over their host, workload being namespace/name and power what they can do.`
 
 // KindNames describe each kind for people and models.
 var KindNames = map[string]string{
@@ -51,7 +55,8 @@ var KindNames = map[string]string{
 	baseline.KindCron: "scheduled jobs", baseline.KindUnit: "systemd services and timers", baseline.KindSSHKey: "SSH keys",
 	baseline.KindFile: "startup files, sudo rules and other files the system runs", baseline.KindModule: "kernel modules",
 	baseline.KindSUID: "programs that run with their owner's rights", baseline.KindProcessExe: "programs seen running",
-	KindAlert: "open alerts", KindHost: "hosts",
+	baseline.KindContainer: "Kubernetes containers with power over their host",
+	KindAlert:              "open alerts", KindHost: "hosts",
 }
 
 // Ops a match can use. lt and gt compare numbers.

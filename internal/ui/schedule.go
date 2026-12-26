@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/notify"
 	"github.com/BenedettoLabs/driftkey/internal/scan"
 	"github.com/BenedettoLabs/driftkey/internal/store"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // Scheduled and group scans run in the background of the UI server. They
@@ -109,7 +111,7 @@ func (s *Server) scheduleTargets(ctx context.Context, sc store.Schedule) ([]stri
 		return []string{sc.Target}, nil
 	case store.ScopeGroup:
 		g, err := s.opts.Store.Group(ctx, sc.GroupID)
-		return g.Members, err
+		return scannable(g.Members), err
 	}
 	hosts, err := s.opts.Store.Hosts(ctx)
 	if err != nil {
@@ -117,11 +119,16 @@ func (s *Server) scheduleTargets(ctx context.Context, sc store.Schedule) ([]stri
 	}
 	var out []string
 	for _, h := range hosts {
-		if h.LastScanID != 0 {
+		if h.LastScanID != 0 && !transport.IsImported(h.Target) {
 			out = append(out, h.Target)
 		}
 	}
 	return out, nil
+}
+
+// scannable leaves out the hosts imported from a file.
+func scannable(targets []string) []string {
+	return slices.DeleteFunc(slices.Clone(targets), transport.IsImported)
 }
 
 type batchResult struct {
@@ -427,15 +434,19 @@ func (s *Server) handleScanGroup(r *http.Request) (int, any) {
 	if err != nil {
 		return storeError(err)
 	}
+	targets := scannable(g.Members)
+	if len(targets) == 0 && len(g.Members) > 0 {
+		return http.StatusBadRequest, apiError("every host in this group was imported from a file; import new files to update them")
+	}
 	s.sched.mu.Lock()
 	ctx := s.sched.ctx
 	s.sched.mu.Unlock()
 	s.sched.wg.Add(1)
 	go func() {
 		defer s.sched.wg.Done()
-		s.scanMany(ctx, g.Members, false, true)
+		s.scanMany(ctx, targets, false, true)
 	}()
-	return http.StatusOK, map[string]any{"started": len(g.Members)}
+	return http.StatusOK, map[string]any{"started": len(targets)}
 }
 
 func (s *Server) handleCreateSchedule(r *http.Request) (int, any) {
@@ -463,6 +474,9 @@ func (s *Server) handleCreateSchedule(r *http.Request) (int, any) {
 	case store.ScopeHost:
 		if err := validTarget(req.Target); err != nil {
 			return http.StatusBadRequest, apiError(err.Error())
+		}
+		if transport.IsImported(req.Target) {
+			return http.StatusBadRequest, apiError(scan.ErrImported.Error())
 		}
 		sc.Target = req.Target
 	default:

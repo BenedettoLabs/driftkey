@@ -80,6 +80,8 @@ SSH config.
 ## How it works
 
 1. **Connect** over SSH with your existing keys. Nothing is installed on the target.
+   Driftkey can also scan [the Linux computer it runs on, or a server it cannot
+   reach](#this-computer-and-servers-you-cannot-reach).
 2. **Collect** facts with a fixed allowlist of read-only commands.
 3. **Check** for attacker techniques (mapped to MITRE ATT&CK) and diff against the host's baseline.
 4. **Explain** findings with the AI model of your choice: Claude, any OpenAI-compatible API, or a local model.
@@ -102,7 +104,8 @@ last scan is listed together at the end, by package.
 `--no-memory` skips the process memory checks, `--no-packages` the comparison of installed
 programs with their packages, and `--no-suid` the search for set-user-id programs, which is the
 slowest step on a big disk (`scan.memory_checks`, `scan.package_check` and `scan.suid_search`
-in the config file do the same, for scheduled scans too). A scan that skipped something says so.
+in the config file and the switches under Settings, Scans in the dashboard do the same, for scheduled
+scans too). A flag wins over both, and `--no-suid=false` runs a step that is turned off there. A scan that skipped something says so.
 It exits 0 when there
 are no findings, 2 when it reports findings, and 1 when the scan itself failed.
 For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
@@ -130,18 +133,33 @@ For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
 | S6 | T1547.006 | medium (high if unsigned or out of tree) | new kernel module |
 | S8 | T1554 | critical for programs and libraries that guard logins or show what runs (`sshd`, `sudo`, PAM modules, `ps`, libc); high for others; medium when dpkg was told to use another file, and for more than ten at once, except scripts and what services run now | installed program, shared library or PAM module whose content differs from the hash in the host's dpkg, rpm or apk records |
 | S9 | T1036.005 | medium; high for a login module (PAM), a hidden name, or the name of a program like `sshd`; high or critical when a packaged command now leads to such a file | program in the system's `bin` or `sbin` folders, or PAM module, that no package installed |
+| S10 | T1222.002 | medium; high when something else about the file is wrong (it runs something from a temporary folder, no package installed it or its content differs from the package, a second account has root's rights) and for programs in temporary folders; low for account files and SSH server settings, which people lock on purpose | files locked with `chattr +i` or `+a` where an intruder would keep a way back in: scheduled jobs, services and init scripts, SSH keys and settings, sudo and PAM rules, `/etc/ld.so.preload`, startup files, account files, temporary folders |
+| S11 | T1014 | critical for a loaded module that `/proc/modules` leaves out; high for one that `/sys/module` leaves out; medium when the kernel is marked for a module from outside that is not listed (high together with a hidden process) | kernel module that hides itself: the places where the kernel names its modules (`/proc/modules`, `/sys/module`, `/proc/kallsyms`) differ, twice, a second apart |
 | A3 | T1548.001 | high | set-user-id program in a temporary, home or hidden folder, or a new one anywhere |
 | P6 | T1055.008 | high on sshd, sudo and similar; medium; low for gdb and strace | process with a debugger attached |
 | P7 | T1055.001 | high (medium or low for runtimes, venvs and deploys) | process with a library loaded from a deleted file, a temporary or hidden folder, or memory |
 | P8 | T1574.006 | high (low for jemalloc and similar) | process started with `LD_PRELOAD` or `LD_AUDIT` in its own environment |
 | P9 | T1564, T1564.013 | critical | process hidden by a mount over its `/proc` entry, or in a cgroup but missing from the `/proc` listing (needs root and the host's PID namespace; a kernel rootkit that also blocks opening it by number is not detected) |
+| P10 | T1040, T1205.002 | critical when the filter waits for a number the BPFDoor backdoor uses; high for a program or script in a temporary or hidden folder, one whose file was deleted, or one in a system folder that is not what its package installed; medium for other programs outside the system folders, those no package installed, scripts, and a socket no process seems to hold; low for other installed software, containers, programs that only ping, and tools such as tcpdump | process with a packet or raw socket that gets a copy of traffic meant for other programs. Known network programs in their usual places (DHCP clients, systemd-networkd, NetworkManager, keepalived, suricata, ping and similar) are not reported |
+| P11 | T1055 | high for a program that never makes code itself (such as `sshd`, `cron`, `sudo`, a shell or systemd's own) and for a process that runs none of its own program file; medium for other programs, and nothing for language runtimes, browsers and programs with a known code generator loaded | code in a process's memory that comes from no file: put there by an intruder, or a program whose content was replaced after it started |
 | L1 | T1110 | critical when at least 10 were for the account that got in, and either 20 or more over 3 or more names, or 50 or more from a public address; high; medium for fewer than 20 on one name, for the same few again and again, and from a private address that was mostly trying other accounts | SSH login with a password after at least 10 wrong ones from the same address (last 7 days of the log) |
 | L2 | T1070.002, T1070.003, T1562.001 | high for a log or the systemd journal; medium for shell history, `auditd`, `rsyslog` and `syslog-ng` | shell history or a system log that is a link to `/dev/null`, or a logging service that is masked, or stopped though it should run |
 | L3 | T1070.002 | high for an open SSH session missing from the records; medium when the records from its time are gone altogether, or are overwritten with zeros | login records that were erased: someone is logged in over SSH and `/var/log/wtmp` has no trace of it, or records in it hold only zeros |
+| K1 | T1611 | high for a shell, a network tool or a program from an unusual place; else medium | Kubernetes pod whose process works in the host's own file system, so it left its container |
+| K2 | T1610 | high when it can write the host's disk, reach the container runtime, or is privileged and sees the host's processes; else medium | new container with power over its node, or one that gained more |
+| K3 | T1610 | high when new or when it gains power over the host; medium when changed; low when an update of k3s or RKE2 changed its own file | pod that the node starts by itself, from a file in `/etc/kubernetes/manifests` or the manifests folders of k3s, RKE2 and k0s |
+| K4 | T1133 | high when it lets anyone run commands; medium for the read-only port | kubelet that answers without a login |
+| K5 | T1552.001 | medium | cluster credentials that every account on the host can read |
+| K6 | T1554 | medium | new or changed container network (CNI) plugins or settings |
 
-L1, L2, L3, P1-P9, S5, S8, S9 and A3's folder rule look at one scan. N1, S1-S4, S6, S7, A1, A2, X1 and new
+L1, L2, L3, P1-P11, S5, S8, S9, S10, S11 and A3's folder rule look at one scan. N1, S1-S4, S6, S7, A1, A2, X1 and new
 set-user-id programs compare the scan with the host's baseline, so they only appear once a
 baseline exists.
+
+The K checks look at a Kubernetes **node**, over the same SSH connection; they do not talk to the
+cluster. K2, K3 and K6 compare with the baseline too. On a node, processes are shown with their pod,
+workload and image, and pods that come and go are not reported as changes. See
+[COVERAGE.md](docs/COVERAGE.md#kubernetes-nodes) for what this misses.
 
 ### Baselines and triage
 
@@ -190,6 +208,27 @@ how many it left. Decide those one by one with `driftkey triage <host>`;
 adds `mode`, `scan_id`, `baseline`, `items_added`, `removed` and `known_findings`.
 `findings` holds the active ones.
 
+### This computer and servers you cannot reach
+
+```sh
+sudo "$(command -v driftkey)" scan --local    # the Linux computer Driftkey runs on
+driftkey collect-script > collect.sh          # for a server Driftkey cannot reach:
+sudo sh collect.sh                            #   run it there, bring back the one file it writes
+driftkey import driftkey-web01-20270102-1a2b3c4d.gz
+```
+
+Both run the same fixed, read-only commands and the same checks as a scan over SSH, and keep a
+baseline. The dashboard has them under **Hosts**, **Add hosts**.
+
+This computer is listed as `this-computer`. With `sudo`, Driftkey uses root's settings and database;
+to keep your own, run `sudo -v` first and then `driftkey scan --local`. If an SSH host of yours is
+called `this-computer`, Driftkey refuses the name instead of guessing which one you mean. A tool that
+runs on a hacked computer is easier to fool than one looking from outside: if you suspect a break-in,
+scan it over SSH from another computer too.
+
+An imported host is listed as `file:<name>`. It cannot be rescanned, scheduled or given follow-up
+checks; import a newer file instead. See [docs/OFFLINE.md](docs/OFFLINE.md).
+
 ### Web interface
 
 ```sh
@@ -198,8 +237,8 @@ adds `mode`, `scan_id`, `baseline`, `items_added`, `removed` and `known_findings
 
 Screens are reached from the top bar (the address keeps your place, so a reload stays where you
 were). **Settings**, at the top right, holds the light or dark theme, which AI you use (including the
-built-in model), where notifications go, whether secrets are masked, what your assistant saves
-and how long scan data is kept. What you save there is kept in the database, overrides the config
+built-in model), where notifications go, whether secrets are masked, what your assistant saves,
+which of the slow scan steps run and how long scan data is kept. What you save there is kept in the database, overrides the config
 file, and applies to the command line and your assistant too. API keys are never typed into it:
 you name the environment variable that holds one.
 
@@ -522,6 +561,8 @@ lab/lab.sh destroy     # remove the lab VMs
 warns about any P findings (false positives), accepts that scan as the baseline, then runs
 every scenario in `lab/scenarios/` and prints PASS or FAIL for each, or SKIP for one the VM cannot run. To try one by hand: `lab/lab.sh attack webshell`, `lab/lab.sh scan web`,
 `lab/lab.sh cleanup webshell`. `lab/lab.sh scenarios` lists them.
+`lab/lab.sh ways web` plants every attack at once and checks that a scan over SSH, one on the VM
+itself and an imported file agree.
 
 ## License
 
