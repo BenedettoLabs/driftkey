@@ -95,13 +95,18 @@ func moveAway(p string) string {
 	if rootOnly(p) {
 		return makeDir + mv
 	}
+	return inPlace(p, makeDir+mv, "Nothing moved")
+}
+
+// inPlace runs cmd on p only when no folder in its path is a link: with a
+// folder swapped for a link, root would work on another file.
+func inPlace(p, cmd, refused string) string {
 	dir := "/"
 	if i := strings.LastIndexByte(p, '/'); i > 0 {
 		dir = p[:i]
 	}
-	// A folder swapped for a link would make root move another file.
-	return "d=$(sudo readlink -f " + file(dir) + "); if [ \"$d\" = " + Quote(dir) + " ]; then " + makeDir + mv +
-		"; else echo 'Nothing moved: a folder in this path is a link. See where it leads first.'; fi"
+	return "d=$(sudo readlink -f " + file(dir) + "); if [ \"$d\" = " + Quote(dir) + " ]; then " + cmd +
+		"; else echo '" + refused + ": a folder in this path is a link. See where it leads first.'; fi"
 }
 
 func move(p, text string) Step { return Step{Text: text, Command: moveAway(p)} }
