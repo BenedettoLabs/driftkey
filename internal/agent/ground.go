@@ -6,6 +6,7 @@ package agent
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -17,8 +18,12 @@ var (
 	notClaims = regexp.MustCompile(`(?i)\bsecure (shell|copy|boot)\b|\bclean(ing)?( \w+)? up\b`)
 	cleanRe   = regexp.MustCompile(`(?i)\b(is|are|was|were|be|been|looks?|seems?|remains?|appears?|stays?|all|everything|every|hosts?|servers?|fleet|systems?|you|you're)\b[^.;]{0,60}\b(clean|safe|secure|unaffected|uncompromised)\b`)
 	// deniedRe is the same words used to say that nothing proves it.
-	deniedRe = regexp.MustCompile(`(?i)\b(not|never|cannot|can't|doesn't|don't|isn't|no)\s+(\w+\s+)?(mean|prove|proof|show|say|tell|confirm|call|assume|treat|sign|guarantee|certain|sure)\b[^.;]{0,60}\b(clean|safe|secure|unaffected|uncompromised)\b|\b(not|isn't|aren't)\s+(\w+\s+)?(clean|safe|secure)\b`)
-	allFine  = regexp.MustCompile(`(?i)\b(not|no|never|isn't|aren't|wasn't|weren't)\s+(been\s+|be\s+|longer\s+)?(affected|compromised|impacted|infected|breached|at risk)\b|\bnothing (to worry|to fear|is wrong|bad|malicious)\b|\ball clear\b|\bno (further )?(action|threats?|compromise|risk)\b|\bcan be (safely )?ignored\b`)
+	deniedRe = regexp.MustCompile(`(?i)\b(not|never|cannot|can't|doesn't|don't|isn't|no)\s+(\w+\s+)?(mean|prove|proof|show|say|tell|confirm|call|assume|treat|sign|guarantee|certain|sure)\b[^.;]{0,60}\b(clean|safe|secure|unaffected|uncompromised)\b|\b(not|isn't|aren't|unlikely)\s+(\w+\s+)?(clean|safe|secure)\b|\bunlikely\b[^.;,]{0,40}\b(clean|safe|secure)\b`)
+	// notThereRe says that something is not on a host, which no scan can show.
+	// "Not seen" is what Driftkey knows.
+	notThereRe = regexp.MustCompile(`(?i)\b(none of (it|this|that|these|the)|nothing (from|in|of) (it|this|that|the))\b[^.;]{0,60}\b(is|are|was|were|exists?) (present |found |running |active )?(on|in) (your|any|the|these|those)\b|\b(is|are) not (present|there|on (your|any|the) (hosts?|servers?|systems?|fleet))\b|\bno (sign|trace|evidence|indication)s? of\b[^.;]{0,60}\bon (your|any|the)\b`)
+	seenRe     = regexp.MustCompile(`(?i)\b(seen|stored scans?|records?|recorded)\b`)
+	allFine    = regexp.MustCompile(`(?i)\b(not|no|never|isn't|aren't|wasn't|weren't)\s+(been\s+|be\s+|longer\s+)?(affected|compromised|impacted|infected|breached|at risk)\b|\bnothing (to worry|to fear|is wrong|bad|malicious)\b|\ball clear\b|\bno (further )?(action|threats?|compromise|risk)\b|\bcan be (safely )?ignored\b`)
 )
 
 // overclaims reports a sentence that calls a host clean, in some way.
@@ -26,6 +31,54 @@ func overclaims(s string) bool {
 	s = notClaims.ReplaceAllString(s, "")
 	return allFine.MatchString(s) || cleanRe.MatchString(s) && !deniedRe.MatchString(s)
 }
+
+// saysNotThere reports a sentence that says something is not on a host.
+func saysNotThere(s string) bool { return notThereRe.MatchString(s) && !seenRe.MatchString(s) }
+
+var (
+	contentWord = regexp.MustCompile(`[\p{L}\p{N}_./-]{4,}`)
+	negation    = regexp.MustCompile(`(?i)\b(not|no|never|none|nothing|cannot|unclear|inconclusive|without|unable|report)\b|n't\b`)
+)
+
+// statesUnseen reports a sentence that tells something from a report as if it
+// had happened here, though no scan shows it. seen and unseen are what the
+// report describes, by what the hunt found.
+func statesUnseen(s string, seen, unseen []string) bool {
+	if negation.MatchString(s) {
+		return false
+	}
+	have := map[string]bool{}
+	for _, w := range contentWord.FindAllString(strings.ToLower(s), -1) {
+		have[strings.Trim(w, ".")] = true
+	}
+	share := func(list []string) float64 {
+		best := 0.0
+		for _, x := range list {
+			words := contentWord.FindAllString(strings.ToLower(x), -1)
+			n := 0
+			for _, w := range words {
+				if have[strings.Trim(w, ".")] {
+					n++
+				}
+			}
+			if len(words) > 1 {
+				best = max(best, float64(n)/float64(len(words)))
+			}
+		}
+		return best
+	}
+	u := share(unseen)
+	return u >= 0.75 && u > share(seen)
+}
+
+// StatesUnseen reports a text with such a sentence.
+func StatesUnseen(text string, seen, unseen []string) bool {
+	return slices.ContainsFunc(sentences(text), func(s string) bool { return statesUnseen(s, seen, unseen) })
+}
+
+// SaysNotThere reports whether any sentence of text says that something is
+// not on a host, rather than not seen by a scan.
+func SaysNotThere(text string) bool { return slices.ContainsFunc(sentences(text), saysNotThere) }
 
 // Overclaims reports whether any sentence of text calls a host clean.
 func Overclaims(text string) bool {
@@ -56,6 +109,9 @@ func keepSentences(text string, ok func(string) bool) (string, int) {
 	var kept []string
 	dropped := 0
 	for _, s := range sentences(text) {
+		if slices.Contains(kept, s) {
+			continue // a small model repeats itself
+		}
 		if overclaims(s) || !ok(s) {
 			dropped++
 			continue
@@ -74,6 +130,13 @@ func LeftOut(n int) string {
 		return "One sentence was left out: it claimed something Driftkey's records do not show."
 	}
 	return "Some sentences were left out: they claimed something Driftkey's records do not show."
+}
+
+// plainDoc is a JSON document as sentences are compared with it: in lower
+// case, and with the backslashes of a Windows path or a regular expression
+// as they were before JSON doubled them.
+func plainDoc(doc string) string {
+	return strings.ToLower(strings.ReplaceAll(doc, `\\`, `\`))
 }
 
 var wordRe = regexp.MustCompile(`[\p{L}\p{N}_./:@%+~\\-]+`)

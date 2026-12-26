@@ -121,9 +121,12 @@ func TestOllamaNative(t *testing.T) {
 	}))
 	defer srv.Close()
 	p := &openAI{base: srv.URL + "/v1", model: "llama3.1:8b", native: true}
-	out, err := p.Complete(context.Background(), Request{System: "s", User: "u"})
+	out, err := p.Complete(context.Background(), Request{System: "s", User: "u", MaxTokens: 700})
 	if err != nil || out != "hi" {
 		t.Fatalf("Complete = %q, %v", out, err)
+	}
+	if got.Options["num_predict"] != float64(4096) {
+		t.Errorf("no limit on the answer: %v", got.Options)
 	}
 	if got.Model != "llama3.1:8b" || got.Stream || got.Options["num_ctx"] != float64(OllamaContext) || got.Options["temperature"] != float64(0) {
 		t.Errorf("request = %+v", got)
@@ -138,8 +141,8 @@ func TestOllamaNative(t *testing.T) {
 		t.Error("no context limit")
 	}
 	reason = "length"
-	if _, err := p.Complete(context.Background(), Request{User: "u"}); !errors.Is(err, ErrTruncated) {
-		t.Errorf("cut-off answer: %v", err)
+	if out, err := p.Complete(context.Background(), Request{User: "u"}); out != "hi" || !errors.Is(err, ErrTruncated) {
+		t.Errorf("cut-off answer: %q %v", out, err)
 	}
 	q, _ := New(config.AI{Provider: "openai", BaseURL: "http://localhost:11434/v1"})
 	if !q.(*openAI).native {

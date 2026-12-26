@@ -64,3 +64,11 @@ func TestOccurs(t *testing.T) {
 		}
 	}
 }
+
+// Words that are also file endings are not indicators.
+func TestFromReportOrdinaryWords(t *testing.T) {
+	in, _, err := FromReport("They stop a service so that the timer and the target log nothing. The path is /usr/lib/x9.so and the unit x9.service.")
+	if err != nil || len(in.Indicators) != 2 || in.Indicators[0].Value != "/usr/lib/x9.so" || in.Indicators[1].Value != "x9.service" {
+		t.Errorf("%v %+v", err, in.Indicators)
+	}
+}

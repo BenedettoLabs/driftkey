@@ -2860,7 +2860,7 @@
 
   // What was asked is kept here by scope, because the pages redraw often.
   var caseState = {};
-  function caseOf(scope) { return caseState[scope] || (caseState[scope] = { answers: null, draft: '', busy: false, err: '', note: '' }); }
+  function caseOf(scope) { return caseState[scope] || (caseState[scope] = { answers: null, draft: '', busy: false, err: '', note: '', records: null }); }
 
   function questionBox(scope, start, gaps) {
     var box = el('div', { class: 'case-questions' });
@@ -2930,18 +2930,27 @@
     box.appendChild(fallback);
     if (st.busy) box.appendChild(el('p', { class: 'muted', role: 'status' }, el('span', { class: 'spinner spinner-inline' }), ' Reading the records. This can take a minute…'));
     if (st.err) box.appendChild(el('div', { class: 'warn-banner', role: 'alert', text: st.err }));
+    if ((st.records || []).length) box.appendChild(el('div', null, el('p', { class: 'small', text: 'These records bear most on your question:' }), caseSources(st.records, true)));
     var answers = st.answers || [];
     if (answers.length) box.appendChild(answerView(answers[0], true));
     if (answers.length > 1) box.appendChild(el('details', { class: 'details' }, el('summary', { text: 'Earlier questions (' + (answers.length - 1) + ')' }),
-      answers.slice(1).map(function (a) { return answerView(a, false); })));
+      answers.slice(1).map(function (a) { return answerView(a, false); }),
+      answers.length >= 20 ? el('p', { class: 'muted small', text: 'Only the latest 20 are shown here.' }) : null));
     if (typing) { var again = box.querySelector('input'); if (again && !again.disabled) again.focus(); }
 
     function ask() {
       if (st.busy || !input.value.trim()) return;
-      st.busy = true; st.err = ''; st.note = '';
+      st.busy = true; st.err = ''; st.note = ''; st.records = null;
       refreshQuestions(scope);
       api('/api/questions', { method: 'POST', body: { incident: start.incident, host: start.host, question: input.value.trim() } }).then(function (d) {
-        st.busy = false; st.draft = '';
+        st.busy = false;
+        if (!d.answer) {
+          st.err = 'The AI gave no usable answer (' + String(d.error || '') + ').';
+          st.records = d.records || [];
+          refreshQuestions(scope);
+          return;
+        }
+        st.draft = '';
         st.answers = [d.answer].concat(st.answers || []);
         refreshQuestions(scope);
       }, function (err) {
@@ -3174,7 +3183,7 @@
   // huntCard looks for a whole threat report: the indicators in its text and,
   // with an AI, the behaviour it describes.
   var huntState = { text: '', hunt: null, report: 0, open: false, busy: false, err: '', asked: false };
-  var HUNT_STATUS = { seen: ['Seen', 'badge badge-high'], not_seen: ['Not seen in stored scans', 'chip'], cannot_check: ['Cannot be checked by Driftkey', 'chip'] };
+  var HUNT_STATUS = { seen: ['Seen', 'badge badge-high'], not_seen: ['Not seen in stored scans', 'chip'], inconclusive: ['Inconclusive', 'chip'], cannot_check: ['Not checked', 'chip'] };
 
   function huntCard(cur) {
     var st = huntState;

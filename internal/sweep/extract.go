@@ -101,7 +101,15 @@ func unwrap(s string) string {
 	}
 }
 
-func ending(s string) string { return strings.ToLower(s[strings.LastIndexByte(s, '.')+1:]) }
+// ending is what follows the last dot, or "" for a word without one: "so" is
+// a word, "libx.so" a file.
+func ending(s string) string {
+	i := strings.LastIndexByte(s, '.')
+	if i < 1 {
+		return ""
+	}
+	return strings.ToLower(s[i+1:])
+}
 
 // worthNaming reports a word the report gives as an indicator but Driftkey
 // cannot search for, unlike an ordinary word such as "and/or".

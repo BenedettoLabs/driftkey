@@ -118,7 +118,7 @@ func TestHuntWithAI(t *testing.T) {
 	if b[1].Status != HuntNotSeen || b[2].Status != HuntCannot || b[2].Reason == "" {
 		t.Errorf("not seen, cannot: %+v %+v", b[1], b[2])
 	}
-	if h.AIError != "" || !strings.Contains(h.Text, "web-1 talks to") || !strings.Contains(h.Headline, "3 of 4 indicators seen on 1 host; 1 of 3 behaviours fits something on your hosts, 1 cannot be checked") {
+	if h.AIError != "" || !strings.Contains(h.Text, "web-1 talks to") || !strings.Contains(h.Headline, "3 of 4 indicators seen on 1 host; 1 of 3 behaviours fits something on your hosts, 1 not checked") {
 		t.Errorf("%q %q %q", h.Headline, h.Text, h.AIError)
 	}
 	// Both prompts frame the untrusted text, and secrets are masked.
@@ -209,5 +209,52 @@ func TestRecordHunt(t *testing.T) {
 	}
 	if got, first, err := LatestHunt(ctx, st, 0); err != nil || got.ID != h.ID || first != h.ID {
 		t.Errorf("latest: %v %+v", err, got)
+	}
+}
+
+// Hosts that lack something most others lack too say nothing about an attack.
+func TestHuntWithoutIsInconclusive(t *testing.T) {
+	st := caseStore(t)
+	ctx := context.Background()
+	lack := func(exe string) agent.Behaviour {
+		return agent.Behaviour{What: "Stops " + exe, Query: &fleet.Query{Kind: "process_exe", Without: true, Match: []fleet.Match{{Field: "exe", Op: "suffix", Value: exe}}}}
+	}
+	h, err := RunHunt(ctx, st, nil, HuntRequest{Report: "It stops things.", Behaviours: []agent.Behaviour{lack("/auditd"), lack("/sshd"), lack("/.kw")}, By: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := h.Behaviours
+	if b[0].Status != HuntUnclear || !strings.HasPrefix(b[0].Reason, "2 of 2 hosts lack this") || len(b[0].Hosts) != 2 {
+		t.Errorf("no host runs it: %+v", b[0])
+	}
+	if b[1].Status != HuntNotSeen {
+		t.Errorf("every host runs it: %+v", b[1])
+	}
+	if b[2].Status != HuntSeen || len(b[2].Hosts) != 1 {
+		t.Errorf("one of two lacks it: %+v", b[2])
+	}
+	if !strings.Contains(h.Headline, "1 of 3 behaviours fits something on your hosts, 1 inconclusive") {
+		t.Errorf("%q", h.Headline)
+	}
+	h, err = RunHunt(ctx, st, nil, HuntRequest{Report: "It stops things.", Behaviours: []agent.Behaviour{lack("/auditd")}, By: "x"})
+	if err != nil || h.Seen() {
+		t.Errorf("an inconclusive search counts as seen: %v %+v", err, h)
+	}
+}
+
+// With nothing seen, the headline is the answer and no model is asked to
+// explain it. Words about what a report leaves out are dropped.
+func TestHuntExplainsOnlyWhatWasSeen(t *testing.T) {
+	st := caseStore(t)
+	read := `{"indicators":[],"behaviours":[{"behaviour":"Loads a kernel module","query":{"kind":"module","match":[{"field":"name","op":"equals","value":"evil"}]}}]}`
+	p := &puppet{replies: []string{read, `{"answer":"It was seen on server-1."}`}}
+	h, err := RunHunt(context.Background(), st, p, HuntRequest{Report: "They load the module evil."})
+	if err != nil || h.Text != "" || h.AIError != "" || len(p.replies) != 1 {
+		t.Errorf("%v %q %q, %d replies left", err, h.Text, h.AIError, len(p.replies))
+	}
+	p = &puppet{replies: []string{read, `{"answer":"Seen on web-1: 203.0.113.7. The report does not mention web-1."}`}}
+	h, err = RunHunt(context.Background(), st, p, HuntRequest{Report: threatReport})
+	if err != nil || !strings.Contains(h.Text, "Seen on web-1") || strings.Contains(h.Text, "does not mention") {
+		t.Errorf("%v %q %q", err, h.Text, h.AIError)
 	}
 }

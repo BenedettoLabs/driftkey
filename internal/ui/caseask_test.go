@@ -45,6 +45,12 @@ func TestCaseQuestionAPI(t *testing.T) {
 			t.Errorf("%s %s = %d", c[0], c[1], rec.Code)
 		}
 	}
+	// A model that gives nothing usable leaves the records to read.
+	model.replies = []string{`{"answer":"web is clean.","sources":["S1"]}`}
+	rec = do(t, h, "POST", "/api/questions", s.Token(), testAddr, `{"host":"web","question":"What is /tmp/.x?"}`)
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), "web is clean") || !strings.Contains(rec.Body.String(), `"error":`) || !strings.Contains(rec.Body.String(), `/tmp/.x`) {
+		t.Errorf("unusable answer = %d %s", rec.Code, rec.Body.String())
+	}
 	if rec := do(t, h, "POST", "/api/questions", s.Token(), testAddr, `{"host":"nope","question":"x?"}`); rec.Code != 404 {
 		t.Errorf("unknown host = %d", rec.Code)
 	}
