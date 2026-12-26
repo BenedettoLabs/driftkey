@@ -39,7 +39,7 @@ global-unit|S2|dk-w.service|If a packaged unit has|if a packaged unit has
 odd-name|S2|*.service|
 unknown-exe|X1|/opt/dk/run|
 alias|S2|dk-cron.service|
-packaged-unit|S2|/usr/lib/systemd/system/cron|Only if no package|If you moved the file
+packaged-unit|S2|systemd/system/cron|Only if no package|If you moved the file
 user-unit|S2|dk-u.service|If a packaged unit has
 user-unit-out|S2|dk-u.service|If a packaged unit has
 generator|S2|dk-g|
