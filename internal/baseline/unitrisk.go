@@ -3,6 +3,7 @@ package baseline
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -84,16 +85,127 @@ func firstProgram(cmd string) string {
 
 var interpreter = regexp.MustCompile(`^((ba|da|z|a)?sh|(python|perl|ruby|php)[0-9.]*)$`)
 
-// riskyCommand reports a unit command that looks like an attacker's. Packaged
-// units often mention temporary folders (to clean them), so a mention counts
-// only when the program is in one or a shell is running something there.
+// riskyCommand reports a command of a unit or a cron job that looks like an
+// attacker's. Ordinary ones often mention temporary folders, to clean them or
+// to write a log there, so only running something from one counts.
 func riskyCommand(entry string) bool {
 	cmd := program(entry)
-	p := firstProgram(cmd)
-	if riskyExe(p) || RiskyFileContent(tmpDir.ReplaceAllString(cmd, "/x/")) {
+	return riskyExe(firstProgram(cmd)) || RiskyFileContent(tmpDir.ReplaceAllString(cmd, "/x/")) || runsFromTmp(cmd)
+}
+
+var (
+	// Where output goes says nothing about what runs.
+	outputTo = regexp.MustCompile(`[0-9]*>&[0-9-]|(?:&|[0-9]*)>>?\|?\s*(?:"[^"]*"|'[^']*'|[^\s;|&()<>"']+)`)
+	inTmp    = regexp.MustCompile(`^/(tmp|var/tmp|dev/shm)(/|$)`)
+	// A program handed to another script, which may well run it.
+	tmpScript = regexp.MustCompile(`/(tmp|var/tmp|dev/shm)/(\S*/)?(\.[^/\s]+|[^/\s]+\.(sh|py|pl|rb|php|so))$`)
+	shellName = regexp.MustCompile(`^(ba|da|z|a)?sh$`)
+	shellCode = regexp.MustCompile(`^-[a-zA-Z]*c$`)
+	otherCode = regexp.MustCompile(`^-[a-zA-Z]*[ceErR]$|^--(rcfile|init-file|run|eval)$`)
+)
+
+// startsOthers are programs that run the one named after them.
+var startsOthers = map[string]bool{"ionice": true, "chronic": true, "time": true, "busybox": true, "stdbuf": true, "doas": true, "xargs": true}
+
+// runsFromTmp reports a command line that runs a program or a script from a
+// temporary folder, at any place in a chain of commands.
+func runsFromTmp(cmd string) bool {
+	cmd = outputTo.ReplaceAllString(cmd, " ")
+	cd, before := false, ""
+	for _, seg := range segments.Split(cmd, -1) {
+		words := strings.Fields(seg)
+		for i := range words {
+			words[i] = strings.Trim(words[i], `"'`)
+		}
+		if segmentRunsTmp(words, cmd, before, &cd) {
+			return true
+		}
+		before += seg + " "
+	}
+	return false
+}
+
+// segmentRunsTmp is runsFromTmp for one command of the line. before is what
+// comes ahead of it, and cd whether that changed to a temporary folder.
+func segmentRunsTmp(words []string, cmd, before string, cd *bool) bool {
+	bad := func(w string) bool {
+		w = strings.TrimLeft(w, "<")
+		if strings.HasPrefix(w, "/") {
+			return inTmp.MatchString(path.Clean(w))
+		}
+		return *cd && w != "" && !strings.ContainsAny(w[:1], "~$-<")
+	}
+	i, lock := 0, false
+	for ; i < len(words); i++ {
+		w := strings.TrimLeft(words[i], "-@:+!")
+		switch base := path.Base(w); {
+		case base == "flock":
+			lock = true
+		case shellWords[base] || startsOthers[base] || w == "":
+		case strings.HasPrefix(words[i], "-") && !strings.HasPrefix(w, "/"):
+			if o := words[i]; o == "-u" || o == "-g" || o == "--user" || o == "-w" {
+				i++ // its value
+			}
+		case strings.Contains(w, "=") || w[0] >= '0' && w[0] <= '9':
+		case lock:
+			lock = false // the lock file, not a program
+		default:
+			goto found
+		}
+	}
+	return false
+found:
+	prog, args := strings.TrimLeft(words[i], "-@:+!"), words[i+1:]
+	if strings.HasPrefix(prog, "/") && bad(prog) || strings.HasPrefix(prog, "./") && *cd {
 		return true
 	}
-	return interpreter.MatchString(path.Base(p)) && tmpDir.MatchString(cmd)
+	switch base := path.Base(prog); {
+	case base == "cd" || base == "pushd":
+		*cd = len(args) > 0 && inTmp.MatchString(path.Clean(args[0]))
+		return false
+	case prog == "." || prog == "source":
+		return len(args) > 0 && bad(args[0])
+	case base == "su" || base == "runuser" || base == "find":
+		for j, a := range args {
+			if a == "-c" || a == "--command" || base == "find" && (strings.HasPrefix(a, "-exec") || strings.HasPrefix(a, "-ok")) {
+				return segmentRunsTmp(args[j+1:], cmd, before, cd)
+			}
+		}
+		return false
+	case strings.HasPrefix(base, "ld-") || strings.HasPrefix(base, "ld.so"): // the loader runs what it is given
+		return slices.ContainsFunc(args, bad)
+	case !interpreter.MatchString(base) && base != "node" && base != "nodejs":
+		return false
+	case shellName.MatchString(base):
+		for j, a := range args {
+			if shellCode.MatchString(a) { // what follows is a command itself
+				return segmentRunsTmp(args[j+1:], cmd, before, cd)
+			}
+			if !strings.HasPrefix(a, "-") && strings.ContainsAny(a, "/.") {
+				break
+			}
+		}
+	}
+	for j, a := range args {
+		if strings.HasPrefix(a, "-") {
+			if otherCode.MatchString(a) {
+				return tmpDir.MatchString(cmd)
+			}
+			if tmpDir.MatchString(a) { // such as -I/tmp/x
+				return true
+			}
+			continue
+		}
+		if strings.HasPrefix(a, "/") && bad(a) || strings.HasPrefix(a, "</") && bad(a) {
+			return true
+		}
+		// The script: an option's value has no folder or ending, or has a "=".
+		if strings.ContainsAny(a, "/.") && !strings.Contains(a, "=") {
+			return *cd && bad(a) || slices.ContainsFunc(args[j+1:], tmpScript.MatchString)
+		}
+	}
+	// It reads its commands from what comes before, as in "cat x | sh".
+	return len(args) == 0 && tmpDir.MatchString(before) || len(args) == 1 && args[0] == "<" && tmpDir.MatchString(cmd)
 }
 
 // unusualProgram reports a program in a place packaged units do not use.

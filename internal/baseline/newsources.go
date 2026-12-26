@@ -141,8 +141,8 @@ func attackerLine(content string) bool {
 }
 
 // plainAlias matches an alias that only lets aliases follow the command, or
-// adds options to it: people write these, and they hide nothing.
-var plainAlias = regexp.MustCompile(`^alias\s+(sudo|su|ssh|passwd)=["']?(sudo|su|ssh|passwd)(\s+-[A-Za-z]+)*\s*["']?$`)
+// adds options or the kind of terminal: people write these, and they hide nothing.
+var plainAlias = regexp.MustCompile(`^alias\s+(sudo|su|ssh|passwd)=["']?(?:TERM=[a-z0-9-]+\s+)?(sudo|su|ssh|passwd)(\s+-[A-Za-z]+)*\s*["']?$`)
 
 // riskyShellFile is RiskyFileContent for files that people have had for years
 // when Driftkey first looks at them: a line must run something from a bad
