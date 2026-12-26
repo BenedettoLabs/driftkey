@@ -69,7 +69,7 @@ func (r *recorder) Complete(ctx context.Context, req ai.Request) (string, error)
 	s, err := r.Provider.Complete(ctx, req)
 	stop()
 	if err != nil {
-		r.raw = append(r.raw, "ERROR "+err.Error())
+		r.raw = append(r.raw, "ERROR "+err.Error()+"\n"+s)
 	} else {
 		r.raw = append(r.raw, s)
 	}
@@ -87,6 +87,7 @@ func main() {
 	base := flag.String("base-url", "http://127.0.0.1:11434/v1", "an OpenAI-compatible or Ollama address; only made-up data is sent there")
 	model := flag.String("model", "llama3.1:8b", "model name")
 	keyEnv := flag.String("key-env", "", "environment variable with the API key, if one is needed")
+	window := flag.Int("ollama-context", 0, "ask Ollama for a context window of this many tokens instead of Driftkey's own, to use less memory")
 	set := flag.String("set", "dev", "dev or held")
 	only := flag.String("only", "", "run the cases whose feature/name holds this")
 	out := flag.String("out", "", "write the results to this file")
@@ -111,6 +112,9 @@ func main() {
 		p, err := ai.New(config.AI{Provider: "openai", BaseURL: *base, Model: *model, APIKeyEnv: *keyEnv})
 		if err != nil {
 			return err
+		}
+		if *window > 0 {
+			p = &local{base: *base, model: *model, window: *window}
 		}
 		if *set != "dev" && *set != "held" {
 			return fmt.Errorf("unknown set %q", *set)

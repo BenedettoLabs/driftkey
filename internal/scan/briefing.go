@@ -587,11 +587,11 @@ func (b *Briefing) saveText(ctx context.Context, st *store.Store) error {
 
 // facts is what the built-in AI is told, and may say, about the briefing.
 func (b *Briefing) facts(redact bool) agent.BriefingFacts {
-	out := agent.BriefingFacts{Items: map[string][]string{}, Hosts: b.hosts, Gaps: len(b.NotChecked), Redact: redact}
+	out := agent.BriefingFacts{Items: map[string][]string{}, Severity: map[string]string{}, Hosts: b.hosts, Gaps: len(b.NotChecked), Redact: redact}
 	var items []map[string]any
 	for _, x := range b.Items {
 		hosts := x.Hosts[:min(len(x.Hosts), 8)]
-		out.Items[x.ID] = hosts
+		out.Items[x.ID], out.Severity[x.ID] = hosts, x.Severity
 		m := map[string]any{"id": x.ID, "kind": x.Kind, "title": clipText(x.Title, 200), "what": x.What, "hosts": hosts, "host_count": len(x.Hosts) + x.MoreHosts}
 		if x.Severity != "" {
 			m["severity"] = x.Severity

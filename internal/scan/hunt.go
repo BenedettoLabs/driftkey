@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,8 +27,8 @@ const (
 	HuntSeen    = "seen"
 	HuntNotSeen = "not_seen"
 	HuntCannot  = "cannot_check"
-	// HuntUnclear is for hosts that lack something most others lack too: what
-	// they have in common says nothing about an attack.
+	// HuntUnclear is for a result that says little either way: most hosts are
+	// alike in it, or it fits only what a person marked as normal.
 	HuntUnclear = "inconclusive"
 )
 
@@ -118,7 +119,7 @@ func RunHunt(ctx context.Context, st *store.Store, p ai.Provider, req HuntReques
 		}
 	}
 	if n := h.addNames(&in, req.Report, names); n > 0 {
-		h.warn(fmt.Sprintf("%s left out: not in the report, or found on every host.", count(n, "name the AI suggested was", "names the AI suggested were")))
+		h.warn(fmt.Sprintf("%s left out: not in the report.", count(n, "name the AI suggested was", "names the AI suggested were")))
 	}
 	if h.Sweep, err = sweep.Run(ctx, st, in); err != nil {
 		return nil, err
@@ -130,7 +131,7 @@ func RunHunt(ctx context.Context, st *store.Store, p ai.Provider, req HuntReques
 		behaviours = behaviours[:agent.MaxBehaviours]
 	}
 	for _, b := range behaviours {
-		x, err := huntFor(ctx, st, b, now)
+		x, err := huntFor(ctx, st, b, sweep.Refang(req.Report), now)
 		if err != nil {
 			return nil, err
 		}
@@ -146,8 +147,10 @@ func RunHunt(ctx context.Context, st *store.Store, p ai.Provider, req HuntReques
 		return nil, err
 	}
 	h.Headline = h.headline()
-	if p != nil && h.AIError == "" && (len(in.Indicators) > 0 || len(h.Behaviours) > 0) {
-		text, warning, err := agent.ExplainHunt(ctx, p, h.facts(), req.Redact, len(h.NotChecked))
+	// With nothing seen, the headline is the whole answer. Asked to say more,
+	// a small model makes hosts up.
+	if p != nil && h.AIError == "" && h.Seen() {
+		text, warning, err := agent.ExplainHunt(ctx, p, h.facts(), h.described(true), h.described(false), req.Redact, len(h.NotChecked))
 		if err != nil {
 			h.AIError = clipText(err.Error(), 400)
 		} else {
@@ -186,9 +189,12 @@ func (h *Hunt) addNames(in *sweep.Input, report string, names []string) int {
 			break
 		}
 		x, ok := sweep.One(n)
-		if !ok || !sweep.Occurs(text, n) || sweep.Ordinary(x) != "" {
+		if !sweep.Occurs(text, n) {
 			dropped++
 			continue
+		}
+		if !ok || sweep.Ordinary(x) != "" {
+			continue // in the report, but nothing to search for
 		}
 		key := x.Type + "\x00" + x.Value
 		if have[key] {
@@ -208,17 +214,23 @@ func (h *Hunt) addNames(in *sweep.Input, report string, names []string) int {
 // huntFor runs one behaviour's search, after undoing what could make it miss
 // something quietly: a host, a group or a review state to look at, or a very
 // short time. The error is only for a database that cannot be read.
-func huntFor(ctx context.Context, st *store.Store, b agent.Behaviour, now time.Time) (HuntBehaviour, error) {
+func huntFor(ctx context.Context, st *store.Store, b agent.Behaviour, report string, now time.Time) (HuntBehaviour, error) {
 	out := HuntBehaviour{What: line(b.What, 300), Why: line(b.Why, 300), Status: HuntCannot, Reason: line(b.Cannot, 300)}
 	if b.Query == nil {
 		if out.Reason == "" {
 			out.Reason = "no search over Driftkey's records was given for it"
+		} else {
+			out.Reason = "No search was given for it: " + out.Reason
 		}
 		return out, nil
 	}
 	q := *b.Query
 	q.Hosts, q.Group, q.Status = nil, "", nil
 	q.Match = append([]fleet.Match(nil), q.Match...)
+	if why := widen(&q); why != "" {
+		out.Reason = why
+		return out, nil
+	}
 	if q.SinceDays > 0 {
 		q.SinceDays = max(q.SinceDays, huntDays)
 	}
@@ -252,8 +264,14 @@ func huntFor(ctx context.Context, st *store.Store, b agent.Behaviour, now time.T
 	switch {
 	case res.Searched == 0:
 		out.Reason = "no host has been scanned"
+	case len(res.Hosts) == 0 && !q.Without && elsewhere(q):
+		out.Reason = whyFile
+	case len(res.Hosts) == 0 && byWords(q):
+		out.Status, out.Reason = HuntUnclear, "This looked for words in Driftkey's alerts. An alert about the same thing may use others."
 	case len(res.Hosts) == 0:
 		out.Status = HuntNotSeen
+	case !q.Without && allNormal(res) && !fromReport(q, report):
+		out.Status, out.Reason = HuntUnclear, "Everything it fits was there at the first scan or was marked as normal, so it may well be ordinary. Check that it is yours."
 	default:
 		out.Status = HuntSeen
 		if q.Without && len(res.Hosts)*2 > res.Searched {
@@ -264,9 +282,37 @@ func huntFor(ctx context.Context, st *store.Store, b agent.Behaviour, now time.T
 			}
 		} else if res.Searched > 2 && len(res.Hosts)*2 > res.Searched {
 			out.Reason = "This fits most of your hosts, so it is more likely ordinary than an attack."
+			// Something new on most hosts could still be the attack.
+			if anyNormal(res) && !fromReport(q, report) {
+				out.Status = HuntUnclear
+			}
 		}
 	}
 	return out, nil
+}
+
+// allNormal reports that everything found is marked as normal.
+func allNormal(res *fleet.Result) bool {
+	for _, r := range res.Rows {
+		if r.Status != store.StatusAccepted {
+			return false
+		}
+	}
+	return len(res.Rows) > 0 && res.Total == len(res.Rows)
+}
+
+func anyNormal(res *fleet.Result) bool {
+	return slices.ContainsFunc(res.Rows, func(r fleet.Row) bool { return r.Status == store.StatusAccepted })
+}
+
+// fromReport reports a search for something particular that the report names,
+// rather than for a tool or folder every host has. An attacker who was there
+// before the first scan is marked as normal too.
+func fromReport(q fleet.Query, report string) bool {
+	return slices.ContainsFunc(q.Match, func(m fleet.Match) bool {
+		x, ok := sweep.One(m.Value)
+		return ok && !m.Not && sweep.Ordinary(x) == "" && sweep.Occurs(report, m.Value)
+	})
 }
 
 // line keeps one line of text without control characters.
@@ -316,7 +362,7 @@ func (h *Hunt) headline() string {
 			s += fmt.Sprintf(", %d inconclusive", n[HuntUnclear])
 		}
 		if n[HuntCannot] > 0 {
-			s += fmt.Sprintf(", %d cannot be checked by Driftkey", n[HuntCannot])
+			s += fmt.Sprintf(", %d not checked", n[HuntCannot])
 		}
 		parts = append(parts, s)
 	}
@@ -329,45 +375,85 @@ func (h *Hunt) headline() string {
 	return strings.Join(parts, "; ") + ". A match is a reason to look closer, not proof of the attack."
 }
 
-// facts is the hunt in short, for a model to explain.
+// described lists the behaviours that were seen, or the others.
+func (h *Hunt) described(seen bool) []string {
+	var out []string
+	for _, b := range h.Behaviours {
+		if (b.Status == HuntSeen) == seen {
+			out = append(out, b.What)
+		}
+	}
+	return out
+}
+
+// Misstates reports a text that tells something from the report as if it had
+// happened here, though the hunt did not see it.
+func (h *Hunt) Misstates(text string) bool {
+	return agent.StatesUnseen(text, h.described(true), h.described(false))
+}
+
+var factNames = map[string]string{HuntSeen: "seen", HuntNotSeen: "not seen in stored scans", HuntUnclear: "inconclusive", HuntCannot: "not searched for"}
+
+// facts is the hunt in short, for a model to explain: plain sentences sorted
+// by result, which even a small model can retell without mixing them up.
 func (h *Hunt) facts() map[string]any {
-	var seen, behaviours []map[string]any
+	out := map[string][]string{}
+	add := func(result, s string) { out[result] = append(out[result], clipText(s, 400)) }
+	on := func(hosts []string, n int) string {
+		s := strings.Join(hosts[:min(len(hosts), 5)], ", ")
+		if n > 5 {
+			s += fmt.Sprintf(" and %d more", n-5)
+		}
+		return s
+	}
 	notSeen := 0
 	for _, m := range h.Sweep.Indicators {
-		if len(m.Hosts) == 0 {
+		switch {
+		case len(m.Hosts) == 0:
 			notSeen++
-			continue
+		case len(out[HuntSeen]) < 25:
+			s := fmt.Sprintf("The %s %s on %s", m.Type, clipText(m.Value, 150), on(m.Hosts, len(m.Hosts)))
+			if len(m.Sightings) > 0 {
+				s += ", in: " + clipText(m.Sightings[0].Kind+" "+m.Sightings[0].Where, 150)
+			}
+			add(HuntSeen, s)
 		}
-		if len(seen) == 25 {
-			continue
-		}
-		var where []string
-		for _, s := range m.Sightings[:min(len(m.Sightings), 2)] {
-			where = append(where, clipText(s.Host+": "+s.Kind+": "+s.Where, 200))
-		}
-		seen = append(seen, map[string]any{"indicator": clipText(m.Value, 200), "type": m.Type, "host_count": len(m.Hosts), "hosts": m.Hosts[:min(len(m.Hosts), 5)], "where": where})
+	}
+	if notSeen > 0 {
+		add(HuntNotSeen, count(notSeen, "address, file or name", "addresses, files or names")+" from the report")
 	}
 	for _, b := range h.Behaviours {
-		x := map[string]any{"behaviour": b.What, "status": b.Status}
-		if b.Reason != "" {
-			x["note"] = b.Reason
-		}
-		if b.Status == HuntSeen {
-			x["host_count"], x["hosts"] = b.HostCount, b.Hosts[:min(len(b.Hosts), 5)]
-			var what []string
-			for _, r := range b.Rows[:min(len(b.Rows), 3)] {
-				what = append(what, clipText(r.Host+": "+r.Text, 200))
-			}
+		s := strings.TrimRight(b.What, ". ")
+		switch b.Status {
+		case HuntSeen:
+			s += ": on " + on(b.Hosts, b.HostCount)
 			if b.Query.Without {
-				x["note"] = "these hosts have NO match for the search: " + b.Search
-			} else {
-				x["examples"] = what
+				s += ", which lack what others have"
+			} else if len(b.Rows) > 0 {
+				s += ", for example " + clipText(b.Rows[0].Text, 150)
 			}
+		case HuntUnclear:
+			if len(b.Hosts) > 0 {
+				s += ": fits on " + on(b.Hosts, b.HostCount)
+			}
+			s += ": " + b.Reason
 		}
-		behaviours = append(behaviours, x)
+		add(b.Status, s)
 	}
-	return map[string]any{"result": h.Headline, "indicators_seen": seen, "indicators_not_seen": notSeen,
-		"indicators_not_searched": len(h.Sweep.Unusable) + h.More, "behaviours": behaviours, "coverage": h.Coverage, "not_checked": h.NotChecked}
+	if n := len(h.Sweep.Unusable); n > 0 {
+		add(HuntCannot, count(n, "indicator", "indicators")+" of a kind Driftkey does not record, such as domain names")
+	}
+	if h.More > 0 {
+		add(HuntCannot, count(h.More, "indicator", "indicators")+" past the limit of one hunt")
+	}
+	facts := map[string]any{}
+	for k, v := range out {
+		facts[factNames[k]] = v
+	}
+	if len(h.NotChecked) > 0 {
+		facts["not_checked"] = h.NotChecked
+	}
+	return facts
 }
 
 // HuntTool names a hunt in the activity log.

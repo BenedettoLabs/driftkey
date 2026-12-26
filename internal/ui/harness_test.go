@@ -49,6 +49,9 @@ func (harnessAI) Complete(_ context.Context, r ai.Request) (string, error) {
 	if strings.Contains(r.System, "top of a security briefing") {
 		return `{"summary":[{"text":"Start with web-000: it is part of a new incident.","items":["B1"]},{"text":"host-that-is-not-there-9 was taken over.","items":["B1"]}]}`, nil
 	}
+	if strings.Contains(r.System, "question about one security case") && strings.Contains(r.User, "unusable") {
+		return `{"answer":"host-that-is-not-there-9 did it.","sources":[]}`, nil
+	}
 	if strings.Contains(r.System, "question about one security case") {
 		return `{"answer":"It does not look like it. The job on web-000 downloads and runs a script from 203.0.113.50 every five minutes, and it appeared after the first scan.","sources":["S1","S2"],
 "checks":[{"check":"file_info","host":"web-000","arg":"/tmp/.x","why":"Shows who wrote the program and when."},{"check":"file_head","host":"web-000","arg":"/etc/shadow","why":"Dropped."}]}`, nil
@@ -96,7 +99,12 @@ func TestHarness(t *testing.T) {
 	}
 	cfg := config.Default()
 	cfg.SSH.ConfigFiles = nil
-	cfg.AI.Provider = "openai"
+	// DK_UI_HARNESS_AI=none shows the pages with no AI set up.
+	provider := func(config.AI) (ai.Provider, error) { return harnessAI{}, nil }
+	if cfg.AI.Provider = "openai"; os.Getenv("DK_UI_HARNESS_AI") == "none" {
+		cfg.AI.Provider = ""
+		provider = ai.New
+	}
 	facts := collect.Facts{
 		Host:  collect.Host{Hostname: "web", Kernel: "Linux"},
 		Users: []collect.User{{Name: "root", UID: 0, Shell: "/bin/bash"}, {Name: "deploy", UID: 1000, Shell: "/bin/bash"}},
@@ -120,7 +128,7 @@ func TestHarness(t *testing.T) {
 		Scan: func(ctx context.Context, _ *config.Config, dest string, o scan.Options) (*scan.Result, error) {
 			return scan.Process(ctx, o.Store, scan.Meta{Target: dest, StartedAt: time.Now()}, facts, nil)
 		},
-		Provider: func(config.AI) (ai.Provider, error) { return harnessAI{}, nil },
+		Provider: provider,
 		FollowUp: harnessFollowUp,
 	})
 	if err != nil {

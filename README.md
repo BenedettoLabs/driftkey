@@ -395,7 +395,8 @@ answers from the records of that incident or host only and shows which ones it u
 read-only follow-up check would settle it, you can propose it from there, and it waits for your
 approval like any other. Your own assistant does the same with `get_case_records`,
 `save_case_answer` and `propose_checks`. The answer can be wrong, and a job called "backup" is
-not proof of one.
+not proof of one. A small model on your own computer often gets these wrong: in our test with
+made-up cases (`lab/assist`), llama3.1 8B answered 12 of 20 correctly. Go by the records shown.
 
 ### Ask your fleet
 
@@ -466,9 +467,10 @@ driftkey hunt --file report.txt     # --file - reads standard input; --no-ai, --
 Driftkey looks for the addresses, SHA-256 hashes, SSH key fingerprints, paths and file names
 in the text, as a sweep does. With AI (built in, or your own assistant with `hunt_report`), the
 behaviour the report describes also becomes searches of the stored scans. You see each search,
-why it was chosen, and its result: **seen**, **not seen in stored scans**, **cannot be checked
-by Driftkey**, or **inconclusive** when most of your hosts lack the same thing. Names the AI adds must be in the report, word for word.
-Nothing runs on a host and no address in the report is contacted. The report is kept in
+why it was chosen, and its result: **seen**, **not seen in stored scans**, **not checked** (the
+records cannot show it, or the AI gave no usable search), or **inconclusive** (most of your hosts
+are alike in it, or it fits only what was there at the first scan or is marked as normal). Names
+the AI adds must be in the report, word for word. Nothing runs on a host and no address in the report is contacted. The report is kept in
 Driftkey's activity log.
 
 ### Connect any AI assistant (MCP)

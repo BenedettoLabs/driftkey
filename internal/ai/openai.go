@@ -88,7 +88,7 @@ func (p *openAI) Complete(ctx context.Context, req Request) (string, error) {
 		return "", ErrRefused
 	}
 	if ch.FinishReason == "length" {
-		return "", ErrTruncated
+		return ch.Message.Content, ErrTruncated
 	}
 	return ch.Message.Content, nil
 }
@@ -96,6 +96,13 @@ func (p *openAI) Complete(ctx context.Context, req Request) (string, error) {
 // ollama calls Ollama's native /api/chat with a larger context window.
 func (p *openAI) ollama(ctx context.Context, req Request) (string, error) {
 	base := strings.TrimSuffix(p.base, "/v1")
+	options := map[string]any{"temperature": 0, "seed": 7, "num_ctx": OllamaContext}
+	if req.MaxTokens > 0 {
+		// Without a limit, a small model that starts to repeat itself writes
+		// until the call times out. A model that thinks first spends part of
+		// the limit on that.
+		options["num_predict"] = max(req.MaxTokens, 4096)
+	}
 	body := map[string]any{
 		"model": p.model,
 		"messages": []chatMessage{
@@ -103,7 +110,7 @@ func (p *openAI) ollama(ctx context.Context, req Request) (string, error) {
 			{Role: "user", Content: req.User},
 		},
 		"stream":  false,
-		"options": map[string]any{"temperature": 0, "seed": 7, "num_ctx": OllamaContext},
+		"options": options,
 	}
 	if req.JSON {
 		body["format"] = "json"
@@ -122,7 +129,7 @@ func (p *openAI) ollama(ctx context.Context, req Request) (string, error) {
 		return "", fmt.Errorf("ollama: bad response: %w", err)
 	}
 	if out.DoneReason == "length" {
-		return "", ErrTruncated
+		return out.Message.Content, ErrTruncated
 	}
 	return out.Message.Content, nil
 }

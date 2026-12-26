@@ -118,7 +118,7 @@ func TestHuntWithAI(t *testing.T) {
 	if b[1].Status != HuntNotSeen || b[2].Status != HuntCannot || b[2].Reason == "" {
 		t.Errorf("not seen, cannot: %+v %+v", b[1], b[2])
 	}
-	if h.AIError != "" || !strings.Contains(h.Text, "web-1 talks to") || !strings.Contains(h.Headline, "3 of 4 indicators seen on 1 host; 1 of 3 behaviours fits something on your hosts, 1 cannot be checked") {
+	if h.AIError != "" || !strings.Contains(h.Text, "web-1 talks to") || !strings.Contains(h.Headline, "3 of 4 indicators seen on 1 host; 1 of 3 behaviours fits something on your hosts, 1 not checked") {
 		t.Errorf("%q %q %q", h.Headline, h.Text, h.AIError)
 	}
 	// Both prompts frame the untrusted text, and secrets are masked.
@@ -239,5 +239,22 @@ func TestHuntWithoutIsInconclusive(t *testing.T) {
 	h, err = RunHunt(ctx, st, nil, HuntRequest{Report: "It stops things.", Behaviours: []agent.Behaviour{lack("/auditd")}, By: "x"})
 	if err != nil || h.Seen() {
 		t.Errorf("an inconclusive search counts as seen: %v %+v", err, h)
+	}
+}
+
+// With nothing seen, the headline is the answer and no model is asked to
+// explain it. Words about what a report leaves out are dropped.
+func TestHuntExplainsOnlyWhatWasSeen(t *testing.T) {
+	st := caseStore(t)
+	read := `{"indicators":[],"behaviours":[{"behaviour":"Loads a kernel module","query":{"kind":"module","match":[{"field":"name","op":"equals","value":"evil"}]}}]}`
+	p := &puppet{replies: []string{read, `{"answer":"It was seen on server-1."}`}}
+	h, err := RunHunt(context.Background(), st, p, HuntRequest{Report: "They load the module evil."})
+	if err != nil || h.Text != "" || h.AIError != "" || len(p.replies) != 1 {
+		t.Errorf("%v %q %q, %d replies left", err, h.Text, h.AIError, len(p.replies))
+	}
+	p = &puppet{replies: []string{read, `{"answer":"Seen on web-1: 203.0.113.7. The report does not mention web-1."}`}}
+	h, err = RunHunt(context.Background(), st, p, HuntRequest{Report: threatReport})
+	if err != nil || !strings.Contains(h.Text, "Seen on web-1") || strings.Contains(h.Text, "does not mention") {
+		t.Errorf("%v %q %q", err, h.Text, h.AIError)
 	}
 }

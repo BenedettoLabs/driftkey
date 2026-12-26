@@ -3183,7 +3183,7 @@
   // huntCard looks for a whole threat report: the indicators in its text and,
   // with an AI, the behaviour it describes.
   var huntState = { text: '', hunt: null, report: 0, open: false, busy: false, err: '', asked: false };
-  var HUNT_STATUS = { seen: ['Seen', 'badge badge-high'], not_seen: ['Not seen in stored scans', 'chip'], inconclusive: ['Inconclusive', 'chip'], cannot_check: ['Cannot be checked by Driftkey', 'chip'] };
+  var HUNT_STATUS = { seen: ['Seen', 'badge badge-high'], not_seen: ['Not seen in stored scans', 'chip'], inconclusive: ['Inconclusive', 'chip'], cannot_check: ['Not checked', 'chip'] };
 
   function huntCard(cur) {
     var st = huntState;

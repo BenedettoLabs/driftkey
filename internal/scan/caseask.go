@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -110,7 +111,11 @@ func LoadCase(ctx context.Context, st *store.Store, incidentID, target, question
 		r.ID = fmt.Sprintf("S%d", len(c.Records)+1)
 		c.Records = append(c.Records, r)
 	}
-	c.addEvents(inc, add)
+	known, err := knownPrograms(ctx, st, inc)
+	if err != nil {
+		return nil, err
+	}
+	c.addEvents(inc, known, add)
 	if err := c.addResults(ctx, st, add); err != nil {
 		return nil, err
 	}
@@ -127,7 +132,6 @@ func LoadCase(ctx context.Context, st *store.Store, incidentID, target, question
 			add(agent.CaseRecord{Host: t, Kind: "what the host is for", Text: line(roles[t], 300)})
 		}
 	}
-	var err error
 	if c.NotChecked, err = GapsOn(ctx, st, c.Hosts, now); err != nil {
 		return nil, err
 	}
@@ -144,7 +148,7 @@ func LoadCase(ctx context.Context, st *store.Store, incidentID, target, question
 	return c, nil
 }
 
-func (c *Case) addEvents(inc incident.Incident, add func(agent.CaseRecord)) {
+func (c *Case) addEvents(inc incident.Incident, known map[string]string, add func(agent.CaseRecord)) {
 	rows := inc.Rows()
 	// The most serious first when not all fit.
 	sort.SliceStable(rows, func(i, j int) bool { return incident.Rank(rows[i].Severity) > incident.Rank(rows[j].Severity) })
@@ -157,11 +161,71 @@ func (c *Case) addEvents(inc incident.Incident, add func(agent.CaseRecord)) {
 			kind += ", no longer seen"
 		}
 		detail := pairs(r.Evidence)
+		if same := sameProgram(r.Evidence, known); same != "" {
+			detail = same + "; " + detail
+		}
 		if len(r.Hosts) > 1 {
 			detail = "on " + strings.Join(r.Hosts[:min(len(r.Hosts), 10)], ", ") + "; " + detail
 		}
 		add(agent.CaseRecord{Host: r.Target, Kind: kind, Time: r.Seen.UTC(), Text: line(r.Title, 300), Detail: clipText(detail, 1200)})
 	}
+}
+
+// plainCommand is a command that only starts one program file. With anything
+// a shell would act on, or a comment, the program in front could be cover.
+var (
+	plainCommand = regexp.MustCompile(`^(/[\w@%+.,/-]+)(\s[\w@%+.,:=/ -]*)?$`)
+	commonFolder = regexp.MustCompile(`^(/usr)?/s?bin/|^/dev/|^/proc/|^/tmp/|^/var/tmp/|/\.`)
+)
+
+// knownPrograms maps the program files that accepted jobs on the case's hosts
+// run to a short name of one of those jobs. "Is this ours?" often turns
+// on it, and it is a fact, so no AI has to find it.
+func knownPrograms(ctx context.Context, st *store.Store, inc incident.Incident) (map[string]string, error) {
+	inCase := map[string]bool{}
+	for _, e := range inc.Members() {
+		inCase[e.Target+"\x00"+e.ItemKind+"\x00"+e.ItemKey] = true
+	}
+	out := map[string]string{}
+	for _, target := range inc.Hosts[:min(len(inc.Hosts), maxCaseHosts)] {
+		h, err := st.HostByTarget(ctx, target)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		items, err := st.Baseline(ctx, h.ID, store.StatusAccepted, baseline.KindCron)
+		if err != nil {
+			return nil, err
+		}
+		for _, it := range items {
+			if inCase[target+"\x00"+it.Kind+"\x00"+it.Key] {
+				continue
+			}
+			var data map[string]string
+			_ = json.Unmarshal(it.Data, &data)
+			if p := program(data); p != "" && out[p] == "" {
+				out[p] = changeNoun[it.Kind] + " " + line(it.Label, 160) + " on " + target
+			}
+		}
+	}
+	return out, nil
+}
+
+func program(data map[string]string) string {
+	m := plainCommand.FindStringSubmatch(strings.TrimSpace(data["command"]))
+	if m == nil || commonFolder.MatchString(m[1]) {
+		return ""
+	}
+	return m[1]
+}
+
+func sameProgram(evidence, known map[string]string) string {
+	if p := program(evidence); p != "" && known[p] != "" {
+		return agent.SameProgram + known[p]
+	}
+	return ""
 }
 
 func pairs(m map[string]string) string {

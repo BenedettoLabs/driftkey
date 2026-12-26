@@ -335,6 +335,15 @@ func (q *Query) matches(r Row, groups []string) bool {
 					vals = append(vals, v)
 				}
 			}
+		case m.Field == "exec_start":
+			// All that a unit runs: what comes before and after its main
+			// command counts, and so does a drop-in file's.
+			vals = append(vals, r.Data["exec_start"], r.Data["commands"])
+			for _, c := range strings.Split(r.Data["commands"], "; ") {
+				if _, v, ok := strings.Cut(c, "="); ok {
+					vals = append(vals, v)
+				}
+			}
 		case m.Field == "group" && r.Kind == KindHost:
 			vals = groups
 		default:

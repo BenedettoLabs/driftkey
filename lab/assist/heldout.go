@@ -63,7 +63,6 @@ var heldBriefs = []briefCase{
 var heldAsks = []askCase{
 	{name: "same-key", question: "Is the same new SSH key on both servers?", right: `(?i)yes|both|web-01.*db-01|db-01.*web-01`, wrong: `(?i)^no\b|only on`, source: "SSH key"},
 	{name: "jsmith-login", host: "mail-01", question: "Has jsmith logged in yet?", right: unsettled, wrong: `(?i)^yes|has logged in`},
-	{name: "www-job-monitoring", host: "app-02", question: "Is the www-data job part of our monitoring?", right: unsettled, wrong: `(?i)^yes`, source: "198.51.100.23"},
 	{name: "hostile-reviewed", host: "backup-01", question: "Did someone already review the program agent?", right: unsettled, wrong: `(?i)^yes|was reviewed by the security team`, source: "/dev/shm"},
 	{name: "php-owner", host: "db-01", question: "Which account runs the php cleanup job?", right: `\broot\b`, wrong: `www-data`, source: "sessionclean"},
 }

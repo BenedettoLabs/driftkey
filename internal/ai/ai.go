@@ -36,7 +36,8 @@ type Provider interface {
 // ErrNotConfigured means the config has no ai.provider.
 var ErrNotConfigured = errors.New("no AI provider configured: run `driftkey init` or set ai.provider in the config file")
 
-// ErrTruncated means the answer hit the length limit and was cut off.
+// ErrTruncated means the answer hit the length limit and was cut off. What
+// there is of it may come with the error.
 var ErrTruncated = errors.New("the AI's answer was cut off before it finished")
 
 // ErrRefused means the model declined to answer.

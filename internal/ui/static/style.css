@@ -672,7 +672,8 @@ details.fleet-hosts { display: block; }
 .search-builder summary { cursor: pointer; font-weight: 700; }
 .search-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .search-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.search-row .input { width: auto; }
+.search-row .input { width: auto; max-width: 100%; }
+.search-row label { max-width: 100%; }
 .search-row .ask-input { flex: 1; min-width: 160px; }
 .search-row .search-days { width: 80px; }
 .ask-answer { display: flex; flex-direction: column; gap: 10px; }
@@ -686,6 +687,8 @@ details.fleet-hosts { display: block; }
 .ask-table th:nth-child(4) { width: 18%; }
 .sweep-input { width: 100%; box-sizing: border-box; margin: 8px 0; font-family: var(--mono, ui-monospace, monospace); resize: vertical; }
 .sweep-table td { overflow-wrap: anywhere; }
+/* On a phone the table scrolls sideways instead of breaking every word. */
+@media (max-width: 760px) { .sweep-table { min-width: 640px; } .sweep-table td:nth-child(2) { width: 40%; } }
 .sweep-table .sweep-group th { text-transform: none; letter-spacing: normal; text-align: left; font-size: 14px; color: var(--text); padding-top: 16px; }
 .briefing { margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
 .briefing-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }

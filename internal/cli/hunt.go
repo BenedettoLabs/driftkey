@@ -84,7 +84,7 @@ func newHuntCmd(g *globalOpts) *cobra.Command {
 	return cmd
 }
 
-var huntStatus = map[string]string{scan.HuntSeen: "Seen", scan.HuntNotSeen: "Not seen in stored scans", scan.HuntUnclear: "Inconclusive", scan.HuntCannot: "Cannot be checked by Driftkey"}
+var huntStatus = map[string]string{scan.HuntSeen: "Seen", scan.HuntNotSeen: "Not seen in stored scans", scan.HuntUnclear: "Inconclusive", scan.HuntCannot: "Not checked"}
 
 func printHunt(out io.Writer, h *scan.Hunt) {
 	fmt.Fprintf(out, "%s\n", oneLine(h.Headline))
