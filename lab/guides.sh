@@ -99,6 +99,7 @@ make -C "$ROOT" -s build
 root setup
 scan > "$tmp/clean.json" || { echo "scan failed" >&2; exit 1; }
 driftkey baseline accept "lima-$vm" >/dev/null
+cron="$(on_vm 'if rpm -q cronie >/dev/null 2>&1; then echo cronie; else echo cron; fi')" # the package of the cron service
 failed=0
 
 run_case() { # <case> <check> <text> <steps to leave out, as a pattern>
@@ -121,7 +122,7 @@ run_case() { # <case> <check> <text> <steps to leave out, as a pattern>
       if [[ "$cmd" == "sudo kill -9 PID" ]]; then cmd="sudo kill -9 $pids"; else cmd="${cmd//PID/${pids%% *}}"; fi
     fi
     cmd="${cmd//ADDRESS/127.0.0.2}"
-    case $name in packaged-unit) cmd="${cmd//PACKAGE/cron}" ;; *) cmd="${cmd//PACKAGE/logrotate}" ;; esac
+    case $name in packaged-unit) cmd="${cmd//PACKAGE/$cron}" ;; *) cmd="${cmd//PACKAGE/logrotate}" ;; esac
     cmd="${cmd//dnf reinstall/dnf -y reinstall}" # nobody is there to say yes
     rc=0; out="$(on_vm "export EDITOR=/usr/local/bin/dk-edit; $cmd" 2>&1)" || rc=$?
     say "\$ $cmd"; [[ -z "$verbose" ]] || { sed 's/^/      /' <<<"$out" | head -n 12; echo "      (exit $rc)"; }
