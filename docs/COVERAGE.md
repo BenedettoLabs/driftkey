@@ -1,14 +1,14 @@
 # Driftkey coverage
 
 What Driftkey has been run against, what it is written to handle, and what it
-misses. Last updated 2026-12-22.
+misses. Last updated 2026-12-26. What the tests found is in [RESULTS.md](RESULTS.md).
 
 ## Distributions
 
 **Tested** means a clean first scan ran with no collector errors and the lab attack
 scenarios that existed at the time (at least eleven) were detected, on a minimal cloud
-image unless noted. All 18 of today's scenarios were run on Ubuntu 26.04, and the 17
-that do not need systemd on Alpine; the others have not been repeated since. **Not tested**
+image unless noted. Today's scenarios (33, and 4 for Kubernetes) were run on Ubuntu 26.04, Rocky Linux 9.9,
+Debian 12 and Alpine, each with those that apply there; the others have not been repeated since. **Not tested**
 means Driftkey has code for that family's paths and tools but has not been run
 there, so treat results with caution. Tests were on arm64 unless noted.
 
@@ -47,14 +47,16 @@ FreeBSD, macOS and Windows targets are not supported.
 | System cron (`/etc/crontab`, `/etc/cron.d`) | Yes | Yes | Yes | n/a | Code |
 | User crontabs | Yes | Yes | Yes | Yes | Code |
 | systemd services and timers | Yes | Yes | Yes | n/a | Code |
-| systemd drop-ins and generators | Yes | Code | Code | n/a | Code |
+| systemd drop-ins and generators | Yes | Yes (Rocky) | Code | n/a | Yes (Debian 12) |
 | systemd socket and path units, all `Exec` lines, packaged units' commands, `/etc` and `/usr/lib` user folders | Code | Code | Code | n/a | Code |
 | Init scripts (`/etc/init.d`, content hash only) | n/a | n/a | n/a | Yes | Code |
 | SSH `authorized_keys` | Yes | Yes | Yes | Yes | Code |
 | Startup files and sudo rules | Yes | Yes | Yes | Yes | Code |
 | Kernel modules | Yes | Yes | Yes | Yes | Code |
-| PAM rules, SSH server settings, udev rules, login message scripts, package hooks, cron script folders, `at` jobs | Code | Code | Code | Code | Code |
-| `.bash_aliases`, `.bash_logout`, `/etc/modprobe.d` | Code | Yes (Rocky) | Code | Code | Yes (Debian 12) |
+| PAM rules, SSH server settings, udev rules, cron script folders | Yes | Yes (Rocky) | Code | Yes | Yes (Debian 12) |
+| Login message scripts, package hooks, `at` jobs | Code | Code | Code | Code | Code |
+| `.bash_aliases`, `/etc/modprobe.d` | Yes | Yes (Rocky) | Code | Yes | Yes (Debian 12) |
+| `.bash_logout` | Code | Yes (Rocky) | Code | Code | Yes (Debian 12) |
 | SSH login scripts (`/etc/ssh/sshrc`, `~/.ssh/rc`), `/etc/modules-load.d` | Code | Code | Code | Code | Code |
 | Set-user-ID programs | Yes | Yes | Yes | Yes | Code |
 

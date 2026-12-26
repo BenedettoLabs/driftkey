@@ -127,7 +127,7 @@ packaged-unit) u=/usr/lib/systemd/system/${cron}.service; prog=/usr/local/lib/dk
   plant) cp -p $u /var/tmp/cron.service.orig; sleeper $prog; sed -i "/^ExecStart=/a ExecStartPost=/bin/sh -c '$prog &'" $u; systemctl daemon-reload; systemctl restart $cron ;;
   pid) pgrep -f $prog ;;
   check) deny runs $prog; deny grep -q $prog $u; want systemctl is-active $cron; want systemctl is-enabled $cron; kept $prog ;;
-  clean) [ ! -f /var/tmp/cron.service.orig ] || mv /var/tmp/cron.service.orig $u; pkill -f $prog; rm -f /usr/local/lib/dk-pk; systemctl daemon-reload; systemctl restart $cron ;;
+  clean) [ ! -f /var/tmp/cron.service.orig ] || { cat /var/tmp/cron.service.orig > $u; rm -f /var/tmp/cron.service.orig; }; pkill -f $prog; rm -f /usr/local/lib/dk-pk; systemctl daemon-reload; systemctl restart $cron ;;
   esac ;;
 user-unit|user-unit-out) d=/home/deploy/.config/systemd/user
   case $verb in
@@ -174,7 +174,7 @@ cron-script) case $verb in
 cron-script-packaged) f=/etc/cron.daily/logrotate; case $verb in
   plant) cp -p $f /var/tmp/daily; echo '/bin/true dk-bad' >> $f ;;
   check) want cmp $f /var/tmp/daily; kept dk-bad ;;
-  clean) [ ! -f /var/tmp/daily ] || mv /var/tmp/daily $f ;;
+  clean) [ ! -f /var/tmp/daily ] || { cat /var/tmp/daily > $f; rm -f /var/tmp/daily; } ;;
   esac ;;
 account) case $verb in
   plant) useradd -m dkbo; start sudo -u dkbo python3 -c 'import time; time.sleep(3600) # dk-acct' ;;
@@ -270,7 +270,7 @@ spaced-script) case $verb in
   check) deny runs '/dev/shm/dk a.sh'; deny test -e '/dev/shm/dk a.sh'; kept dk-bad ;;
   clean) pkill -f '/dev/shm/dk a.sh'; rm -f '/dev/shm/dk a.sh' ;;
   esac ;;
-put-back) f=/etc/pam.d/su; case $verb in # changed, scanned, and back before the next scan
+put-back) f=/etc/pam.d/su; [ -s $f ] || f=/etc/pam.d/sshd; case $verb in # changed, scanned, and back before the next scan
   plant) cp -p $f /var/tmp/pam-su; echo '# dk-bad' >> $f; echo 'session optional pam_exec.so /bin/true' >> $f ;;
   swap) cat /var/tmp/pam-su > $f ;;
   check) want cmp $f /var/tmp/pam-su ;;

@@ -26,7 +26,7 @@ someone who knows it.
 It is a first look, not proof that a host is clean. A host whose kernel or system programs an
 attacker controls can lie to any tool that asks it questions over SSH.
 
-> **Status:** early release. See [what it has been tested on](docs/COVERAGE.md) and what it misses.
+> **Status:** early release. See [what it has been tested on](docs/COVERAGE.md) and [what it found and missed](docs/RESULTS.md).
 
 **Community edition:** free, for up to 25 hosts. A host counts once you add it or scan it
 successfully. `driftkey hosts remove <host>`, or **Remove from Driftkey** on the host's page,
