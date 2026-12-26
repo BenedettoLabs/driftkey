@@ -28,6 +28,9 @@ var (
 		"zebra", "ospfd", "ospf6d", "bgpd", "pimd", "eigrpd", "isisd", "bird", "bird6", "charon", "charon-systemd", "pluto",
 		"suricata", "Suricata-Main", "snort", "zeek", "packetbeat", "ntopng", "nprobe", "softflowd", "pmacctd", "dockerd", "netavark", "tailscaled",
 		"ping", "ping4", "ping6", "fping", "fping6", "arping", "arp-scan", "traceroute", "tracepath", "mtr", "mtr-packet", "busybox")
+	// pingers need raw sockets for the answers to what they send, never a
+	// copy of all traffic.
+	pingers = set("ping", "ping4", "ping6", "fping", "fping6", "traceroute", "tracepath", "mtr", "mtr-packet")
 	// packetTools show or send traffic for a person, who may be an intruder.
 	packetTools = set("tcpdump", "tshark", "dumpcap", "wireshark", "ngrep", "tcpflow", "ettercap", "bettercap", "dsniff", "iftop", "iptraf-ng", "nethogs",
 		"knockd", "fwknopd", "nmap", "masscan", "zmap", "hping3")
@@ -198,6 +201,8 @@ func (packetSocket) rate(s collect.PacketSocket, p collect.Process, sees string,
 	switch {
 	case exe != s.Exe && !s.Replaced:
 		return Medium, "The file of this program was deleted after it started. An update may have removed it."
+	case pingers[name] && s.Kind == "packet":
+		return Medium, "It has the name of a tool that sends test packets, but those never need a copy of all traffic. Find out what it really is."
 	case packetDaemons[name] && (system || s.OtherRoot):
 		return "", ""
 	case packetTools[name] && (system || s.OtherRoot):

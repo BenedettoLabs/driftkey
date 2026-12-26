@@ -1,0 +1,2 @@
+a sleep program of its own
+case "$(basename "$(readlink -f "$(command -v sleep)")")" in sleep|gnusleep) ;; *) exit 1;; esac

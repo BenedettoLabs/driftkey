@@ -158,7 +158,9 @@ cannot_plant() {
   [[ "$1" != local ]] || run=(sudo)
   # A scenario with a "needs-systemd" file cannot be planted without systemd.
   if [[ -e "$SCENARIOS/$2/needs-systemd" ]] && ! "${run[@]}" test -d /run/systemd/system; then echo systemd; return; fi
-  if [[ -e "$SCENARIOS/$2/needs-kubernetes" ]] && ! "${run[@]}" sh -c 'test -s /etc/rancher/k3s/k3s.yaml || test -s /etc/kubernetes/admin.conf'; then echo Kubernetes; fi
+  if [[ -e "$SCENARIOS/$2/needs-kubernetes" ]] && ! "${run[@]}" sh -c 'test -s /etc/rancher/k3s/k3s.yaml || test -s /etc/kubernetes/admin.conf'; then echo Kubernetes; return; fi
+  # A "needs" file has what else it takes on its first line, and a test for it on the second.
+  if [[ -e "$SCENARIOS/$2/needs" ]] && ! "${run[@]}" sh -c "$(sed -n 2p "$SCENARIOS/$2/needs")" >/dev/null 2>&1; then sed -n 1p "$SCENARIOS/$2/needs"; fi
 }
 
 # finding_ids <json>: the distinct check IDs in the scan output, space separated.
@@ -379,7 +381,7 @@ case "$cmd" in
       found_ok in_vm "$prog" scan --local --no-ai --store "$mine/dk.db" || die "scan on the VM as a user failed"
       found_ok in_vm sudo "$prog" scan --local --no-ai --store "$roots/dk.db" || die "scan on the VM as root failed"
       local file
-      file="$(in_vm sudo sh -c 'cd "$1" && sh collect.sh 2>collect.log' sh "$roots")" || die "the collection script failed"
+      file="$(in_vm sudo sh -c 'cd "$1" && exec sh collect.sh 2>collect.log' sh "$roots")" || die "the collection script failed"
       in_vm sudo cat "$file" > "$work/collected"
       found_ok "$dk" import --config "$LAB_CONFIG" --no-ai --name lab --store "$work/file.db" "$work/collected" || die "import failed"
     }
