@@ -15,7 +15,7 @@ func TestLockedFilesGuide(t *testing.T) {
 		t.Error(c)
 	}
 	// Root must not follow a folder that was swapped for a link.
-	if c := commands(t, "S10", map[string]string{"path": "/tmp/.x/a"}); !strings.Contains(c, `if [ "$(sudo readlink -f /tmp/.x)" = /tmp/.x ]; then sudo chattr -ia /tmp/.x/a;`) {
+	if c := commands(t, "S10", map[string]string{"path": "/tmp/.x/a"}); !strings.Contains(c, `d=$(sudo readlink -f /tmp/.x); if [ "$d" = /tmp/.x ]; then sudo chattr -ia /tmp/.x/a;`) {
 		t.Error(c)
 	}
 }
