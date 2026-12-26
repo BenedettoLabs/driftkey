@@ -160,7 +160,7 @@ func (m *matcher) scan(s string, hit func(int)) {
 			}
 			w := s[start:end]
 			start = -1
-			if i, ok := m.paths[w]; ok {
+			if i, ok := m.paths[w[glued(w):]]; ok {
 				hit(i)
 			}
 			m.name(w[strings.LastIndexByte(w, '/')+1:], hit)
@@ -249,8 +249,23 @@ func runs(s string, in func(byte) bool, fn func(a, b int)) {
 	}
 }
 
+// glued returns how many bytes before the path in a word belong to what
+// uses the path: the signs systemd allows before a command ("-/x", "+/x"),
+// the start of a script ("#!/x"), or an option of one letter ("-o/x").
+// Anything else, such as "./x" or "$HOME/x", is another path.
+func glued(w string) int {
+	i := strings.IndexByte(w, '/')
+	if i <= 0 {
+		return 0
+	}
+	if i == 2 && w[0] == '-' && wordByte(w, 1) || strings.Trim(w[:i], "-@+!#") == "" {
+		return i
+	}
+	return 0
+}
+
 // containsWhole reports whether p is in s with a word break, or an end of s,
-// on both sides.
+// on both sides. The start may have something glued to it.
 func containsWhole(s, p string) bool {
 	for from := 0; ; {
 		i := strings.Index(s[from:], p)
@@ -259,7 +274,11 @@ func containsWhole(s, p string) bool {
 		}
 		a := from + i
 		b := a + len(p)
-		if (a == 0 || isBreak(rune(s[a-1]))) && (b == len(s) || isBreak(rune(s[b]))) {
+		word := a // where the word that p starts in begins
+		for word > 0 && a-word < 8 && !isBreak(rune(s[word-1])) {
+			word--
+		}
+		if (word == a || (word == 0 || isBreak(rune(s[word-1]))) && glued(s[word:b]) == a-word) && (b == len(s) || isBreak(rune(s[b]))) {
 			return true
 		}
 		from = a + 1
