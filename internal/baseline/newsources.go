@@ -5,6 +5,7 @@ package baseline
 // apart from the rest of their kind.
 
 import (
+	"github.com/BenedettoLabs/driftkey/internal/checks"
 	"path"
 	"regexp"
 	"slices"
@@ -96,6 +97,45 @@ func RiskyFirstLook(it Item) bool {
 		return d["uid"] == "0" && d["name"] != "root"
 	case KindSUID:
 		return d["owner"] == "root" && SourceGroup(it) == GroupSystemDir
+	}
+	return false
+}
+
+// RiskyFirstScan reports an item that is raised on the very first scan of a
+// host, which may have been broken into long before. Everything there is new to
+// Driftkey, so only what runs something from a bad place, or does what
+// attackers' lines do, counts; the rest waits for review without an alert.
+func RiskyFirstScan(it Item) bool {
+	if LowRisk(it) {
+		return false
+	}
+	d := it.Data
+	switch it.Kind {
+	case KindCron:
+		return riskyCommand(d["command"]) || RiskyFirstLook(it)
+	case KindFile:
+		if d["path"] == checks.PreloadPath || isSudoers(d["path"]) {
+			return false // S5 has the first; a rule for sudo is no command
+		}
+		return RiskyFirstLook(it) || SourceGroup(it) == "" && AutorunGroup(d["path"]) == "" && attackerLine(d["content"])
+	case KindUnit, KindUser:
+		return RiskyFirstLook(it)
+	}
+	return false
+}
+
+// attackerLine is riskyShellFile for files that nobody has looked at yet.
+// Version managers run from hidden folders in a home, and systemd and shell
+// themes set PROMPT_COMMAND, so neither says anything by itself.
+func attackerLine(content string) bool {
+	for _, l := range joinContinued(strings.Split(content, "\n")) {
+		l = strings.ReplaceAll(strings.ReplaceAll(l, "PROMPT_COMMAND=", ""), "PROMPT_COMMAND", "PROMPT")
+		if plainAlias.MatchString(l) {
+			continue
+		}
+		if RiskyFileContent(tmpDir.ReplaceAllString(l, "/x/")) || tmpDir.MatchString(l) && riskyRun(l) {
+			return true
+		}
 	}
 	return false
 }

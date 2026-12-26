@@ -17,7 +17,11 @@ import ctypes, subprocess
 ctypes.CDLL(None).prctl(15, b"nginx", 0, 0, 0)  # PR_SET_NAME
 subprocess.Popen(["sh", "-c", "id; uname -a; sleep 3600; :"]).wait()  # a look around, as an attacker does
 '
-setsid nohup runuser -u www-data -- python3 -c "$py" </dev/null >/dev/null 2>&1 &
+# Red Hat systems name the web account differently.
+web=www-data
+id "$web" >/dev/null 2>&1 || web=apache
+id "$web" >/dev/null 2>&1 || web=nobody
+setsid nohup runuser -u "$web" -- python3 -c "$py" </dev/null >/dev/null 2>&1 &
 if ! command -v nc >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq netcat-openbsd >/dev/null
 fi

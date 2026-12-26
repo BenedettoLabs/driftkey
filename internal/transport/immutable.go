@@ -26,8 +26,10 @@ if command -v timeout >/dev/null 2>&1; then W="timeout 5"; fi
 # look depth path...
 look() {
   n=$1; shift
-  $W find -H "$@" -maxdepth "$n" \( -type f -o -type d \) \
-    \( -path "*$N*" -exec sh -c "lsattr -d \"\$1\" | head -n 1" x {} \; -o -exec lsattr -d {} + \) 2>/dev/null
+  # Two runs: BusyBox leaves out files when "+" comes after "-o".
+  $W find -H "$@" -maxdepth "$n" \( -type f -o -type d \) ! -path "*$N*" -exec lsattr -d {} + 2>/dev/null
+  if [ $? = 124 ]; then printf "#CAP time\n"; fi
+  $W find -H "$@" -maxdepth "$n" \( -type f -o -type d \) -path "*$N*" -exec sh -c "lsattr -d \"\$1\" | head -n 1" x {} \; 2>/dev/null
   if [ $? = 124 ]; then printf "#CAP time\n"; fi
 }
 prog=$(cat <<"AWK"

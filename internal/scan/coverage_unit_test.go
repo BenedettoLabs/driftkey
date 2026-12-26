@@ -74,9 +74,14 @@ func TestRiskyItemRaisedOnFirstLook(t *testing.T) {
 			t.Errorf("finding = %+v", f)
 		}
 	}
-	// On a new host the same items wait for review without drift alerts.
+	// On a new host they are raised too: it may have been broken into before.
 	p = planScan(nil, current, nil, true, map[string]bool{}, scanView{})
-	if len(p.findings) != 0 || p.added-p.autoAccepted != 2 || p.added != 4 {
+	for _, f := range p.findings {
+		if !strings.HasPrefix(f.Title, "Found on the first scan") || f.BaselineStatus != store.FindingSuspect {
+			t.Errorf("finding = %+v", f)
+		}
+	}
+	if len(p.findings) != 2 || p.added-p.autoAccepted != 2 || p.added != 4 {
 		t.Errorf("first scan: %d findings, %d of %d accepted", len(p.findings), p.autoAccepted, p.added)
 	}
 }

@@ -315,8 +315,8 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		// A high or critical drift (a new cron job, account, SSH key...)
 		// starts suspicious so no bulk accept can wave it into the baseline.
 		// A risky item is raised even the first time Driftkey looks where
-		// it is, unless the whole host is new.
-		report := !first || !deep && baseline.RiskyFirstLook(it)
+		// it is. On a new host only the clearly dangerous ones are.
+		report := !first || !deep && baseline.RiskyFirstLook(it) || deep && baseline.RiskyFirstScan(it)
 		if autoAccept && st == store.StatusPending && baseline.StockCopy(it, stockFor(it)) {
 			st, report = store.StatusAccepted, false
 			p.autoAccepted++
@@ -333,6 +333,8 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 		p.added++
 		if report && addDrift(it, nil, st) {
 			switch {
+			case deep:
+				seenOnFirstScan(&drift[len(drift)-1])
 			case first:
 				seenOnFirstLook(&drift[len(drift)-1])
 			case view.unfinished[coverageLabel(it)]:
@@ -529,6 +531,12 @@ func unitMoved(old, cur baseline.Item) bool {
 func seenOnFirstLook(f *checks.Finding) {
 	f.Title = "Found on the first look here: " + strings.TrimPrefix(f.Title, "New ")
 	f.Detail += " Driftkey did not look here in earlier scans, so it cannot say when this appeared."
+}
+
+// seenOnFirstScan does the same for the first scan of a host.
+func seenOnFirstScan(f *checks.Finding) {
+	f.Title = "Found on the first scan: " + strings.TrimPrefix(f.Title, "New ")
+	f.Detail += " This was the first scan of this host, so Driftkey cannot say when it appeared. An intruder may have been here before that."
 }
 
 // seenPutBack rewords the finding of an item that is again what was accepted.
