@@ -56,7 +56,10 @@ $made = @(Get-ChildItem $folder -Filter 'driftkey-*')
 Write-Host "DEFENDER collection script: exit $ended, $($made.Count) file, $($made[0].Length) bytes"
 if ($ended -ne 0 -or $made.Count -ne 1) { $bad += "collection script with Defender on: $($said -join ' | ')" }
 Start-Sleep 5
-$found = @(Get-WinEvent -FilterHashtable @{LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1006, 1015, 1116, 1117, 1121; StartTime = $began } -ErrorAction SilentlyContinue | Where-Object Message -notmatch 'AMSI_Test|MpTest|Temp\\provjobd\.exe\d+\s')
+$all = @(Get-WinEvent -FilterHashtable @{LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1006, 1015, 1116, 1117, 1121; StartTime = $began } -ErrorAction SilentlyContinue | Where-Object Message -notmatch 'AMSI_Test|MpTest')
+$ours = 'Temp\\provjobd\.exe\d+\s'
+$found = @($all | Where-Object Message -notmatch $ours)
+Write-Host "DEFENDER objected to GitHub's helper $($all.Count - $found.Count) times"
 Write-Host "DEFENDER objected $($found.Count) times"
 Write-Host "DEFENDER GitHub's helper still runs: $(@(Get-Process -Name 'provjobd*' -ErrorAction SilentlyContinue).Count) of $($helper.Count)"
 foreach ($e in $found) { $bad += "Defender objected: $($e.Message -replace '\s+', ' ')" }
