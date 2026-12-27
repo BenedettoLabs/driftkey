@@ -29,6 +29,24 @@ function Account([string]$Name, [string]$Group) {
 }
 Account 'dkadmin' 'S-1-5-32-544'
 Account 'dkuser' 'S-1-5-32-580'
+# ---- the setup scripts, each run twice ----
+$bad = @()
+$key = Join-Path $work 'key'
+ssh-keygen -q -t ed25519 -N '' -f $key
+if ($LASTEXITCODE -ne 0) { throw 'no key was made' }
+function Setup([string]$Name, [string[]]$Flags) {
+    $f = Join-Path $work "$Name.ps1"
+    [IO.File]::WriteAllText($f, ((& $dk setup --from 127.0.0.1 --user $Name @Flags) -join "`r`n") + "`r`n")
+    foreach ($i in 1, 2) { $said = powershell.exe -NoProfile -ExecutionPolicy Bypass -File $f 2>&1; $ended = $LASTEXITCODE }
+    if ($ended -ne 0) { $script:bad += "setup script ${Name}: $($said -join ' | ')" }
+    $said
+}
+Setup 'dksetssh' '--windows', '--key', "$key.pub" | ForEach-Object { Write-Host "WINRM setup over SSH: $_" }
+$said = Setup 'dksetrm' '--winrm'
+$p = "$($said | Where-Object { $_ -match '^  Dk1!' })".Trim()
+if ($p) { Write-Host "::add-mask::$p"; [IO.File]::WriteAllText("$HOME\dk-dksetrm", "$p`n") } else { $bad += 'the setup script showed no password' }
+$said | Where-Object { $_ -notmatch 'Dk1!' } | ForEach-Object { Write-Host "WINRM setup over WinRM: $_" }
+
 [IO.File]::WriteAllText("$HOME\dk-wrong", "not-the-password`n")
 
 $db = Join-Path $work 'winrm.db'
@@ -36,11 +54,12 @@ $db = Join-Path $work 'winrm.db'
     'http-admin,127.0.0.1,dkadmin,~/dk-dkadmin,winrm-http'
     'https-admin,127.0.0.1,.\dkadmin,~/dk-dkadmin,winrm'
     'https-user,127.0.0.1,dkuser,~/dk-dkuser,winrm'
+    'setup-winrm,127.0.0.1,dksetrm,~/dk-dksetrm,winrm'
+    "setup-ssh,127.0.0.1,dksetssh,$('~/' + [IO.Path]::GetRelativePath($HOME, $key).Replace('\','/')),ssh"
     'http-wrong,127.0.0.1,dkadmin,~/dk-wrong,winrm-http') | Set-Content "$work\hosts.csv" -Encoding ascii
 & $dk hosts import "$work\hosts.csv" --store $db | Out-Host
 
-$bad = @()
-foreach ($h in 'http-admin', 'https-admin', 'https-user', 'http-wrong') {
+foreach ($h in 'http-admin', 'https-admin', 'https-user', 'setup-winrm', 'setup-ssh', 'http-wrong') {
     $from = Get-Date
     $text = & $dk scan $h --no-ai --accept-new-host-keys --store $db --format json 2>"$work\err.txt"
     $code = $LASTEXITCODE
@@ -61,7 +80,8 @@ foreach ($h in 'http-admin', 'https-admin', 'https-user', 'http-wrong') {
     $r.findings | ForEach-Object { Write-Host "WINRM     $($_.check_id) $($_.severity) $($_.title)" }
     if (Select-String -Path "$work\err.txt" -Pattern '.' -Quiet) { Get-Content "$work\err.txt" | ForEach-Object { Write-Host "WINRM     said: $_" } }
 }
-foreach ($n in 'dkadmin', 'dkuser') { Remove-LocalUser $n }
-Remove-Item "$HOME\dk-dkadmin", "$HOME\dk-dkuser", "$HOME\dk-wrong"
+foreach ($n in 'dkadmin', 'dkuser', 'dksetssh', 'dksetrm') { Remove-LocalUser $n }
+Remove-Item "$HOME\dk-*", "$env:ProgramData\ssh\administrators_authorized_keys"
+Remove-NetFirewallRule -Name driftkey-winrm
 if ($bad) { $bad | ForEach-Object { Write-Host "WINRM FAIL $_" }; exit 1 }
 Write-Host 'WINRM all as expected'

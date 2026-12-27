@@ -16,7 +16,7 @@ import (
 
 func newSetupCmd() *cobra.Command {
 	var key, from, user string
-	var locked bool
+	var locked, windows, winrm bool
 	cmd := &cobra.Command{
 		Use:   "setup",
 		Short: "Print the script that prepares a host for scanning",
@@ -24,15 +24,28 @@ func newSetupCmd() *cobra.Command {
 			"Review it, then run it there as root. Driftkey itself never changes a host.\n\n" +
 			"With --locked, the host runs only the read-only scripts of this version of Driftkey as root.\n" +
 			"A stolen key then cannot change the host. Run the script there again after updating Driftkey.\n\n" +
+			"With --windows it is a PowerShell script for a Windows host, which Driftkey then reaches over SSH,\n" +
+			"or with --winrm over WinRM.\n\n" +
 			"Create a key for Driftkey first:\n  ssh-keygen -t ed25519 -f ~/.ssh/driftkey_ed25519\n  ssh-add ~/.ssh/driftkey_ed25519",
-		Example: "  driftkey setup --locked --from 192.0.2.10 > setup-target.sh\n  ssh admin@server sudo sh < setup-target.sh",
+		Example: "  driftkey setup --locked --from 192.0.2.10 > setup-target.sh\n  ssh admin@server sudo sh < setup-target.sh\n  driftkey setup --windows --from 192.0.2.10 > setup-target.ps1",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			pub, err := readPublicKey(key)
-			if err != nil {
-				return err
+			windows = windows || winrm
+			if windows && locked {
+				return errors.New("--locked is for Linux hosts")
 			}
-			script, err := inventory.SetupScript(pub, from, user, locked)
+			pub, err := "", error(nil)
+			if !winrm {
+				if pub, err = readPublicKey(key); err != nil {
+					return err
+				}
+			}
+			script := ""
+			if windows {
+				script, err = inventory.WindowsSetupScript(pub, from, user, winrm)
+			} else {
+				script, err = inventory.SetupScript(pub, from, user, locked)
+			}
 			if err != nil {
 				return err
 			}
@@ -44,6 +57,8 @@ func newSetupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&from, "from", "", "only accept the key from this address or CIDR range (recommended)")
 	cmd.Flags().StringVar(&user, "user", inventory.DefaultScanUser, "user to create")
 	cmd.Flags().BoolVar(&locked, "locked", false, "let the user run only Driftkey's own read-only scripts as root (recommended)")
+	cmd.Flags().BoolVar(&windows, "windows", false, "print the script for a Windows host")
+	cmd.Flags().BoolVar(&winrm, "winrm", false, "print the script for a Windows host reached over WinRM, with a password")
 	return cmd
 }
 

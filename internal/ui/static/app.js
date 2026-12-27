@@ -220,7 +220,7 @@
     hostForm: null,
     imp: { text: '', rows: null, good: 0 },
     collected: { file: null, name: '', err: '', busy: false, sum: '', script: '' },
-    setup: { key: '~/.ssh/driftkey_ed25519.pub', from: '', user: 'driftkey', locked: true, script: '' },
+    setup: { key: '~/.ssh/driftkey_ed25519.pub', from: '', user: 'driftkey', system: '', locked: true, script: '' },
     openSections: {},
     loaded: false,
     running: {},               // target -> true while a scan is in flight
@@ -732,34 +732,45 @@
   }
 
   function setupSection() {
-    var s = state.setup;
+    var s = state.setup, winrm = s.system === 'winrm', file = s.system ? 'setup-target.ps1' : 'setup-target.sh';
     var det = el('details', { class: 'details', open: !!state.openSections.setup }, el('summary', { text: 'Prepare a new host for scanning' }));
     det.addEventListener('toggle', function () { state.openSections.setup = det.open; });
-    det.appendChild(el('p', { class: 'hint', text: '1. On this computer, create a key used only by Driftkey and load it:' }));
-    det.appendChild(el('pre', { class: 'code-box', text: 'ssh-keygen -t ed25519 -f ~/.ssh/driftkey_ed25519\nssh-add ~/.ssh/driftkey_ed25519' }));
-    det.appendChild(el('p', { class: 'hint', text: '2. Make the setup script, review it, and run it as root on each host (by hand or with your automation). Driftkey does not change hosts itself.' }));
+    var system = el('select', { class: 'input', onchange: function (e) { s.system = e.target.value; s.script = ''; redrawHosts(); } },
+      [['', 'Linux'], ['windows', 'Windows, over SSH'], ['winrm', 'Windows, over WinRM']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    system.value = s.system;
+    det.appendChild(el('div', { class: 'field-grid' }, el('label', { class: 'field' }, el('span', { class: 'muted small', text: 'The host runs' }), system)));
+    if (!winrm) {
+      det.appendChild(el('p', { class: 'hint', text: '1. On this computer, create a key used only by Driftkey and load it:' }));
+      det.appendChild(el('pre', { class: 'code-box', text: 'ssh-keygen -t ed25519 -f ~/.ssh/driftkey_ed25519\nssh-add ~/.ssh/driftkey_ed25519' }));
+    }
+    det.appendChild(el('p', { class: 'hint', text: (winrm ? '' : '2. ') + 'Make the setup script, review it, and run it as ' + (s.system ? 'administrator' : 'root') +
+      ' on each host (by hand or with your automation). Driftkey does not change hosts itself.' }));
     det.appendChild(el('div', { class: 'field-grid' },
-      field('Public key file', s.key, '~/.ssh/driftkey_ed25519.pub', function (v) { s.key = v; }),
-      field('Only accept the key from (recommended)', s.from, 'this computer’s IP or a CIDR range', function (v) { s.from = v; }),
+      winrm ? null : field('Public key file', s.key, '~/.ssh/driftkey_ed25519.pub', function (v) { s.key = v; }),
+      field('Only accept ' + (winrm ? 'connections' : 'the key') + ' from (recommended)', s.from, 'this computer’s IP or a CIDR range', function (v) { s.from = v; }),
       field('User to create', s.user, 'driftkey', function (v) { s.user = v; }),
       el('div', { class: 'item-actions' }, el('button', { class: 'btn', type: 'button', text: 'Make script', onclick: function () {
-        api('/api/setup', { method: 'POST', body: { key: s.key, from: s.from, user: s.user, locked: s.locked } })
+        api('/api/setup', { method: 'POST', body: { key: s.key, from: s.from, user: s.user, locked: s.locked && !s.system, system: s.system } })
           .then(function (d) { s.script = d.script; redrawHosts(); }).catch(fail);
       } }))));
-    var lock = el('input', { type: 'checkbox', onchange: function () { s.locked = lock.checked; s.script = ''; redrawHosts(); } });
-    lock.checked = s.locked;
-    det.appendChild(el('label', { class: 'check' }, lock, ' Locked: the host runs only Driftkey’s own read-only scripts as root (recommended)'));
+    if (!s.system) {
+      var lock = el('input', { type: 'checkbox', onchange: function () { s.locked = lock.checked; s.script = ''; redrawHosts(); } });
+      lock.checked = s.locked;
+      det.appendChild(el('label', { class: 'check' }, lock, ' Locked: the host runs only Driftkey’s own read-only scripts as root (recommended)'));
+    }
     if (s.script) {
       det.appendChild(el('pre', { class: 'code-box', text: s.script }));
-      det.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: 'Download setup-target.sh', onclick: function () {
+      det.appendChild(el('button', { class: 'btn btn-small', type: 'button', text: 'Download ' + file, onclick: function () {
         var a = el('a', null);
-        a.href = URL.createObjectURL(new Blob([s.script], { type: 'text/x-shellscript' }));
-        a.download = 'setup-target.sh';
+        a.href = URL.createObjectURL(new Blob([s.script], { type: 'text/plain' }));
+        a.download = file;
         a.click();
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
       } }));
     }
-    det.appendChild(el('p', { class: 'hint', text: s.locked ?
+    det.appendChild(el('p', { class: 'hint', text: winrm ?
+      'The script makes an administrator account and shows its password once. Put it in a file only you can read, then add the host with “WinRM over HTTPS”.' : s.system ?
+      'The scan account is an administrator, so protect this key as you would an administrator password.' : s.locked ?
       'Whoever steals this key can read what a scan reads, but not change the host. After updating Driftkey, make the script again and run it on each host; until then, scans leave out the parts that changed.' :
       'The scan user can use sudo without a password, so protect this key as you would a root password.' }));
     return det;

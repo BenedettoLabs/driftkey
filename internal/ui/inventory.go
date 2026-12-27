@@ -210,11 +210,13 @@ func (s *Server) handleSetup(r *http.Request) (int, any) {
 		User string `json:"user"`
 		// Locked allows only Driftkey's own scripts as root.
 		Locked bool `json:"locked"`
+		// System is empty for Linux, "windows" or "winrm".
+		System string `json:"system"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		return http.StatusBadRequest, apiError(err.Error())
 	}
-	script, err := setupScript(strings.TrimSpace(req.Key), req.From, req.User, req.Locked)
+	script, err := setupScript(strings.TrimSpace(req.Key), req.From, req.User, req.System, req.Locked)
 	if err != nil {
 		return http.StatusBadRequest, apiError(err.Error())
 	}
@@ -223,7 +225,14 @@ func (s *Server) handleSetup(r *http.Request) (int, any) {
 
 // setupScript reads a public key file and builds the script around it. Only
 // *.pub files are read, and only a key found in one reaches the reply.
-func setupScript(keyPath, from, user string, locked bool) (string, error) {
+func setupScript(keyPath, from, user, system string, locked bool) (string, error) {
+	switch system {
+	case "", "windows":
+	case "winrm": // needs no key
+		return inventory.WindowsSetupScript("", from, user, true)
+	default:
+		return "", errors.New("the system must be windows, winrm or left out")
+	}
 	if !strings.HasSuffix(keyPath, ".pub") {
 		return "", errors.New("give the public key file, ending in .pub")
 	}
@@ -238,6 +247,9 @@ func setupScript(keyPath, from, user string, locked bool) (string, error) {
 	data, err := io.ReadAll(io.LimitReader(f, 16<<10))
 	if err != nil {
 		return "", errors.New("that key file cannot be read")
+	}
+	if system == "windows" {
+		return inventory.WindowsSetupScript(string(data), from, user, false)
 	}
 	return inventory.SetupScript(string(data), from, user, locked)
 }

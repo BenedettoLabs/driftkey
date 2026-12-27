@@ -33,14 +33,10 @@ func SetupScript(publicKey, from, user string, locked bool) (string, error) {
 	// Re-encoded, so nothing else in the input reaches the script.
 	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
 	options := "restrict"
-	if from = strings.ReplaceAll(from, " ", ""); from != "" {
-		for _, a := range strings.Split(from, ",") {
-			if net.ParseIP(a) == nil {
-				if _, _, err := net.ParseCIDR(a); err != nil {
-					return "", errors.New("the source address must be an IP address or CIDR range")
-				}
-			}
-		}
+	if from, err = sourceAddresses(from); err != nil {
+		return "", err
+	}
+	if from != "" {
 		options += `,from="` + from + `"`
 	}
 	access, program, rule, undo := fullAccess, removeProgram, "ALL", ""
@@ -50,6 +46,21 @@ func SetupScript(publicKey, from, user string, locked bool) (string, error) {
 	}
 	out := strings.NewReplacer("@ACCESS@", access, "@PROGRAM@", program, "@RULE@", rule, "@UNDO@", undo).Replace(setupTemplate)
 	return strings.NewReplacer("@USER@", user, "@LINE@", options+" "+line+" driftkey", "@PATH@", transport.LockedPath).Replace(out), nil
+}
+
+// sourceAddresses checks a comma separated list of addresses and ranges.
+func sourceAddresses(from string) (string, error) {
+	if from = strings.ReplaceAll(from, " ", ""); from == "" {
+		return "", nil
+	}
+	for _, a := range strings.Split(from, ",") {
+		if net.ParseIP(a) == nil {
+			if _, _, err := net.ParseCIDR(a); err != nil {
+				return "", errors.New("the source address must be an IP address or CIDR range")
+			}
+		}
+	}
+	return from, nil
 }
 
 const fullAccess = `# can use sudo without a password. Driftkey needs root to see every process,
