@@ -52,10 +52,13 @@ type bench struct {
 	tmp     string
 	until   time.Time
 	shell   string
+	// everything also repeats the tests that were answered on 2026-12-27.
+	everything bool
 
 	// Shortened in tests.
 	runs   int
 	limit  time.Duration // for one ordinary run
+	scan   time.Duration // for a whole scan
 	hang   time.Duration // when a run that reads standard input counts as stuck
 	watch  time.Duration // how long to look for left-over processes
 	settle time.Duration
@@ -64,18 +67,19 @@ type bench struct {
 func main() {
 	out := flag.String("out", "trial-results", "folder for the results")
 	budget := flag.Duration("budget", 50*time.Minute, "start no further test after this long")
+	everything := flag.Bool("all", false, "also run the tests of single commands, about 8 minutes")
 	flag.Parse()
 	if err := onRunner(runtime.GOOS, os.Getenv); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if err := start(*out, *budget); err != nil {
+	if err := start(*out, *budget, *everything); err != nil {
 		fmt.Fprintln(os.Stderr, "trial:", scrub(err.Error()))
 		os.Exit(1)
 	}
 }
 
-func start(out string, budget time.Duration) error {
+func start(out string, budget time.Duration, everything bool) error {
 	tmp, err := os.MkdirTemp("", "trial")
 	if err != nil {
 		return err
@@ -90,8 +94,8 @@ func start(out string, budget time.Duration) error {
 	}
 	user := os.Getenv("USERNAME")
 	b := &bench{
-		tool: tool, out: out, tmp: tmp, until: time.Now().Add(budget),
-		runs: 200, limit: time.Minute, hang: 20 * time.Second, watch: 30 * time.Second, settle: 3 * time.Second,
+		tool: tool, out: out, tmp: tmp, everything: everything, until: time.Now().Add(budget),
+		runs: 200, limit: time.Minute, scan: 5 * time.Minute, hang: 20 * time.Second, watch: 30 * time.Second, settle: 3 * time.Second,
 		rep: report{Image: os.Getenv("ImageOS") + " " + os.Getenv("ImageVersion"), Arch: runtime.GOARCH},
 	}
 	b.loginAs = func(user string, auth ssh.AuthMethod) (*ssh.Client, net.Conn, error) {

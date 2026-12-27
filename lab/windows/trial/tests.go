@@ -39,6 +39,10 @@ func (b *bench) all(user string, key ssh.Signer) {
 	}
 	b.test("logon events", func() (string, any, error) { return b.logonEvents(user, key) })
 
+	b.sessions()
+	if !b.everything {
+		return
+	}
 	for _, sh := range []transport.WinShell{transport.WinCmd, transport.WinPowerShell} {
 		b.shell = string(sh)
 		b.test("set default shell", func() (string, any, error) { return b.switchShell(sh) })

@@ -152,3 +152,16 @@ func hex4(s string) (uint16, bool) {
 	}
 	return v, true
 }
+
+// EncodeWindowsField writes a value the way the scripts do.
+func EncodeWindowsField(s string) string {
+	var b strings.Builder
+	for _, u := range utf16.Encode([]rune(s)) {
+		if u < ' ' || u > '~' || u == '\\' {
+			fmt.Fprintf(&b, `\u%04x`, u)
+		} else {
+			b.WriteByte(byte(u))
+		}
+	}
+	return b.String()
+}

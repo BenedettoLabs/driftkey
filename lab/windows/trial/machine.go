@@ -144,17 +144,17 @@ func field(out, name string) string {
 
 // mark is the number the next event of a log will get.
 func (b *bench) mark(log string) (uint64, error) {
-	out, err := b.tool("wevtutil", "gli", log)
+	// Counting on from the oldest record is wrong for a log that was cleared.
+	out, err := b.tool("wevtutil", "qe", log, "/c:1", "/rd:true", "/f:xml")
 	if err != nil {
 		return 0, err
 	}
-	n, err := strconv.ParseUint(field(out, "numberOfLogRecords"), 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("%s: no record count", log)
+	m := recordID.FindStringSubmatch(out)
+	if m == nil {
+		return 0, nil // empty
 	}
-	// An empty log has no oldest record.
-	oldest, _ := strconv.ParseUint(field(out, "oldestRecordNumber"), 10, 64)
-	return oldest + n, nil
+	n, err := strconv.ParseUint(m[1], 10, 64)
+	return n + 1, err
 }
 
 func (b *bench) marks() map[string]uint64 {
@@ -183,6 +183,7 @@ type growth struct {
 }
 
 var (
+	recordID  = regexp.MustCompile(`<EventRecordID>(\d+)</EventRecordID>`)
 	eventID   = regexp.MustCompile(`<EventID[^>]*>(\d+)</EventID>`)
 	eventData = regexp.MustCompile(`(?s)<Data(?: Name=['"]([^'"]*)['"])?>(.*?)</Data>`)
 )

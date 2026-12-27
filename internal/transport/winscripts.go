@@ -2,8 +2,8 @@ package transport
 
 import "strings"
 
-// The Windows collectors, in Windows PowerShell 5.1. These are first drafts:
-// lab/windows/trial runs them on throwaway machines, and no scan uses them yet.
+// The Windows collectors, in Windows PowerShell 5.1. lab/windows/trial runs them
+// on throwaway machines; no scan uses them yet. WindowsSession sends them.
 //
 // Rules, which winscripts_test.go enforces:
 //   - Every script is a constant with no runtime value in it, and only reads.
@@ -13,6 +13,10 @@ import "strings"
 //     that mode allows.
 //   - Every row comes from W with a fixed first field, so a value from the
 //     host cannot forge a row, a field or the last line.
+//   - No cmdlet from a module that Windows generates from CDXML, such as
+//     Get-NetTCPConnection, Get-ScheduledTask or Get-MpPreference: loading one
+//     writes its whole source, tens of KB, to the PowerShell log. The classes
+//     underneath hold the same, with numbers where the cmdlet shows names.
 //   - Files are opened only on local fixed drives, with -LiteralPath: opening
 //     \\server\share would make the host connect out.
 //
@@ -134,8 +138,9 @@ const winProgramsBody = `$q=@{};foreach($p in Get-CimInstance Win32_Process){if(
 	`if(L $f){$i=Get-Item -LiteralPath $f -Force;$s=Get-AuthenticodeSignature -LiteralPath $f;$h='';if($i.Length -lt 200MB){$h=(Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash};` +
 	`W 'program' $f $i.Length (T $i.LastWriteTime) $s.Status $s.SignerCertificate.Subject $s.IsOSBinary $h}else{W 'unread' $f}};`
 
-const winSocketsBody = `try{foreach($c in Get-NetTCPConnection -ErrorAction Stop){W 'tcp' $c.State $c.LocalAddress $c.LocalPort $c.RemoteAddress $c.RemotePort $c.OwningProcess (T $c.CreationTime)}}catch{X $_};` +
-	`try{foreach($c in Get-NetUDPEndpoint -ErrorAction Stop){W 'udp' $c.LocalAddress $c.LocalPort $c.OwningProcess (T $c.CreationTime)}}catch{X $_};`
+// sockets: the state is a number, 2 for listening and 5 for connected.
+const winSocketsBody = `try{foreach($c in Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -ErrorAction Stop){W 'tcp' $c.State $c.LocalAddress $c.LocalPort $c.RemoteAddress $c.RemotePort $c.OwningProcess (T $c.CreationTime)}}catch{X $_};` +
+	`try{foreach($c in Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetUDPEndpoint -ErrorAction Stop){W 'udp' $c.LocalAddress $c.LocalPort $c.OwningProcess (T $c.CreationTime)}}catch{X $_};`
 
 // users: the group is found by SID because its name depends on the language,
 // and passed by name because -SID needs a type Constrained Language Mode does
@@ -166,7 +171,8 @@ const winDriversBody = `try{foreach($s in Get-CimInstance Win32_SystemDriver -Er
 	`if($s.State -eq 'Running' -and !(O) -and (L $f)){$g=Get-AuthenticodeSignature -LiteralPath $f};` +
 	`W 'driver' $s.Name $s.State $s.StartMode $s.PathName $g.Status $g.SignerCertificate.Subject $g.IsOSBinary}}catch{X $_};if(O){W '!' 'cut'};`
 
-const winTasksBody = `try{foreach($t in Get-ScheduledTask -ErrorAction Stop){$f=$t.TaskPath+$t.TaskName;$p=$t.Principal;` +
+// tasks: state 1 is off, 3 ready and 4 running; run level 1 is highest.
+const winTasksBody = `try{foreach($t in Get-CimInstance -Namespace root/Microsoft/Windows/TaskScheduler -ClassName MSFT_ScheduledTask -ErrorAction Stop){$f=$t.TaskPath+$t.TaskName;$p=$t.Principal;` +
 	`W 'task' $f $t.State $t.Author $p.UserId $p.GroupId $p.LogonType $p.RunLevel $t.Settings.Hidden $t.Date;` +
 	`foreach($a in $t.Actions){W 'action' $f $a.CimClass.CimClassName $a.Execute $a.Arguments $a.WorkingDirectory $a.ClassId};` +
 	`foreach($g in $t.Triggers){W 'trigger' $f $g.CimClass.CimClassName $g.Enabled $g.StartBoundary $g.Repetition.Interval}}}catch{X $_};`
@@ -202,8 +208,8 @@ const winSSHLogBody = `try{foreach($e in Get-WinEvent -FilterHashtable @{LogName
 const winClearedBody = `foreach($q in @{LogName='Security';Id=1102},@{LogName='System';Id=104}){try{foreach($e in Get-WinEvent -FilterHashtable $q -MaxEvents 200 -ErrorAction Stop){` +
 	`W 'cleared' $e.LogName $e.Id (T $e.TimeCreated) $e.ProviderName $e.UserId $e.Properties[0].Value $e.Properties[1].Value $e.Properties[2].Value}}catch{X $_}};`
 
-const winProtectionBody = `try{$m=Get-MpComputerStatus -ErrorAction Stop;W 'defender' $m.AMRunningMode $m.AMServiceEnabled $m.AntivirusEnabled $m.RealTimeProtectionEnabled $m.BehaviorMonitorEnabled $m.IsTamperProtected (T $m.AntivirusSignatureLastUpdated)}catch{X $_};` +
-	`try{$m=Get-MpPreference -ErrorAction Stop;W 'preference' $m.DisableRealtimeMonitoring $m.DisableBehaviorMonitoring $m.DisableScriptScanning $m.DisableIOAVProtection;` +
+const winProtectionBody = `try{$m=Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpComputerStatus -ErrorAction Stop;W 'defender' $m.AMRunningMode $m.AMServiceEnabled $m.AntivirusEnabled $m.RealTimeProtectionEnabled $m.BehaviorMonitorEnabled $m.IsTamperProtected (T $m.AntivirusSignatureLastUpdated)}catch{X $_};` +
+	`try{$m=Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpPreference -ErrorAction Stop;W 'preference' $m.DisableRealtimeMonitoring $m.DisableBehaviorMonitoring $m.DisableScriptScanning $m.DisableIOAVProtection;` +
 	`foreach($k in 'ExclusionPath','ExclusionProcess','ExclusionExtension','ExclusionIpAddress'){foreach($x in $m.$k){W 'exclusion' $k $x}}}catch{X $_};` +
 	`foreach($a in Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct){W 'antivirus' $a.displayName $a.productState $a.pathToSignedProductExe};` +
 	`$k='HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server';W 'rdp' (Get-ItemProperty -LiteralPath $k).fDenyTSConnections (Get-ItemProperty -LiteralPath ($k+'\WinStations\RDP-Tcp')).UserAuthentication;`

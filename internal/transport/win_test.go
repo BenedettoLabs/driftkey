@@ -24,8 +24,7 @@ var winStrings = regexp.MustCompile(`'(?:[^']|'')*'`)
 var winCmdlets = []string{
 	"ForEach-Object", "Get-Acl", "Get-AuthenticodeSignature", "Get-ChildItem", "Get-CimInstance", "Get-Content",
 	"Get-Date", "Get-FileHash", "Get-Item", "Get-ItemProperty", "Get-LocalGroupMember", "Get-LocalUser",
-	"Get-MpComputerStatus", "Get-MpPreference", "Get-NetTCPConnection", "Get-NetUDPEndpoint", "Get-Process",
-	"Get-ScheduledTask", "Get-WinEvent", "Sort-Object", "Test-Path",
+	"Get-Process", "Get-WinEvent", "Sort-Object", "Test-Path",
 }
 
 // Types allowed in Constrained Language Mode that the scripts use.
@@ -224,21 +223,9 @@ func TestWindowsEncodedLine(t *testing.T) {
 	}
 }
 
-func encodeWinField(s string) string {
-	var b strings.Builder
-	for _, u := range utf16.Encode([]rune(s)) {
-		if u < ' ' || u > '~' || u == '\\' {
-			fmt.Fprintf(&b, `\u%04x`, u)
-		} else {
-			b.WriteByte(byte(u))
-		}
-	}
-	return b.String()
-}
-
 func TestParseWindows(t *testing.T) {
 	evil := "a\r\nDKEND 0\tb\\u0041\x1b[2J\u202e\U0001F600"
-	out := "\xef\xbb\xbfproc\t1\t" + encodeWinField(evil) + "\r\nproc\t2\t\r\n!\tNoAccess\tdenied\r\n!\tcut\r\nDKEND 4\r\n"
+	out := "\xef\xbb\xbfproc\t1\t" + EncodeWindowsField(evil) + "\r\nproc\t2\t\r\n!\tNoAccess\tdenied\r\n!\tcut\r\nDKEND 4\r\n"
 	o, err := ParseWindows([]byte(out))
 	if err != nil || len(o.Rows) != 2 || o.Rows[0][2] != evil || o.Rows[1][2] != "" || !o.Cut || o.Skipped != 0 ||
 		!slices.Equal(o.Problems, []string{"NoAccess: denied"}) {
@@ -280,7 +267,7 @@ func FuzzWinFieldRoundTrip(f *testing.F) {
 		if !utf8.ValidString(s) {
 			t.Skip()
 		}
-		enc := encodeWinField(s)
+		enc := EncodeWindowsField(s)
 		if got, ok := decodeWinField(enc); !ok || got != s {
 			t.Errorf("%q came back as %q", s, got)
 		}
@@ -306,6 +293,66 @@ func FuzzParseWindows(f *testing.F) {
 					t.Errorf("not UTF-8: %q", v)
 				}
 			}
+		}
+	})
+}
+
+func TestWindowsSession(t *testing.T) {
+	line, in := WindowsSession()
+	if strings.ContainsAny(line, "\"'%&|<>^;$`()") || !strings.HasSuffix(line, " -Command -") {
+		t.Errorf("a shell could change %s", line)
+	}
+	lines := strings.Split(strings.TrimSuffix(in, "\r\n"), "\r\n")
+	if n := len(WindowsCollectors()); len(lines) != n+2 || lines[n+1] != "exit 0" {
+		t.Fatalf("%d lines for %d scripts, the last %q", len(lines), n, lines[len(lines)-1])
+	}
+	for i, l := range lines {
+		// PowerShell waits for more when a line leaves something open.
+		if err := balanced(winStrings.ReplaceAllString(l, "''")); err != nil {
+			t.Errorf("line %d: %v", i, err)
+		}
+		if strings.Trim(l, "\t") != l || strings.ContainsFunc(l, func(r rune) bool { return r < ' ' || r > '~' }) {
+			t.Errorf("line %d is not plain text", i)
+		}
+	}
+	if len(in) > 60<<10 {
+		t.Errorf("%d characters, more than was tried on standard input", len(in))
+	}
+}
+
+func TestParseWindowsSession(t *testing.T) {
+	ids := WindowsCollectors()
+	a, b, c := ids[0].ID(), ids[1].ID(), ids[2].ID()
+	out := "Welcome\r\nDKSTEP " + a + "\r\nx\t1\r\nDKSTEP " + b + "\t2\r\nDKEND 2\r\n" + // a row that tries to look like a step
+		"DKSTEP " + b + "\r\nx\t1\r\n" + // stopped by an error
+		"DKSTEP win-unknown\r\nx\t1\r\nDKEND 1\r\n" +
+		"DKSTEP " + c + "\r\nDKEND 0\r\n"
+	got := ParseWindowsSession([]byte(out))
+	if len(got) != len(ids) {
+		t.Errorf("%d results for %d scripts", len(got), len(ids))
+	}
+	if s := got[a]; s.Err != nil || len(s.Rows) != 2 {
+		t.Errorf("%s: %+v", a, s)
+	}
+	if s := got[b]; s.Err == nil || len(s.Rows) != 1 {
+		t.Errorf("a script that did not finish: %+v", s)
+	}
+	if s := got[c]; s.Err != nil || len(s.Rows) != 0 {
+		t.Errorf("an empty result: %+v", s)
+	}
+	if s := got[ids[3].ID()]; s.Err == nil {
+		t.Error("a script that never ran has no error")
+	}
+	if s := ParseWindowsSession([]byte(out + "DKSTEP " + a + "\nDKEND 0\n"))[a]; s.Err == nil || len(s.Rows) != 0 {
+		t.Errorf("a repeated step: %+v", s)
+	}
+}
+
+func FuzzParseWindowsSession(f *testing.F) {
+	f.Add([]byte("DKSTEP win-host\r\nhost\tx\r\nDKEND 1\r\nDKSTEP win-users"))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if n := len(ParseWindowsSession(b)); n != len(WindowsCollectors()) {
+			t.Errorf("%d results", n)
 		}
 	})
 }

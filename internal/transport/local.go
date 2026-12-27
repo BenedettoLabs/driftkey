@@ -73,8 +73,7 @@ func (l *localTransport) sendLocal(ctx context.Context, id string, argv []string
 	// A group of its own, to stop everything a script started. What runs
 	// under sudo belongs to root and cannot be signaled: it ends when it
 	// writes to the output closed after killWait, as when SSH disconnects.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	ownGroup(cmd)
 	cmd.WaitDelay = killWait
 	if err := cmd.Start(); err != nil {
 		return Result{}, err
@@ -149,8 +148,8 @@ func (l *localTransport) Own() Own {
 	}
 	own.Exe, _ = os.Readlink("/proc/self/exe")
 	own.Users = []int{0, os.Geteuid()}
-	if st, ok := self.Sys().(*syscall.Stat_t); ok {
-		own.Users = append(own.Users, int(st.Uid))
+	if uid, ok := fileOwner(self); ok {
+		own.Users = append(own.Users, uid)
 	}
 	dirs, _ := filepath.Glob("/proc/[0-9]*")
 	for _, d := range dirs {

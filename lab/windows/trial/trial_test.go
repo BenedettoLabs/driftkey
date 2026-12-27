@@ -165,7 +165,7 @@ func TestNothingStopsTheTrial(t *testing.T) {
 				t.Fatal(err)
 			}
 			b := &bench{dial: fakeServer(t, handle), out: t.TempDir(), tmp: t.TempDir(), until: time.Now().Add(time.Minute),
-				runs: 2, limit: 15 * time.Millisecond, hang: 15 * time.Millisecond, watch: 15 * time.Millisecond}
+				runs: 2, limit: 15 * time.Millisecond, scan: 15 * time.Millisecond, everything: true, hang: 15 * time.Millisecond, watch: 15 * time.Millisecond}
 			b.loginAs = func(string, ssh.AuthMethod) (*ssh.Client, net.Conn, error) {
 				return nil, nil, errors.New("refused")
 			}
@@ -190,12 +190,12 @@ func TestNothingStopsTheTrial(t *testing.T) {
 					t.Errorf("%s %s: %s", r.Shell, r.Name, r.Note)
 				}
 			}
-			for _, n := range []string{"probe", "scan, full", "scan, constrained", "log growth, full", "arguments", "read stdin to end"} {
+			for _, n := range []string{"scan, full", "scan, constrained", "log growth, full", "arguments", "read stdin to end"} {
 				if got[n] != 2 {
 					t.Errorf("%q ran %d times", n, got[n])
 				}
 			}
-			if got["scan, logged"] != 1 || !strings.Contains(b.summary(), "OpenSSH_for_Windows_9.5") {
+			if got["one session, full, 3 scans"] != 2 || got["scan, logged"] != 1 || !strings.Contains(b.summary(), "OpenSSH_for_Windows_9.5") {
 				t.Errorf("incomplete: %v", got)
 			}
 		})
