@@ -55,6 +55,11 @@ raised none. Expect others on computers with more programs. The first scans rais
 described how these machines are set up: exceptions in Defender for whole drives, erased logs, a program that runs
 from a temporary folder and, on the servers, Defender turned off.
 
+With Defender fully on, scans over SSH and WinRM and the collection script worked on all three. While Defender also
+watched a helper program of GitHub's own, GitHub lost contact with the Windows 11 machine in 3 of 9 runs. Defender takes
+that helper for harmful once a scan reads it. With that one file left out, none of 5 were lost. That points to the helper
+and not to Driftkey, but a lost machine leaves no log to prove it.
+
 The steps that Driftkey suggests against each finding were run for real, and removed what was planted, except where they
 leave the last step to a person or the finding is a record in a log.
 

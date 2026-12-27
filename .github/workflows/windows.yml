@@ -53,10 +53,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025, windows-11-arm]
-        helper: [spared]
-        include:
-          - os: windows-11-arm
-            helper: watched
     runs-on: ${{ matrix.os }}
     timeout-minutes: 65
     steps:
@@ -83,12 +79,12 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         timeout-minutes: 15
-        run: ./lab/windows/defender.ps1 ${{ matrix.helper == 'watched' && '-WatchHelper' || '' }}
+        run: ./lab/windows/defender.ps1
       - name: Save the results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: windows-winrm-${{ matrix.os }}-${{ matrix.helper }}
+          name: windows-winrm-${{ matrix.os }}
           path: attack-results
           if-no-files-found: warn
           retention-days: 7
