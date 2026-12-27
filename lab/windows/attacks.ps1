@@ -15,10 +15,8 @@ $helper = (Resolve-Path ./helper.exe).Path
 
 # ---- log in to this machine over SSH ----
 $key = Join-Path $work 'key'
-ssh-keygen -q -t ed25519 -N '""' -f $key
-if ((Get-Content $key -TotalCount 1) -notmatch 'OPENSSH') { throw 'no key was made' }
-ssh-keygen -y -P '' -f $key | Out-Null
-if ($LASTEXITCODE -ne 0) { Remove-Item "$key*"; ssh-keygen -q -t ed25519 -N '' -f $key }
+ssh-keygen -q -t ed25519 -N '' -f $key
+if ($LASTEXITCODE -ne 0) { throw 'no key was made' }
 $allowed = Join-Path $env:ProgramData 'ssh\administrators_authorized_keys'
 Copy-Item "$key.pub" $allowed -Force
 icacls $allowed /inheritance:r /grant '*S-1-5-18:F' /grant '*S-1-5-32-544:F' | Out-Null
@@ -47,7 +45,7 @@ $known = @(Keys $first)
 $fresh = @()
 foreach ($i in 1, 2) {
     $clean = Scan $base "clean$i"
-    $new = @($clean.findings | Where-Object { $_.baseline_status -eq 'new' -or $_.baseline_status -eq 'suspicious' })
+    $new = @($clean.findings | Where-Object { "$($_.check_id) $($_.key)" -notin $known })
     Write-Host "Clean scan ${i}: $($clean.seconds) s, $($new.Count) new alerts"
     $new | ForEach-Object { Write-Host "    $($_.check_id) $($_.severity) $($_.title)" }
     $fresh += $new
@@ -93,7 +91,9 @@ $attacks = @(
     @{ name = 'run key'; want = 'W8', 'S4'; plant = { reg add $runkey /v dk-lab /d "$public -q" /f | Out-Null }; clean = { reg delete $runkey /v dk-lab /f | Out-Null } }
     @{ name = 'script in the startup folder'; want = 'W8', 'S4'; plant = { Set-Content "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\dk-lab.vbs" "' dk-lab" }
         clean = { Remove-Item "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\dk-lab.vbs" } }
-    @{ name = 'sticky keys'; want = , 'W9'; plant = { reg add $ifeo /v Debugger /d 'C:\Windows\System32\cmd.exe' /f | Out-Null }; clean = { reg delete $ifeo /v Debugger /f | Out-Null } }
+    # Defender takes back a change to sethc.exe where it is on, as on Windows 11.
+    @{ name = 'sticky keys'; want = , 'W9'; defended = $true; plant = { reg add $ifeo /v Debugger /d 'C:\Windows\System32\cmd.exe' /f | Out-Null }; clean = { reg delete $ifeo /v Debugger /f 2>&1 | Out-Null } }
+    @{ name = 'another program instead'; want = , 'W9'; plant = { reg add ($ifeo -replace 'sethc', 'dk-lab') /v Debugger /d 'C:\dk-lab\other.exe' /f | Out-Null }; clean = { reg delete ($ifeo -replace 'sethc', 'dk-lab') /f 2>&1 | Out-Null } }
     @{ name = 'Defender exclusion'; want = , 'W10'; plant = { Add-MpPreference -ExclusionPath 'C:\Users\Public' }; clean = { Remove-MpPreference -ExclusionPath 'C:\Users\Public' } }
     @{ name = 'erased log'; want = , 'W11'; plant = { wevtutil cl 'Windows PowerShell' }; clean = { } }
     @{ name = 'new administrator'; want = , 'A1'; plant = { net user dk-eve "Dk1!$(New-Guid)".Substring(0, 14) /add | Out-Null; net localgroup Administrators dk-eve /add | Out-Null }; clean = { net user dk-eve /delete | Out-Null } }
@@ -112,29 +112,65 @@ $attacks = @(
         }; clean = { } }
 )
 
-$failed = @()
+# Runs the commands of a guide as a person would, but answers the questions
+# they ask. The full scan by Defender takes hours, so it is left out.
+function Invoke-Guide($Guide) {
+    $bad = @()
+    foreach ($s in @($Guide.investigate) + @($Guide.contain)) {
+        if (-not $s.command -or $s.command -match 'Start-MpScan') { continue }
+        $file = Join-Path $work 'step.ps1'
+        # With a byte order mark, or PowerShell 5.1 misreads other letters.
+        Set-Content $file -Encoding utf8BOM -Value ('$ErrorActionPreference = ''Continue''; $ConfirmPreference = ''None''; ' + ($s.command -replace '-Confirm\b', '-Confirm:$false'))
+        $out = & $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $file 2>&1
+        $wrong = @($out | Where-Object { $_ -is [Management.Automation.ErrorRecord] })
+        if ($wrong.Count) { $bad += "$($s.text)`n          $($s.command)`n          $(($wrong | Select-Object -First 4 | ForEach-Object { "$_".Trim() }) -join ' ')" }
+    }
+    $bad
+}
+
+$failed = @(); $guides = @()
 foreach ($a in $attacks) {
     $store = Join-Path $work 'attack.db'
     Remove-Item "$store*" -ErrorAction SilentlyContinue
     Copy-Item $base $store
     $script:started = @()
-    $new = @(); $why = ''
+    $new = @(); $why = ''; $r = $null
     try {
         & $a.plant
         Start-Sleep 3
         $r = Scan $store ('attack ' + $a.name)
         $new = @($r.findings | Where-Object { "$($_.check_id) $($_.key)" -notin $known })
     } catch { $why = "$_" }
-    foreach ($p in $script:started) { taskkill /f /t /pid $p.Id 2>&1 | Out-Null }
-    try { & $a.clean } catch { Write-Host "    cleaning up: $_" }
     $ids = @($new.check_id | Sort-Object -Unique)
     $missing = @($a.want | Where-Object { $_ -notin $ids })
     if ($missing.Count -eq 0 -and -not $why) { Write-Host "PASS  $($a.name) (found: $ids)" }
+    elseif ($a.defended -and -not $why -and (Get-MpComputerStatus).RealTimeProtectionEnabled) { Write-Host "SKIP  $($a.name): Defender is on and undid it" }
     else { $failed += $a.name; Write-Host "FAIL  $($a.name) (found: $ids, missing: $missing) $why" }
-    $new | Where-Object { $_.check_id -in $a.want } | ForEach-Object { Write-Host "      $($_.severity) $($_.title)" }
+    # What an attack leaves in the logs belongs to that attack alone.
+    $about = @($new | Where-Object { $_.check_id -in $a.want })
+    foreach ($f in $about) {
+        Write-Host "      $($f.severity) $($f.title)"
+        $g = $r.fixes.($f.key)
+        if (-not $g) { $guides += "$($a.name): no guide for $($f.check_id)"; continue }
+        foreach ($b in Invoke-Guide $g) { $guides += "$($a.name), $($f.check_id): $b" }
+    }
+    if ($about.Count) {
+        try {
+            $after = @(Keys (Scan $store ('after ' + $a.name)))
+            # A guide cannot undo what is in a log, and some leave the last step to a person.
+            foreach ($f in $about | Where-Object { $_.check_id -notin 'W11', 'W12', 'S1', 'S2', 'S3', 'N1', 'X1', 'A1', 'W7' }) {
+                if ("$($f.check_id) $($f.key)" -in $after) { $guides += "$($a.name): $($f.check_id) is still there after its guide" }
+            }
+        } catch { $guides += "$($a.name): the scan after the guide failed: $_" }
+    }
+    foreach ($p in $script:started) { taskkill /f /t /pid $p.Id 2>&1 | Out-Null }
+    Get-Process dk-lab, dk-listen, w3wp, svchost -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$other\*" -or $_.Path -eq $public } | Stop-Process -Force
+    try { & $a.clean 2>&1 | Out-Null } catch { Write-Host "    cleaning up: $_" }
 }
 Remove-Item $public, $other -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($fresh.Count) { Write-Host "Clean scans raised $($fresh.Count) new alerts." }
+foreach ($g in $guides) { Write-Host "GUIDE $g" }
 if ($failed.Count) { throw "$($failed.Count) of $($attacks.Count) attacks were missed: $($failed -join ', ')" }
-Write-Host "All $($attacks.Count) attacks were found."
+if ($guides.Count) { throw "$($guides.Count) problems with the response guides" }
+Write-Host "All $($attacks.Count) attacks were found, and their guides worked."

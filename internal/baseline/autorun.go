@@ -554,7 +554,7 @@ func fromSkel(items []Item) {
 // on its own, so accepted also says whether that is enough for this copy.
 func StockCopy(it Item, accepted func(id string) (Item, bool)) bool {
 	if OnWindows(it) {
-		return false
+		return winOwnProgram(it)
 	}
 	src := it.Data["same_as"]
 	if it.Kind != KindFile || src == "" || RiskyFileContent(it.Data["content"]) {

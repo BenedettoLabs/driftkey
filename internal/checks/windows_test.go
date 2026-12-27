@@ -159,6 +159,8 @@ func TestWindowsChecks(t *testing.T) {
 		{"userinit", run(winlogon, "Userinit", sys+`userinit.exe,C:\a.exe`, "winlogon"), "W9 high"},
 		{"stock userinit", run(winlogon, "Userinit", sys+"userinit.exe,", "winlogon"), ""},
 		{"sticky keys", run(ifeo+"sethc.exe", "Debugger", sys+"cmd.exe", "ifeo"), "W9 critical"},
+		{"sticky keys, shown twice", &collect.Windows{Autoruns: []collect.WinAutorun{{Kind: "ifeo", Key: ifeo + "sethc.exe", Name: "Debugger", Value: "x.exe"},
+			{Kind: "ifeo", Key: strings.Replace(ifeo, `SOFTWARE\`, `SOFTWARE\WOW6432Node\`, 1) + "sethc.exe", Name: "Debugger", Value: "x.exe"}}}, "W9 critical"},
 		{"process explorer", run(ifeo+"taskmgr.exe", "Debugger", `"C:\TOOLS\PROCEXP64.EXE"`, "ifeo"), "W9 low"},
 		{"appinit off", run("k", "AppInit_DLLs", `C:\a.dll`, "appinit"), "W9 medium"},
 		{"defender off", defender(collect.WinProtection{Mode: "Normal"}), "W10 high"},

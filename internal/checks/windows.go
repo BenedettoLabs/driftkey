@@ -445,7 +445,7 @@ func (c winHook) Run(f collect.Facts) []Finding {
 		low := winLower(a.Value)
 		fd := Finding{CheckID: c.ID(), Technique: c.Technique(), Severity: High,
 			Evidence: winEvidence("name", a.Name, "command", a.Value, "key", a.Key),
-			Key:      "W9:" + strings.ToLower(a.Key+`\`+a.Name) + ":" + textHash(low)}
+			Key:      "W9:" + strings.Replace(strings.ToLower(a.Key+`\`+a.Name), `\software\wow6432node\`, `\software\`, 1) + ":" + textHash(low)}
 		switch {
 		case a.Kind == "winlogon" && strings.EqualFold(a.Name, "Shell"):
 			if v := strings.Trim(low, `", `); v == "explorer.exe" || v == `c:\windows\explorer.exe` {
@@ -488,7 +488,8 @@ func (c winHook) Run(f collect.Facts) []Finding {
 		}
 		out = append(out, fd)
 	}
-	return out
+	// Windows shows some of these settings a second time for 32-bit programs.
+	return once(out)
 }
 
 func winStockInit(low string) bool {

@@ -319,6 +319,15 @@ func winLowRisk(it Item) bool {
 	return false
 }
 
+// winOwnProgram reports a program that came with Windows. It starts hundreds of
+// them now and then, most of all for its updates, so one that was not seen
+// before is no news. Those that run what they are told are.
+func winOwnProgram(it Item) bool {
+	p := checks.WinPath(it.Data["exe"])
+	return it.Kind == KindProcessExe && strings.HasPrefix(it.Data["signer"], "signed by Microsoft ") && checks.WinInstalled(p) && !checks.WinRunsOthers(p) &&
+		(strings.HasPrefix(p, `c:\windows\`) || strings.HasPrefix(p, `c:\programdata\microsoft\windows defender\`))
+}
+
 func winOdd(p string) bool { return p != "" && checks.WinRisk(`"`+p+`"`) != "" }
 
 // winBuiltIn reports a program in a protected folder, or one named without a

@@ -143,6 +143,25 @@ func TestWindowsChanges(t *testing.T) {
 	}
 }
 
+func TestWindowsOwnPrograms(t *testing.T) {
+	for _, tc := range []struct {
+		exe, signer string
+		own         bool
+	}{
+		{`C:\Windows\System32\wsl.exe`, "signed by Microsoft Windows", true},
+		{`\\?\C:\Windows\system32\wbem\WMIADAP.EXE`, "signed by Microsoft Windows", true},
+		{`C:\Windows\System32\certutil.exe`, "signed by Microsoft Windows", false},
+		{`C:\Windows\System32\x.exe`, "not signed", false},
+		{`C:\Windows\System32\x.exe`, "", false},
+		{`C:\Windows\Temp\x.exe`, "signed by Microsoft Windows", false},
+		{`C:\Program Files\A\a.exe`, "signed by Microsoft Corporation", false},
+	} {
+		if got := StockCopy(winItem(KindProcessExe, "win-processes", "k", "l", "exe", tc.exe, "signer", tc.signer), nil); got != tc.own {
+			t.Errorf("%s, %s: %v", tc.exe, tc.signer, got)
+		}
+	}
+}
+
 func TestWindowsAdministrators(t *testing.T) {
 	its := Derive(collect.Facts{Windows: &collect.Windows{Name: "PC1", Admins: []collect.WinMember{{Name: `pc1\Ann`, SID: "S-1"}, {Name: `CORP\Domain Admins`}}}}, nil)
 	if len(its) != 2 || its[0].Data["name"] != "Ann" || its[1].Key != `win:admin:corp\domain admins` {
