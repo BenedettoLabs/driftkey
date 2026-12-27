@@ -98,3 +98,5 @@ Remove-Item "$HOME\dk-*", "$env:ProgramData\ssh\administrators_authorized_keys"
 Remove-NetFirewallRule -Name driftkey-winrm
 if ($bad) { $bad | ForEach-Object { Write-Host "WINRM FAIL $_" }; exit 1 }
 Write-Host 'WINRM all as expected'
+# Or the exit code of the last program, a refused sign-in, fails the job.
+exit 0
