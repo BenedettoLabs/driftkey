@@ -152,6 +152,26 @@ For several hosts, `--group`, `--fail-on` and one JSON line per finding, see
 | K5 | T1552.001 | medium | cluster credentials that every account on the host can read |
 | K6 | T1554 | medium | new or changed container network (CNI) plugins or settings |
 
+On a Windows host these run instead. New or changed tasks, services, drivers, logon entries,
+accounts, administrators, SSH keys, ports and programs are reported as S1, S2, S6, S4, A1, S3, N1 and X1.
+
+| Check | Technique | Severity | What it finds |
+| --- | --- | --- | --- |
+| W1 | T1204.002 | high; medium when signed | program running from a temporary, public or similar folder |
+| W2 | T1036.005 | critical; high for a real Windows file | program with the name of a part of Windows, or nearly, in the wrong folder |
+| W3 | T1505.003, T1059 | high; medium for Java, Node and PHP | web server, database or Office program that started a command program |
+| W4 | T1059.001 | high; medium when only encoded | PowerShell command that downloads and runs code, opens a connection, turns off protection or is encoded |
+| W5 | T1546.003 | critical; high when nothing triggers it | WMI event subscription that runs a command or script |
+| W6 | T1053.005 | high; medium when disabled, only encoded, or signed | scheduled task with a suspicious command |
+| W7 | T1543.003 | high; medium when disabled, only encoded, or signed | service with a suspicious command, or a library without a valid signature |
+| W8 | T1547.001 | high; medium when signed, only encoded, or a batch file | suspicious command or script that starts at logon |
+| W9 | T1547.004, T1546.008, T1546.010, T1546.012 | critical for programs of the logon screen; else high | logon shell or other program replaced, library loaded into every program |
+| W10 | T1562.001 | high | Microsoft Defender off, or told to skip a whole drive, a wide folder or a kind of program |
+| W11 | T1070.001 | high; medium after 30 days | event log erased |
+| W12 | T1110 | critical for an administrator over remote desktop; high; medium inside your network | logon after 10 or more wrong passwords in an hour from the same address |
+| W13 | T1014 | high | running driver without a valid signature, or from an odd folder |
+| W14 | T1059 | high; medium for PowerShell inside your network | command program with a network connection of its own |
+
 L1, L2, L3, P1-P11, S5, S8, S9, S10, S11 and A3's folder rule look at one scan. N1, S1-S4, S6, S7, A1, A2, X1 and new
 set-user-id programs compare the scan with the host's baseline, so they only appear once a
 baseline exists.

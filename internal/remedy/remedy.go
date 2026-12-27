@@ -38,6 +38,9 @@ const logins = "last -n 50 || sudo journalctl -t sshd -t sshd-session --no-pager
 
 // For returns the guide for a finding, or nil when there is none.
 func For(f checks.Finding) *Guide {
+	if f.Evidence["os"] == "windows" || strings.HasPrefix(f.CheckID, "W") {
+		return windowsGuide(f)
+	}
 	g := guideFor(f)
 	if g == nil {
 		return nil
