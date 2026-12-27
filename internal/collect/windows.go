@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -604,4 +605,21 @@ func readWinSSHLog(w *Windows, rows []winRow) {
 		w.Logons = append(w.Logons, WinLogon{Time: r.time(1), Failed: result == "Failed", User: strings.TrimPrefix(rest[:at], "invalid user "),
 			Address: f[0], Program: "sshd", Method: method})
 	}
+}
+
+// windowsHost is a transport that can scan a Windows host.
+type windowsHost interface {
+	Windows(ctx context.Context) (map[string]transport.WinStep, error)
+}
+
+func allWindows(ctx context.Context, t windowsHost, info transport.OSInfo) (Facts, []error) {
+	f := Facts{CollectedAt: time.Now().UTC(), Host: Host{Hostname: info.Hostname, Kernel: info.Kernel, Root: info.Root}}
+	steps, err := t.Windows(ctx)
+	w, errs := WindowsFacts(steps)
+	f.Windows = w
+	f.Host.Release = w.Version
+	if err != nil {
+		errs = append(errs, fmt.Errorf("win-host: %w", err))
+	}
+	return f, errs
 }

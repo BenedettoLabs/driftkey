@@ -2,8 +2,7 @@
 # would send, on throwaway runners. Nothing here is part of a release.
 name: Windows trial
 on:
-  push:
-    branches: [windows-trial]
+  workflow_dispatch:
 
 permissions:
   contents: read

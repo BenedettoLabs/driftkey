@@ -1,0 +1,48 @@
+# Plants harmless copies of what attackers do on throwaway Windows runners and
+# checks that a scan over SSH finds them.
+name: Windows detection
+on:
+  push:
+    branches: [windows-trial]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  attacks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build
+        shell: pwsh
+        run: |
+          go build -o driftkey.exe ./cmd/driftkey
+          go build -o helper.exe ./lab/windows/helper
+      - name: Start the SSH server
+        shell: powershell
+        timeout-minutes: 25
+        run: ./lab/windows/setup.ps1
+      - name: Run the attack tests
+        shell: pwsh
+        timeout-minutes: 40
+        run: ./lab/windows/attacks.ps1
+      - name: Save the results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-attacks-${{ matrix.os }}
+          path: attack-results
+          if-no-files-found: warn
+          retention-days: 7

@@ -78,6 +78,7 @@ type sshTransport struct {
 	session
 	client *ssh.Client
 	hops   []*ssh.Client // jump connections under client, outermost first
+	shell  WinShell      // the default shell of a Windows host, "" on others
 }
 
 // maxJumps bounds a chain of jump hosts.
@@ -273,7 +274,11 @@ func DialSSH(ctx context.Context, t Target, opts SSHOptions) (Transport, error) 
 	}
 	st := &sshTransport{client: clients[len(clients)-1], hops: clients[:len(clients)-1]}
 	st.send = st.sendSSH
-	if err := st.probe(ctx, opts.Sudo); err != nil {
+	probe := func() error { return st.probe(ctx, opts.Sudo) }
+	if isWindowsServer(string(st.client.ServerVersion())) {
+		probe = func() error { return st.probeWindows(ctx) }
+	}
+	if err := probe(); err != nil {
 		st.Close()
 		return nil, err
 	}
@@ -327,14 +332,20 @@ func dialHop(ctx context.Context, via *ssh.Client, t Target, pin string, hostKey
 }
 
 func (s *sshTransport) sendSSH(ctx context.Context, _ string, argv []string, stdin string) (Result, error) {
+	if s.shell != "" {
+		return Result{}, errOnWindows
+	}
+	// A fixed locale keeps parsers stable across hosts.
+	return s.sendLine(ctx, "LC_ALL=C "+Command{argv: argv}.String(), stdin)
+}
+
+// sendLine runs one command line that this package made.
+func (s *sshTransport) sendLine(ctx context.Context, line, stdin string) (Result, error) {
 	sess, err := s.client.NewSession()
 	if err != nil {
 		return Result{}, fmt.Errorf("open session: %w", err)
 	}
 	defer sess.Close()
-
-	// A fixed locale keeps parsers stable across hosts.
-	line := "LC_ALL=C " + Command{argv: argv}.String()
 
 	stdout := &limitedBuffer{max: MaxOutput}
 	stderr := &limitedBuffer{max: maxStderr}

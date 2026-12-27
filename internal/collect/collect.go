@@ -96,6 +96,9 @@ func All(ctx context.Context, t transport.Transport) (Facts, []error) {
 
 // AllWith is All with some collectors turned off.
 func AllWith(ctx context.Context, t transport.Transport, o Options) (Facts, []error) {
+	if w, ok := t.(windowsHost); ok && t.OS().Kernel == transport.WindowsKernel {
+		return allWindows(ctx, w, t.OS())
+	}
 	f := Facts{CollectedAt: time.Now().UTC()}
 	var errs []error
 	record := func(name string, err error) {
