@@ -43,6 +43,9 @@ var findingNeeds = map[string][]string{
 	"P9": {"hidden_processes"}, "P10": {"processes", "packet_sockets"}, "P11": {"processes", "process_memory"},
 	"S5": {"files"}, "A3": {"suid"}, "S8": {"packages"}, "S9": {"stray_programs"}, "S10": {"immutable"}, "S11": {"module_view"}, "L1": {"logins"}, "L2": {"tracks"}, "L3": {"tracks"},
 	"K1": {"processes", "kubernetes"}, "K4": {"processes", "sockets", "kubernetes"}, "K5": {"kubernetes"},
+	"W1": {"win-processes", "win-programs"}, "W2": {"win-processes"}, "W3": {"win-processes"}, "W4": {"win-processes"},
+	"W5": {"win-wmi"}, "W6": {"win-tasks"}, "W7": {"win-services", "win-programs"}, "W8": {"win-autoruns", "win-startup"}, "W9": {"win-autoruns"},
+	"W10": {"win-protection"}, "W11": {"win-cleared"}, "W12": {"win-logons", "win-sshlog"}, "W13": {"win-drivers"}, "W14": {"win-processes", "win-sockets"},
 }
 
 // readableWithoutRoot are the kinds any account can read in full.

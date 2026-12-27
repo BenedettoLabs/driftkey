@@ -264,7 +264,7 @@ func TestAcceptedDetectionThatGetsWorseReturns(t *testing.T) {
 }
 
 func TestEveryCheckNamesItsCollectors(t *testing.T) {
-	for _, c := range checks.All() {
+	for _, c := range append(checks.All(), checks.Windows()...) {
 		if len(findingNeeds[c.ID()]) == 0 {
 			t.Errorf("check %s is missing from findingNeeds", c.ID())
 		}

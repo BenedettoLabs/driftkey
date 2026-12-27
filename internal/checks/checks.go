@@ -65,16 +65,27 @@ type Check interface {
 	Run(f collect.Facts) []Finding
 }
 
-// All returns every check, in ID order.
+// All returns every check of a Linux host, in ID order.
 func All() []Check {
 	return []Check{guessedLogin{}, loggingOff{}, erasedLogins{}, deletedExe{}, hiddenLocation{}, suspiciousParent{}, fakeKernelThread{}, reverseShell{}, tracedProcess{}, oddLibrary{}, procPreload{}, hiddenProc{}, packetSocket{}, injectedCode{}, preload{}, changedProgram{}, strayProgram{}, lockedFiles{}, hiddenModule{}, riskySUID{}, podOnHost{}, openKubelet{}, openCredentials{}}
+}
+
+// Windows returns the checks of a Windows host, which has none of the lists
+// that the others read.
+func Windows() []Check {
+	return []Check{winPlace{}, winName{}, winServer{}, winPowerShell{}, winWMI{}, winTask{}, winService{}, winStart{}, winHook{},
+		winDefender{}, winCleared{}, winGuessed{}, winDriver{}, winRemote{}}
 }
 
 // RunAll runs every check and returns the findings, highest severity first,
 // then by check ID, key and pid so the order is stable.
 func RunAll(f collect.Facts) []Finding {
 	var out []Finding
-	for _, c := range All() {
+	list := All()
+	if f.Windows != nil {
+		list = Windows()
+	}
+	for _, c := range list {
 		out = append(out, c.Run(f)...)
 	}
 	for i := range out {

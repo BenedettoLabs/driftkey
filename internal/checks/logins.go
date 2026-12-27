@@ -165,4 +165,4 @@ func publicAddress(addr string) bool {
 
 // Past reports a check whose findings are about something that happened, not
 // about something that is on the host. No later scan can show them gone.
-func Past(checkID string) bool { return checkID == "L1" }
+func Past(checkID string) bool { return checkID == "L1" || checkID == "W11" || checkID == "W12" }

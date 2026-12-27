@@ -73,6 +73,8 @@ type Facts struct {
 	// Immutable lists files locked with chattr in the places an intruder uses
 	// to stay.
 	Immutable []ImmutableFile `json:"immutable,omitempty"`
+	// Windows is set on a Windows host, where the lists above are empty.
+	Windows *Windows `json:"windows,omitempty"`
 }
 
 // Options turns off the collectors that take the most time and work on a big

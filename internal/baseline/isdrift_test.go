@@ -33,7 +33,7 @@ func TestIsDrift(t *testing.T) {
 	if !IsDrift(checks.Finding{CheckID: CheckCron, Evidence: map[string]string{"command": "/usr/local/sbin/nightly-backup"}}) {
 		t.Error("an ordinary job is no detection")
 	}
-	for _, c := range checks.All() {
+	for _, c := range append(checks.All(), checks.Windows()...) {
 		if IsDrift(checks.Finding{CheckID: c.ID(), Evidence: map[string]string{"path": "/tmp/x"}}) {
 			t.Errorf("%s is a detection", c.ID())
 		}

@@ -133,7 +133,8 @@ const winProcessesBody = `W 'self' $PID;$u=@{};foreach($g in Get-Process -Includ
 // programs: path, size, modified, signature status, signer, whether Windows
 // itself ships it, SHA-256. \x22 is a double quote.
 const winProgramsBody = `$q=@{};foreach($p in Get-CimInstance Win32_Process){if($p.ExecutablePath){$q[$p.ExecutablePath]=1}};` +
-	`foreach($s in Get-CimInstance Win32_Service){if($s.PathName -match '^\x22?([A-Za-z]:\\.+?\.exe)'){$q[$Matches[1]]=1}};` +
+	`foreach($s in Get-CimInstance Win32_Service){if($s.PathName -match '^\x22?([A-Za-z]:\\.+?\.exe)'){$q[$Matches[1]]=1};` +
+	`$d=(Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Services\'+$s.Name+'\Parameters')).ServiceDll;if($d){$q[[string]$d]=1}};` +
 	`$c=0;foreach($f in @($q.Keys|Sort-Object)){if(O){W '!' 'cut';break};$c++;if($c -gt 500){W '!' 'cut';break};` +
 	`if(L $f){$i=Get-Item -LiteralPath $f -Force;$s=Get-AuthenticodeSignature -LiteralPath $f;$h='';if($i.Length -lt 200MB){$h=(Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash};` +
 	`W 'program' $f $i.Length (T $i.LastWriteTime) $s.Status $s.SignerCertificate.Subject $s.IsOSBinary $h}else{W 'unread' $f}};`

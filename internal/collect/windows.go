@@ -52,7 +52,8 @@ type WinProcess struct {
 	Cmdline string    `json:"cmdline"`
 }
 
-// WinProgram is the file of a running process or a service.
+// WinProgram is the file of a running process or a service, or the library of
+// a service.
 type WinProgram struct {
 	Path     string    `json:"path"`
 	Size     int64     `json:"size"`
@@ -174,6 +175,8 @@ type WinLogon struct {
 	Domain  string    `json:"domain,omitempty"`
 	Address string    `json:"address,omitempty"`
 	Program string    `json:"program,omitempty"`
+	// Method is what the SSH server's log says was used, such as "password".
+	Method string `json:"method,omitempty"`
 }
 
 // WinCleared says that somebody emptied an event log.
@@ -344,6 +347,7 @@ var winReaders = map[string]func(*Windows, []winRow){
 			w.Logons = append(w.Logons, l)
 		}
 	},
+	"win-sshlog": readWinSSHLog,
 	"win-cleared": func(w *Windows, rows []winRow) {
 		for _, r := range rows {
 			if r[0] != "cleared" {
@@ -368,7 +372,9 @@ var winReaders = map[string]func(*Windows, []winRow){
 			case "exclusion":
 				p.Exclusions = append(p.Exclusions, strings.TrimPrefix(r.s(1), "Exclusion")+": "+r.s(2))
 			case "antivirus":
-				p.Other = append(p.Other, r.s(1))
+				if v := r.s(1); v != "Windows Defender" && v != "Microsoft Defender Antivirus" {
+					p.Other = append(p.Other, v)
+				}
 			case "rdp":
 				p.RemoteDesk = r.s(1) == "0"
 			}
@@ -570,5 +576,26 @@ func readWinWMI(w *Windows, rows []winRow) {
 			}
 			w.WMI[i].Events = append(w.WMI[i].Events, q)
 		}
+	}
+}
+
+// readWinSSHLog adds logins over SSH, since the Security log has no address for
+// them. A person who tries to log in chooses the account name, so the address
+// is what follows the last " from ".
+func readWinSSHLog(w *Windows, rows []winRow) {
+	for _, r := range rows {
+		msg := r.s(6)
+		what, rest, ok := strings.Cut(msg, " for ")
+		at := strings.LastIndex(rest, " from ")
+		result, method, ok2 := strings.Cut(what, " ")
+		if r[0] != "ssh" || !ok || !ok2 || at < 0 || result != "Accepted" && result != "Failed" {
+			continue
+		}
+		f := strings.Fields(rest[at+6:])
+		if len(f) < 3 || f[1] != "port" {
+			continue
+		}
+		w.Logons = append(w.Logons, WinLogon{Time: r.time(1), Failed: result == "Failed", User: strings.TrimPrefix(rest[:at], "invalid user "),
+			Address: f[0], Program: "sshd", Method: method})
 	}
 }
