@@ -47,6 +47,7 @@ $p = "$($said | Where-Object { $_ -match '^  Dk1!' })".Trim()
 if ($p) { Write-Host "::add-mask::$p"; [IO.File]::WriteAllText("$HOME\dk-dksetrm", "$p`n") } else { $bad += 'the setup script showed no password' }
 $said | Where-Object { $_ -notmatch 'Dk1!' } | ForEach-Object { Write-Host "WINRM setup over WinRM: $_" }
 
+Copy-Item $key "$HOME\dk-key"
 [IO.File]::WriteAllText("$HOME\dk-wrong", "not-the-password`n")
 
 $db = Join-Path $work 'winrm.db'
@@ -55,7 +56,7 @@ $db = Join-Path $work 'winrm.db'
     'https-admin,127.0.0.1,.\dkadmin,~/dk-dkadmin,winrm'
     'https-user,127.0.0.1,dkuser,~/dk-dkuser,winrm'
     'setup-winrm,127.0.0.1,dksetrm,~/dk-dksetrm,winrm'
-    "setup-ssh,127.0.0.1,dksetssh,$('~/' + [IO.Path]::GetRelativePath($HOME, $key).Replace('\','/')),ssh"
+    "setup-ssh,127.0.0.1,dksetssh,~/dk-key,ssh"
     'http-wrong,127.0.0.1,dkadmin,~/dk-wrong,winrm-http') | Set-Content "$work\hosts.csv" -Encoding ascii
 & $dk hosts import "$work\hosts.csv" --store $db | Out-Host
 
