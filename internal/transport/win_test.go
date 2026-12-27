@@ -26,11 +26,11 @@ func allWinScripts() []WindowsScript {
 // winStrings matches PowerShell's single-quoted strings.
 var winStrings = regexp.MustCompile(`'(?:[^']|'')*'`)
 
-// Cmdlets a script may use. Each one only reads.
+// Cmdlets a script may use. Each one only reads, or waits.
 var winCmdlets = []string{
 	"ForEach-Object", "Get-Acl", "Get-AuthenticodeSignature", "Get-ChildItem", "Get-CimInstance", "Get-Content",
 	"Get-Date", "Get-FileHash", "Get-Item", "Get-ItemProperty", "Get-LocalGroupMember", "Get-LocalUser",
-	"Get-Process", "Get-WinEvent", "Sort-Object", "Test-Path", "Where-Object",
+	"Get-Process", "Get-WinEvent", "Sort-Object", "Start-Sleep", "Test-Path", "Where-Object",
 }
 
 // Types allowed in Constrained Language Mode that the scripts use.

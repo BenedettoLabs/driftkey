@@ -214,8 +214,13 @@ const winSSHLogBody = `try{foreach($e in Get-WinEvent -FilterHashtable @{LogName
 const winClearedBody = `foreach($q in @{LogName='Security';Id=1102},@{LogName='System';Id=104}){try{foreach($e in Get-WinEvent -FilterHashtable $q -MaxEvents 200 -ErrorAction Stop){` +
 	`W 'cleared' $e.LogName $e.Id (T $e.TimeCreated) $e.ProviderName $e.UserId $e.Properties[0].Value $e.Properties[1].Value $e.Properties[2].Value}}catch{X $_}};`
 
-const winProtectionBody = `try{$m=Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpComputerStatus -ErrorAction Stop;W 'defender' $m.AMRunningMode $m.AMServiceEnabled $m.AntivirusEnabled $m.RealTimeProtectionEnabled $m.BehaviorMonitorEnabled $m.IsTamperProtected (T $m.AntivirusSignatureLastUpdated)}catch{X $_};` +
-	`try{$m=Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpPreference -ErrorAction Stop;W 'preference' $m.DisableRealtimeMonitoring $m.DisableBehaviorMonitoring $m.DisableScriptScanning $m.DisableIOAVProtection;` +
-	`foreach($k in 'ExclusionPath','ExclusionProcess','ExclusionExtension','ExclusionIpAddress'){foreach($x in $m.$k){W 'exclusion' $k $x}}}catch{X $_};` +
-	`foreach($a in Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct){W 'antivirus' $a.displayName $a.productState $a.pathToSignedProductExe};` +
+// winProtectionBody asks for Defender's settings first: that fails with
+// 800106ba while its service is not running, as for a moment after it updated
+// itself, and its state would then say that nothing watches the host. So it
+// waits, unless another antivirus program does the work.
+const winProtectionBody = `$o=0;foreach($a in Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct){if($a.displayName -notmatch 'Defender'){$o=1};W 'antivirus' $a.displayName $a.productState $a.pathToSignedProductExe};` +
+	`$n='root/Microsoft/Windows/Defender';$b=0;foreach($t in 1..4){$z=$null;try{$z=Get-CimInstance -Namespace $n -ClassName MSFT_MpPreference -ErrorAction Stop;break}catch{$b=$_;if($o -or $t -eq 4 -or [string]$_ -notmatch '800106ba'){break};Start-Sleep 5}};` +
+	`if($z){W 'preference' $z.DisableRealtimeMonitoring $z.DisableBehaviorMonitoring $z.DisableScriptScanning $z.DisableIOAVProtection;` +
+	`foreach($k in 'ExclusionPath','ExclusionProcess','ExclusionExtension','ExclusionIpAddress'){foreach($x in $z.$k){W 'exclusion' $k $x}}}elseif(!$o -or [string]$b -notmatch '800106ba'){X $b};` +
+	`try{$m=Get-CimInstance -Namespace $n -ClassName MSFT_MpComputerStatus -ErrorAction Stop;W 'defender' $m.AMRunningMode $m.AMServiceEnabled $m.AntivirusEnabled $m.RealTimeProtectionEnabled $m.BehaviorMonitorEnabled $m.IsTamperProtected (T $m.AntivirusSignatureLastUpdated)}catch{X $_};` +
 	`$k='HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server';W 'rdp' (Get-ItemProperty -LiteralPath $k).fDenyTSConnections (Get-ItemProperty -LiteralPath ($k+'\WinStations\RDP-Tcp')).UserAuthentication;`

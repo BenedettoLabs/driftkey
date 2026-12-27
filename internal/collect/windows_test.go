@@ -166,3 +166,16 @@ func FuzzWindowsFacts(f *testing.F) {
 	f.Add([]byte("DKSTEP win-host\nhost\t\nDKEND 1\nDKSTEP win-processes\nself\t1\nproc\t1\nDKEND 2\n"))
 	f.Fuzz(func(t *testing.T, b []byte) { WindowsFacts(transport.ParseWindowsSession(b)) })
 }
+
+func TestWindowsDefenderStopped(t *testing.T) {
+	steps := map[string]transport.WinStep{}
+	for _, c := range transport.WindowsCollectors() {
+		steps[c.ID()] = transport.WinStep{}
+	}
+	steps["win-protection"] = transport.WinStep{WinOutput: transport.WinOutput{
+		Problems: []string{"HRESULT 0x800106ba,Microsoft.Management: Operation failed with the following error: 0x800106ba"}}}
+	_, errs := WindowsFacts(steps)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "Defender's service is not running") {
+		t.Errorf("got %v", errs)
+	}
+}

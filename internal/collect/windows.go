@@ -251,6 +251,9 @@ func WindowsFacts(steps map[string]transport.WinStep) (*Windows, []error) {
 				errs = append(errs, fmt.Errorf("%s: and %d more", id, len(s.Problems)-i))
 				break
 			}
+			if id == "win-protection" && strings.Contains(strings.ToLower(p), "800106ba") {
+				p = "Microsoft Defender's service is not running, so its exceptions could not be read"
+			}
 			errs = append(errs, fmt.Errorf("%s: %s", id, clean(p)))
 		}
 		if read := winReaders[id]; read != nil {

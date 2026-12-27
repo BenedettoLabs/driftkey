@@ -111,7 +111,7 @@ $attacks = @(
             $c = New-CimInstance -Namespace $sub -ClassName CommandLineEventConsumer -Property @{ Name = 'dk-lab'; CommandLineTemplate = 'cmd.exe /c rem dk-lab' }
             New-CimInstance -Namespace $sub -ClassName __FilterToConsumerBinding -Property @{ Filter = [ref]$f; Consumer = [ref]$c } | Out-Null
         }; clean = { foreach ($c in '__FilterToConsumerBinding', 'CommandLineEventConsumer', '__EventFilter') { Get-CimInstance -Namespace $sub -ClassName $c | Where-Object { "$($_.Name) $($_.Filter)" -match 'dk-lab' } | Remove-CimInstance } } }
-    @{ name = 'scheduled task'; want = 'W6', 'S1'; plant = { schtasks /create /tn dk-lab /sc onstart /ru SYSTEM /tr $public | Out-Null }; clean = { schtasks /delete /tn dk-lab /f | Out-Null } }
+    @{ name = 'scheduled task'; want = 'W6', 'S1'; plant = { $null = Put $public; schtasks /create /tn dk-lab /sc onstart /ru SYSTEM /tr $public | Out-Null }; clean = { schtasks /delete /tn dk-lab /f | Out-Null } }
     @{ name = 'service with a shell'; want = 'W7', 'S2'; plant = { sc.exe create dk-lab binPath= 'cmd.exe /c rem dk-lab' start= demand | Out-Null }; clean = { sc.exe delete dk-lab | Out-Null } }
     @{ name = 'service with an unsigned library'; want = 'W7', 'S2'; plant = {
             Copy-Item $helper "$env:SystemRoot\System32\dk-lab.dll"
@@ -155,9 +155,11 @@ function Invoke-Guide($Steps, [bool]$Later) {
         Set-Content $file -Encoding utf8BOM -Value ('$ErrorActionPreference = ''Continue''; $ConfirmPreference = ''None''; ' + ($s.command -replace '-Confirm\b', '-Confirm:$false'))
         $out = & $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $file 2>&1
         $wrong = @($out | Where-Object { $_ -is [Management.Automation.ErrorRecord] })
+        # PowerShell gives one error in several lines, broken anywhere.
+        $said = ($wrong | ForEach-Object { "$_".Trim() }) -join ' '
         # Windows 11 has no web folder; the step tells the person to adjust the path.
-        $wrong = @($wrong | Where-Object { "$_" -notmatch 'inetpub.*does not exist' })
-        if ($Later) { $wrong = @($wrong | Where-Object { "$_" -notmatch 'does not exist|No value exists' }) }
+        if ($said -match 'Cannot find path .C:\\inetpub') { continue }
+        if ($Later -and $said -match 'does not exist|No value exists|ObjectNotFound') { continue }
         if ($wrong.Count) { $bad += "$($s.text)`n          $($s.command)`n          $(($wrong | Select-Object -First 4 | ForEach-Object { "$_".Trim() }) -join ' ')" }
     }
     $bad
