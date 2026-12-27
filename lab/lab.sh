@@ -327,6 +327,12 @@ case "$cmd" in
     fi
     echo "==> Accepting the clean $vm as its baseline"
     "$ROOT/bin/driftkey" baseline accept --config "$LAB_CONFIG" "$(driftkey_target "$vm")" || die "baseline accept failed"
+    # What is still reported after that is not from an attack either, and can
+    # have another title now that it is no longer the first scan.
+    again="$(driftkey_scan "$vm" --format json)" || die "second scan of clean $vm failed"
+    if command -v jq >/dev/null 2>&1; then
+      clean_json="$(jq -n --slurpfile a <(printf '%s' "$clean_json") --slurpfile b <(printf '%s' "$again") '{findings: ($a[0].findings + $b[0].findings)}')"
+    fi
 
     # LAB_PART=1/2 runs every second scenario, to share the work between machines.
     failed=0 skipped=0 nr=0 part="${LAB_PART:-1/1}"
