@@ -39,6 +39,23 @@ stand-ins run nothing suspicious, and ordinary servers are full of such things. 
 **on a host you suspect, go through that list and do not stop at the alerts.** The one we could not judge is a guessed
 password: that server already had such logins from earlier tests, and Driftkey reported those.
 
+## Windows
+
+On GitHub's test machines, over SSH, one attack at a time after a clean scan was accepted as normal:
+
+| System | Attacks found | Not judged |
+|---|---|---|
+| Windows Server 2022 | 20 of 20 | |
+| Windows Server 2025 | 20 of 20 | |
+| Windows 11 (arm64) | 19 of 19 | 1: the change to the logon screen was gone before the scan, most likely undone by Microsoft Defender |
+
+Two more scans of each clean machine raised no new alert. The first scans raised four or five alerts. All
+described how these machines are set up: exceptions in Defender for whole drives, erased logs, a program that runs
+from a temporary folder and, on the servers, Defender turned off.
+
+Scans over WinRM, by HTTP and by HTTPS, gave the same alerts as over SSH. A wrong password and an account
+without administrator rights were refused with a clear message.
+
 ## False alarms
 
 First scans of six clean test servers (Ubuntu 26.04 three times, one of them with Docker, PostgreSQL, nginx,
@@ -90,12 +107,13 @@ Do not rely on a small model for questions about a case. Go by the records shown
 ## Not tested
 
 - Real attackers, real malware and real company servers.
-- Intel and AMD (x86_64) processors, except Ubuntu 22.04 and 24.04 on GitHub's machines.
+- Intel and AMD (x86_64) processors, except Ubuntu 22.04 and 24.04 and Windows Server on GitHub's machines.
+- Windows with an antivirus program other than Defender, in a domain, or older than Server 2022 and Windows 11.
 - Several attacks at once by someone who knows Driftkey and tries to avoid it. Someone with root can lie to any scan.
 
 ## Repeat it
 
-The lab needs a Mac with Apple silicon and [Lima](https://lima-vm.io). Use throwaway machines: it plants
+The Windows tests run on GitHub (`.github/workflows/windows.yml`, scripts in `lab/windows`). The Linux lab needs a Mac with Apple silicon and [Lima](https://lima-vm.io). Use throwaway machines: it plants
 attacks on them.
 
 ```

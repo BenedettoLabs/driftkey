@@ -43,6 +43,12 @@ computer. If you do not want it, use SSH, or a domain account that is an adminis
 Whoever has the key or password of that account controls the host. Windows has nothing like the locked setup
 for Linux. Protect it like any administrator's, and give every host its own password.
 
+At the first contact over SSH, Driftkey shows the command to compare the key on Linux. On Windows it is:
+
+```
+ssh-keygen -lf C:\ProgramData\ssh\ssh_host_ed25519_key.pub
+```
+
 ## Add a host over WinRM
 
 Put the password alone on the first line of a file that only you can read:

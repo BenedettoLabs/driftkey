@@ -1,6 +1,6 @@
 # Servers Driftkey cannot reach
 
-For a Linux server or a Windows computer without an SSH way in, such as one that was cut off after a
+For a Linux server or a Windows computer that Driftkey cannot connect to, such as one that was cut off after a
 break-in: run a script there, bring back one file, and import it.
 
 ## How
