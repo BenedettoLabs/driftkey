@@ -1,6 +1,7 @@
 // Command checks runs follow-up checks on lab-local, for the Windows tests.
 // Usage: checks <store> <ssh config> <check=argument>...
-// With "guides <scan.json>" it prints the response guide of each alert.
+// With "guides <scan.json>" it prints the response guide of each alert, and
+// with "steps" the command line of each part of a scan.
 package main
 
 import (
@@ -38,7 +39,27 @@ func guides(file string) error {
 	return json.NewEncoder(os.Stdout).Encode(out)
 }
 
+// steps prints the command line of each part of a scan, for a host whose SSH
+// shell is cmd.
+func steps() error {
+	for _, s := range transport.WindowsCollectors() {
+		line, err := s.Line(transport.WinCmd)
+		if err != nil {
+			return err
+		}
+		fmt.Println(s.ID() + "\t" + line)
+	}
+	return nil
+}
+
 func main() {
+	if os.Args[1] == "steps" {
+		if err := steps(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if os.Args[1] == "guides" {
 		if err := guides(os.Args[2]); err != nil {
 			fmt.Fprintln(os.Stderr, err)

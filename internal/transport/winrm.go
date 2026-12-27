@@ -410,6 +410,7 @@ const (
 	wsDelete  = "http://schemas.xmlsoap.org/ws/2004/09/transfer/Delete"
 	wsCommand = wsShell + "/Command"
 	wsReceive = wsShell + "/Receive"
+	wsSend    = wsShell + "/Send"
 	wsSignal  = wsShell + "/Signal"
 
 	// wsWaited is the fault for "nothing new within the time you gave".
@@ -477,6 +478,9 @@ type wsReply struct {
 	} `xml:"Body>Fault>Detail>WSManFault"`
 }
 
+// errWinRMDenied is error 5: the account may sign in, but not run anything.
+var errWinRMDenied = errors.New("the host does not let this account run commands over WinRM; Windows allows that only to administrators")
+
 var errWaited = errors.New("nothing new yet")
 
 func (c *winrmClient) ask(ctx context.Context, action, shell, options, body string) (*wsReply, error) {
@@ -507,6 +511,9 @@ func (c *winrmClient) ask(ctx context.Context, action, shell, options, body stri
 	if resp.StatusCode != http.StatusOK {
 		if r.Fault.Code == wsWaited {
 			return nil, errWaited
+		}
+		if r.Fault.Code == "5" {
+			return nil, errWinRMDenied
 		}
 		why := strings.TrimSpace(r.Reason)
 		if why == "" {
@@ -550,8 +557,20 @@ func (c *winrmClient) run(ctx context.Context, line string) (Result, error) {
 			return Result{}, err
 		}
 	}
-	r, err := c.ask(ctx, wsCommand, c.shellID, wsOption("WINRS_CONSOLEMODE_STDIN", "TRUE")+wsOption("WINRS_SKIP_CMD_SHELL", "TRUE"),
-		`<r:CommandLine><r:Command>`+xmlText(winPowerShellExe)+`</r:Command><r:Arguments>`+xmlText(args)+`</r:Arguments></r:CommandLine>`)
+	// WinRM adds quotes of its own around what it takes for one argument, which
+	// breaks a quoted script. So the script goes in as input instead, and every
+	// argument is sent apart.
+	args, script, piped := strings.Cut(args, ` -Command "`)
+	console := "TRUE"
+	if piped {
+		args, script, console = args+" -Command -", strings.TrimSuffix(script, `"`)+"\r\n", "FALSE"
+	}
+	var list strings.Builder
+	for _, a := range strings.Fields(args) {
+		list.WriteString("<r:Arguments>" + xmlText(a) + "</r:Arguments>")
+	}
+	r, err := c.ask(ctx, wsCommand, c.shellID, wsOption("WINRS_CONSOLEMODE_STDIN", console)+wsOption("WINRS_SKIP_CMD_SHELL", "TRUE"),
+		`<r:CommandLine><r:Command>`+xmlText(winPowerShellExe)+`</r:Command>`+list.String()+`</r:CommandLine>`)
 	if err != nil {
 		return Result{}, err
 	}
@@ -564,6 +583,12 @@ func (c *winrmClient) run(ctx context.Context, line string) (Result, error) {
 		defer cancel()
 		_, _ = c.ask(sctx, wsSignal, c.shellID, "", `<r:Signal CommandId="`+xmlText(id)+`"><r:Code>`+wsShell+`/signal/terminate</r:Code></r:Signal>`)
 	}()
+	if piped {
+		if _, err := c.ask(ctx, wsSend, c.shellID, "", `<r:Send><r:Stream Name="stdin" CommandId="`+xmlText(id)+`" End="true">`+
+			base64.StdEncoding.EncodeToString([]byte(script))+`</r:Stream></r:Send>`); err != nil {
+			return Result{}, err
+		}
+	}
 	stdout, stderr := &limitedBuffer{max: MaxOutput}, &limitedBuffer{max: maxStderr}
 	for {
 		r, err := c.ask(ctx, wsReceive, c.shellID, wsOption("WSMAN_CMDSHELL_OPTION_KEEPALIVE", "TRUE"),

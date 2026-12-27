@@ -38,6 +38,7 @@ type winrmServer struct {
 type winrmConn struct {
 	seal   *ntlm.Session
 	ok     bool
+	line   string
 	out    string
 	waited bool
 }
@@ -58,6 +59,7 @@ func ntlmChallenge() []byte {
 var (
 	reAction = regexp.MustCompile(`<a:Action[^>]*>([^<]*)<`)
 	reArgs   = regexp.MustCompile(`<r:Arguments>([^<]*)<`)
+	reStdin  = regexp.MustCompile(`<r:Stream Name="stdin" CommandId="CMD-1" End="true">([^<]*)<`)
 )
 
 func (s *winrmServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -115,9 +117,22 @@ func (s *winrmServer) handle(c *winrmConn, body string) (int, string) {
 	case wsCreate:
 		return 200, `<r:Shell><r:ShellId>SHELL-1</r:ShellId></r:Shell>`
 	case wsCommand:
-		args := strings.NewReplacer("&#34;", `"`, "&#39;", "'", "&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(reArgs.FindStringSubmatch(body)[1])
-		c.out, c.waited = s.answer(winPowerShellExe+" "+args), false
+		c.line = winPowerShellExe
+		for _, m := range reArgs.FindAllStringSubmatch(body, -1) {
+			if strings.ContainsAny(m[1], " &\"") {
+				return 500, "" // Windows would quote it once more
+			}
+			c.line += " " + m[1]
+		}
+		c.waited = false
+		if !strings.HasSuffix(c.line, " -Command -") {
+			c.out = s.answer(c.line)
+		}
 		return 200, `<r:CommandResponse><r:CommandId>CMD-1</r:CommandId></r:CommandResponse>`
+	case wsSend:
+		script, _ := base64.StdEncoding.DecodeString(reStdin.FindStringSubmatch(body)[1])
+		c.out = s.answer(strings.TrimSuffix(c.line, "-") + string(script))
+		return 200, `<r:SendResponse/>`
 	case wsReceive:
 		if !c.waited {
 			c.waited = true

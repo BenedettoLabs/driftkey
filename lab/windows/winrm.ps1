@@ -64,10 +64,10 @@ foreach ($h in 'http-admin', 'https-admin', 'https-user', 'setup-winrm', 'setup-
     $text = & $dk scan $h --no-ai --accept-new-host-keys --store $db --format json 2>"$work\err.txt"
     $code = $LASTEXITCODE
     $took = [math]::Round(((Get-Date) - $from).TotalSeconds, 1)
-    if ($h -eq 'http-wrong') {
+    if ($h -in 'http-wrong', 'https-user') {
         $said = "$(Get-Content "$work\err.txt" -Raw)".Trim()
         Write-Host "WINRM ${h}: exit $code, $said"
-        if ($said -notmatch 'refused the user name or password') { $bad += "${h}: $said" }
+        if ($said -notmatch 'refused the user name or password|allows that only to administrators') { $bad += "${h}: $said" }
         continue
     }
     if ($code -notin 0, 2) { $bad += "${h}: exit $code, $(Get-Content "$work\err.txt" -Raw)"; continue }
@@ -76,7 +76,7 @@ foreach ($h in 'http-admin', 'https-admin', 'https-user', 'setup-winrm', 'setup-
     Start-Sleep 2
     $e = @(Get-WinEvent -FilterHashtable @{LogName = 'Security'; StartTime = $from } -ErrorAction SilentlyContinue)
     Write-Host "WINRM ${h}: $took s, $(@($r.findings).Count) alerts, $($e.Count) Security log entries ($(@($e | Where-Object Id -eq 4674).Count) of 4674)"
-    foreach ($x in $r.errors) { Write-Host "WINRM     not complete: $x"; if ($h -notlike '*user') { $bad += "${h}: $x" } }
+    foreach ($x in $r.errors) { Write-Host "WINRM     not complete: $x"; $bad += "${h}: $x" }
     $r.findings | ForEach-Object { Write-Host "WINRM     $($_.check_id) $($_.severity) $($_.title)" }
     if (Select-String -Path "$work\err.txt" -Pattern '.' -Quiet) { Get-Content "$work\err.txt" | ForEach-Object { Write-Host "WINRM     said: $_" } }
 }
