@@ -1664,7 +1664,7 @@
   function renderWelcome() {
     return el('div', { class: 'card welcome' },
       el('h1', { text: 'No scan results yet' }),
-      el('p', { text: 'Check a Linux host for anything unexpected, without installing anything on it.' }),
+      el('p', { text: 'Check a Linux or Windows host for anything unexpected, without installing anything on it.' }),
       el('ol', { class: 'steps' },
         el('li', null, el('div', null, el('strong', { text: 'Pick a host' }), ' on the Hosts page (or type one).')),
         el('li', null, el('div', null, el('strong', { text: 'Driftkey connects' }), ' over SSH with your existing keys and runs read-only commands, with nothing installed on the host.')),
@@ -4177,7 +4177,7 @@
       if (!incs.length && state.loaded && !scanned) {
         list.appendChild(el('section', { class: 'card' },
           el('h2', { text: 'Start by scanning a host' }),
-          el('p', { text: 'Add a Linux server you are allowed to scan, then scan it. The first scan learns what is normal there; later scans show what changed, and anything that looks connected appears here.' }),
+          el('p', { text: 'Add a Linux or Windows server you are allowed to scan, then scan it. The first scan learns what is normal there; later scans show what changed, and anything that looks connected appears here.' }),
           el('a', { class: 'btn btn-small btn-primary', href: '#/hosts', text: 'Add a host' })));
         return;
       }

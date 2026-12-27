@@ -82,7 +82,8 @@ func Parse(text string) (Input, error) {
 		return in, fmt.Errorf("the list is larger than %d KiB; split it", limit>>10)
 	}
 	if !table {
-		values = strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || r == ',' })
+		paths, rest := takeWinPaths(text)
+		values = append(paths, strings.FieldsFunc(rest, func(r rune) bool { return unicode.IsSpace(r) || r == ',' })...)
 	}
 	seen := map[string]bool{}
 	count := 0
@@ -139,6 +140,12 @@ func classify(raw string) (Indicator, string) {
 		p := strings.TrimRight(s, "/")
 		if p == "" {
 			return Indicator{}, "the root directory alone matches nothing useful"
+		}
+		return done(TypePath, p)
+	}
+	if p, reason, known := winPath(s); known {
+		if reason != "" {
+			return Indicator{}, reason
 		}
 		return done(TypePath, p)
 	}
@@ -204,7 +211,7 @@ func classify(raw string) (Indicator, string) {
 			// An address followed by a URL path.
 			return ipIndicator(ip, done)
 		}
-		return Indicator{}, "give a full path starting with /, or an IP address or range"
+		return Indicator{}, "give a full path starting with / or C:\\, or an IP address or range"
 	}
 	return name(s, done)
 }
@@ -213,7 +220,7 @@ func classify(raw string) (Indicator, string) {
 var fileEndings = map[string]bool{
 	"service": true, "timer": true, "socket": true, "mount": true, "path": true, "target": true,
 	"sh": true, "py": true, "pl": true, "rb": true, "php": true, "so": true, "ko": true, "elf": true,
-	"bin": true, "exe": true, "conf": true, "cfg": true, "dat": true, "tmp": true, "log": true,
+	"bin": true, "exe": true, "dll": true, "sys": true, "ps1": true, "bat": true, "vbs": true, "scr": true, "hta": true, "lnk": true, "msi": true, "conf": true, "cfg": true, "dat": true, "tmp": true, "log": true,
 }
 
 var (

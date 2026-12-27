@@ -137,12 +137,12 @@ func m2s(m map[string]any, key string) string { return clean(m[key], 300) }
 func reportPrompt(tag string) string {
 	return `You read a threat report for Driftkey, a read-only tool that scans Linux and Windows servers and keeps what each one has. Pick out what can be looked for in Driftkey's records.
 
-"behaviours": the 2 to ` + fmt.Sprint(MaxBehaviours) + ` most important things the attacker does on a server, each with one search that would show it, or "cannot" when the records cannot show it (network traffic, stolen or encrypted data, log contents, memory, anything on Windows, anything not listed below). Do not leave out an important behaviour because it cannot be searched: list it with "cannot".
+"behaviours": the 2 to ` + fmt.Sprint(MaxBehaviours) + ` most important things the attacker does on a server, each with one search that would show it, or "cannot" when the records cannot show it (network traffic, stolen or encrypted data, log contents, memory, anything not listed below). Do not leave out an important behaviour because it cannot be searched: list it with "cannot".
 
 A search looks at what every host has now. Kinds and their fields ("text" is the one-line description and works for every kind):
 ` + kindList() + `
 A search has "kind"; "match", one or more conditions that must all hold, each {"field", "op", "value", "not"} with op one of ` + strings.Join(fleet.Ops, ", ") + ` (no wildcards); "without": true to list the hosts that have NO match, for something the attacker switches off.
-` + fieldMeanings + ` The kind file holds only startup files, sudo rules, PAM, SSH server and kernel module settings and the like, not every file on the disk.
+` + fieldMeanings + ` The kind file holds only startup files, sudo rules, PAM, SSH server and kernel module settings and the like, not every file on the disk. On Windows it holds what starts at logon: registry entries (their path starts with HKEY_) and the Startup folders; cron holds scheduled tasks, unit services, module drivers.
 For what leaves no such trace, search Driftkey's own alerts by check_id: ` + fleet.AlertList() + `.
 
 Give a search one condition, or two. Copy names and paths from the report; never put a description in "value". When the report gives no name for a thing, search for what it does or for the alert it would raise.

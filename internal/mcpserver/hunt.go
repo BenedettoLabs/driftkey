@@ -13,7 +13,7 @@ import (
 
 const huntDescription = `Is any of a threat report on the person's hosts? Give the report's text, or report_id for one pasted in the dashboard (read it with get_threat_report first). ` +
 	`Driftkey finds the addresses, hashes, keys and paths in the text by itself and looks for them in every stored scan. You add what it cannot: "names" (processes, services, accounts and files that belong to the attack, exactly as written in the report; others are dropped) ` +
-	`and "behaviours", up to 6 important things the attacker does on Linux, each with a search_fleet query that would show it, or "cannot" saying why Driftkey's records cannot. ` +
+	`and "behaviours", up to 6 important things the attacker does on a host, each with a search_fleet query that would show it, or "cannot" saying why Driftkey's records cannot. ` +
 	`Nothing runs on a host and no address is contacted. "not_seen" means not in stored scans, never that a host is clean; "inconclusive" means a match that says little, as most hosts are alike in it or it is marked as normal. The result shows in the dashboard; then post your explanation with save_hunt_summary.`
 
 type huntBehaviour struct {
@@ -28,7 +28,7 @@ type huntInput struct {
 	Report     string          `json:"report,omitempty" jsonschema:"the report's text, at most 64 KiB"`
 	ReportID   int64           `json:"report_id,omitempty" jsonschema:"the ID of a report pasted in the dashboard, instead of its text"`
 	Names      []string        `json:"names,omitempty" jsonschema:"names in the report that belong to the attack, exactly as written"`
-	Behaviours []huntBehaviour `json:"behaviours,omitempty" jsonschema:"the most important things the attacker does on Linux"`
+	Behaviours []huntBehaviour `json:"behaviours,omitempty" jsonschema:"the most important things the attacker does on a host"`
 }
 
 type huntOutput struct {

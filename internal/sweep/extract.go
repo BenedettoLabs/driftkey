@@ -41,9 +41,10 @@ func FromReport(text string) (Input, int, error) {
 	}
 	seen := map[string]bool{}
 	more := 0
-	for _, raw := range strings.FieldsFunc(text, func(r rune) bool {
+	paths, rest := takeWinPaths(text)
+	for _, raw := range append(paths, strings.FieldsFunc(rest, func(r rune) bool {
 		return unicode.IsSpace(r) || strings.ContainsRune(",;|<>=\"'`“”‘’", r)
-	}) {
+	})...) {
 		word := unwrap(raw)
 		if word == "" {
 			continue
@@ -121,7 +122,7 @@ func worthNaming(word string) bool {
 	if at := strings.LastIndexByte(s, '@'); at >= 0 {
 		s = s[at+1:]
 	}
-	return domain.MatchString(s)
+	return domain.MatchString(s) || winVar.MatchString(s)
 }
 
 // Names and paths found on nearly every Linux host. Finding one says nothing,
@@ -146,13 +147,19 @@ var systemRoots = []string{"/bin", "/sbin", "/usr", "/etc", "/var", "/lib", "/li
 // Ordinary says why an indicator is left out of a hunt: it is on every host,
 // or names no particular machine. It is "" for one worth looking for.
 func Ordinary(ind Indicator) string {
-	const everywhere = "ordinary on Linux hosts, so finding it would say nothing"
+	const everywhere = "ordinary on most hosts, so finding it would say nothing"
 	switch ind.Type {
 	case TypeName:
-		if ordinary[strings.ToLower(ind.Value)] {
+		if ordinary[strings.ToLower(ind.Value)] || winPlain(ind.Value) {
 			return everywhere
 		}
 	case TypePath:
+		if !strings.HasPrefix(ind.Value, "/") {
+			if winEveryHost(ind.Value) {
+				return everywhere
+			}
+			return ""
+		}
 		for _, r := range systemRoots {
 			if ind.Value == r || strings.HasPrefix(ind.Value, r+"/") && ordinary[path.Base(ind.Value)] {
 				return everywhere
@@ -177,7 +184,7 @@ func Occurs(text, value string) bool {
 	if value == "" {
 		return false
 	}
-	if isHex(value, 64) {
+	if isHex(value, 64) || strings.Contains(value, `\`) || strings.HasSuffix(strings.ToLower(value), ".exe") {
 		text, value = strings.ToLower(text), strings.ToLower(value)
 	}
 	inWord := func(r rune) bool {

@@ -20,6 +20,7 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/fleet"
 	"github.com/BenedettoLabs/driftkey/internal/store"
 	"github.com/BenedettoLabs/driftkey/internal/sweep"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // What a hunt says about one behaviour.
@@ -130,8 +131,13 @@ func RunHunt(ctx context.Context, st *store.Store, p ai.Provider, req HuntReques
 	if len(behaviours) > agent.MaxBehaviours {
 		behaviours = behaviours[:agent.MaxBehaviours]
 	}
+	hosts, err := st.Hosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	windows := slices.ContainsFunc(hosts, func(x store.HostSummary) bool { return x.Kernel == transport.WindowsKernel })
 	for _, b := range behaviours {
-		x, err := huntFor(ctx, st, b, sweep.Refang(req.Report), now)
+		x, err := huntFor(ctx, st, b, sweep.Refang(req.Report), windows, now)
 		if err != nil {
 			return nil, err
 		}
@@ -214,7 +220,7 @@ func (h *Hunt) addNames(in *sweep.Input, report string, names []string) int {
 // huntFor runs one behaviour's search, after undoing what could make it miss
 // something quietly: a host, a group or a review state to look at, or a very
 // short time. The error is only for a database that cannot be read.
-func huntFor(ctx context.Context, st *store.Store, b agent.Behaviour, report string, now time.Time) (HuntBehaviour, error) {
+func huntFor(ctx context.Context, st *store.Store, b agent.Behaviour, report string, windows bool, now time.Time) (HuntBehaviour, error) {
 	out := HuntBehaviour{What: line(b.What, 300), Why: line(b.Why, 300), Status: HuntCannot, Reason: line(b.Cannot, 300)}
 	if b.Query == nil {
 		if out.Reason == "" {
@@ -227,7 +233,7 @@ func huntFor(ctx context.Context, st *store.Store, b agent.Behaviour, report str
 	q := *b.Query
 	q.Hosts, q.Group, q.Status = nil, "", nil
 	q.Match = append([]fleet.Match(nil), q.Match...)
-	if why := widen(&q); why != "" {
+	if why := widen(&q, windows); why != "" {
 		out.Reason = why
 		return out, nil
 	}

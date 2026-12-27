@@ -17,7 +17,10 @@ import (
 	"github.com/BenedettoLabs/driftkey/internal/fleet"
 )
 
-var windowsRe = regexp.MustCompile(`(?i)^[a-z]:\\|^\\\\|^hk(lm|cu|ey_)|\.(exe|dll|ps1|vbs|bat|scr)$|^/?(vssadmin|powershell|cmd|wmic|rundll32|regsvr32|schtasks|certutil|mshta|lsass|psexec)$`)
+var windowsRe = regexp.MustCompile(`(?i)^[a-z]:\\|^\\\\|^hk(lm|cu|u|ey_)|\.(exe|dll|ps1|vbs|bat|scr)$|^/?(vssadmin|powershell|cmd|wmic|rundll32|regsvr32|schtasks|certutil|mshta|lsass|psexec)$`)
+
+// hiveRe is the start of a registry path.
+var hiveRe = regexp.MustCompile(`(?i)^(hklm|hkcu|hku|hkey_[a-z_]+):?(\\|$)`)
 
 // watchedFiles are the files and folders whose content Driftkey keeps, by
 // their beginning; startupNames are those in every home folder.
@@ -50,7 +53,7 @@ var (
 )
 
 const (
-	whyWindows = "it is about Windows, and Driftkey scans Linux hosts"
+	whyWindows = "it is about Windows, and none of the scanned hosts runs Windows"
 	whyOutside = "a search of listening ports cannot show whom a host connects to. Addresses in the report are looked for among the connections by themselves"
 	whyFile    = "Driftkey keeps only files that the system runs or reads by itself, such as sudo rules and startup files, and this is another one"
 	whyVague   = "the search suggested for it does not name one thing to look for"
@@ -62,8 +65,9 @@ var newAlert = map[string]string{baseline.KindListener: "N1", baseline.KindCron:
 	baseline.KindModule: "S6", baseline.KindUser: "A1", baseline.KindSUID: "A3"}
 
 // widen makes a search find at least what it was meant to, or says why
-// Driftkey's records cannot answer it.
-func widen(q *fleet.Query) string {
+// Driftkey's records cannot answer it. windows tells whether any scanned host
+// runs Windows.
+func widen(q *fleet.Query, windows bool) string {
 	q.Kind = strings.ToLower(strings.TrimSpace(q.Kind))
 	if q.Kind == baseline.KindSUID && len(q.Match) == 1 && watched(q.Match[0].Value) {
 		q.Kind = baseline.KindFile
@@ -73,10 +77,11 @@ func widen(q *fleet.Query) string {
 	for i := range q.Match {
 		m := &q.Match[i]
 		m.Field, m.Op, m.Value = strings.ToLower(strings.TrimSpace(m.Field)), strings.ToLower(strings.TrimSpace(m.Op)), strings.TrimSpace(m.Value)
-		if windowsRe.MatchString(m.Value) {
+		onWindows := windowsRe.MatchString(m.Value)
+		if onWindows && !windows {
 			return whyWindows
 		}
-		if slices.Contains(wordFields, m.Field) && strings.ContainsAny(m.Value, " \t") {
+		if slices.Contains(wordFields, m.Field) && !onWindows && strings.ContainsAny(m.Value, " \t") {
 			// A description where a name belongs. Driftkey's own alert about a
 			// new thing of this kind is the nearest there is.
 			if id := newAlert[q.Kind]; id != "" && !q.Without {
@@ -117,7 +122,23 @@ func widen(q *fleet.Query) string {
 			}
 			exact[m.Field] = m.Value
 		}
-		if m.Field == "exe" && m.Op == "prefix" && !strings.HasPrefix(m.Value, "/") {
+		if onWindows {
+			// The same key has several names, and Driftkey keeps the settings of
+			// each account under HKEY_USERS.
+			if hive := hiveRe.FindString(m.Value); hive != "" && !m.Not {
+				if m.Value = m.Value[len(hive):]; m.Value == "" {
+					return whyVague
+				}
+				m.Op = "contains"
+			}
+			if m.Field == "exe" && !m.Not && !strings.Contains(m.Value, `\`) && (m.Op == "prefix" || m.Op == "suffix") {
+				m.Value = strings.TrimPrefix(m.Value, "/")
+				if !strings.Contains(m.Value, ".") {
+					m.Value += ".exe"
+				}
+				m.Op, m.Value = "suffix", `\`+m.Value
+			}
+		} else if m.Field == "exe" && m.Op == "prefix" && !strings.HasPrefix(m.Value, "/") {
 			m.Op, m.Value = "suffix", "/"+m.Value
 		}
 		substance = substance || m.Field == "command" || m.Field == "text"
@@ -139,6 +160,11 @@ func elsewhere(q fleet.Query) bool {
 	return q.Kind == baseline.KindFile && slices.ContainsFunc(q.Match, func(m fleet.Match) bool {
 		if m.Field != "path" || m.Not {
 			return false
+		}
+		if v := strings.ToLower(m.Value); strings.Contains(v, `\`) {
+			// Of Windows, only what starts by itself: registry entries and the
+			// Startup folders.
+			return !strings.HasPrefix(v, "hk") && !strings.HasPrefix(v, `software\`) && !strings.HasPrefix(v, `system\`) && !strings.Contains(v, `\startup`)
 		}
 		if strings.HasPrefix(m.Value, "/") {
 			return !watched(m.Value)

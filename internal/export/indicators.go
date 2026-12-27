@@ -112,9 +112,9 @@ func searchable(typ, v string) (string, bool) {
 	switch {
 	case v == "" || v == "/" || typ == sweep.TypeName && v == "root":
 		return "", false
-	case typ == sweep.TypePath && (!strings.HasPrefix(v, "/") || blockDevice.MatchString(v)):
+	case typ == sweep.TypePath && (!strings.HasPrefix(v, "/") && !strings.Contains(v, `\`) || blockDevice.MatchString(v)):
 		return "", false
-	case typ == sweep.TypeName && strings.ContainsAny(v, "/ \t,"):
+	case typ == sweep.TypeName && strings.ContainsAny(v, "/\\ \t,"):
 		return "", false
 	}
 	// A path with a space or comma is one value here: it is written to a

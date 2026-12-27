@@ -73,6 +73,10 @@ func port(p int) string {
 // matchFacts finds the indicators in one scan.
 func matchFacts(m *matcher, f *collect.Facts) []found {
 	c := newCollector()
+	if f.Windows != nil {
+		matchWindows(m, f.Windows, c)
+		return c.out
+	}
 	hit := c.hit
 
 	pids := make(map[int]*collect.Process, len(f.Processes))
@@ -268,12 +272,17 @@ func matchItem(m *matcher, c *collector, it store.Item) {
 	if json.Unmarshal(it.Data, &d) != nil {
 		return
 	}
+	windows := d["os"] == "windows"
 	hit := c.hit
 	kind := it.Kind
 	if kind == baseline.KindProcessExe {
 		kind = KindProcess
 	}
 	c.record(kind, fixed(it.Label))
+	if windows {
+		matchWindowsItem(m, c, it, d)
+		return
+	}
 	switch it.Kind {
 	case baseline.KindListener:
 		m.address(d["addr"], hit)

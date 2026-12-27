@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/BenedettoLabs/driftkey/internal/agent"
@@ -34,9 +35,12 @@ func TestWiden(t *testing.T) {
 		{"no port", fleet.Query{Kind: "listener", Match: []c{{Field: "port", Op: "equals", Value: "0"}}}, nil, whyVague},
 		{"two names at once", fleet.Query{Kind: "user", Match: []c{{Field: "name", Op: "equals", Value: "a"}, {Field: "name", Op: "equals", Value: "b"}}}, nil, whyNever},
 		{"two folders at once", fleet.Query{Kind: "file", Match: []c{{Field: "path", Op: "prefix", Value: "/etc/pam.d/"}, {Field: "path", Op: "prefix", Value: "/etc/sudoers"}}}, nil, whyNever},
+		{"with Windows, a Windows program", fleet.Query{Kind: "process_exe", Match: []c{{Field: "exe", Op: "equals", Value: "vssadmin"}}}, []c{{Field: "exe", Op: "suffix", Value: `\vssadmin.exe`}}, ""},
+		{"with Windows, a Windows path with a space", fleet.Query{Kind: "process_exe", Match: []c{{Field: "exe", Op: "equals", Value: `C:\Program Files\x.exe`}}}, []c{{Field: "exe", Op: "prefix", Value: `C:\Program Files\x.exe`}}, ""},
+		{"with Windows, a Run key", fleet.Query{Kind: "file", Match: []c{{Field: "path", Op: "contains", Value: `HKLM\Software\Run`}}}, []c{{Field: "path", Op: "contains", Value: `Software\Run`}}, ""},
 	} {
 		q := x.in
-		why := widen(&q)
+		why := widen(&q, strings.HasPrefix(x.name, "with Windows"))
 		if why != x.why {
 			t.Errorf("%s: %q", x.name, why)
 			continue
@@ -91,7 +95,8 @@ func TestHuntSaysLittle(t *testing.T) {
 }
 
 func TestElsewhere(t *testing.T) {
-	for value, want := range map[string]bool{"/usr/share/.cache/x": true, "shell.php": true, "/etc/ld.so.preload": false, "/etc/pam.d/sshd": false, "sudoers": false, ".bashrc": false, "/home/bob/.bashrc": false, "/etc/sudoers.d/x": false} {
+	for value, want := range map[string]bool{"/usr/share/.cache/x": true, "shell.php": true, "/etc/ld.so.preload": false, "/etc/pam.d/sshd": false, "sudoers": false, ".bashrc": false, "/home/bob/.bashrc": false, "/etc/sudoers.d/x": false,
+		`HKLM\Software\Run`: false, `C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\x.bat`: false, `C:\Users\Public\x.exe`: true} {
 		q := fleet.Query{Kind: "file", Match: []fleet.Match{{Field: "path", Op: "contains", Value: value}}}
 		if elsewhere(q) != want {
 			t.Errorf("%s: %v", value, !want)

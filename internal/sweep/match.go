@@ -18,6 +18,8 @@ type matcher struct {
 	// so what each held is remembered, up to cacheBytes of text.
 	cache  map[string][]int
 	cached int
+	// For Windows hosts, in the form of winForm and in small letters.
+	winPaths, winNames map[string][]int
 	// oddPaths hold a character that also separates words in a command.
 	oddPaths []struct {
 		p string
@@ -27,7 +29,7 @@ type matcher struct {
 
 func newMatcher(inds []Indicator) *matcher {
 	m := &matcher{ips: map[netip.Addr]int{}, names: map[string]int{}, paths: map[string]int{}, hashes: map[string]int{}, keys: map[string]int{},
-		cache: map[string][]int{}}
+		cache: map[string][]int{}, winPaths: map[string][]int{}, winNames: map[string][]int{}}
 	for i, x := range inds {
 		switch x.Type {
 		case TypeIP:
@@ -43,7 +45,14 @@ func newMatcher(inds []Indicator) *matcher {
 			m.keys[x.Value] = i
 		case TypeName:
 			m.names[x.Value] = i
+			low := strings.ToLower(x.Value)
+			m.winNames[low] = append(m.winNames[low], i)
 		case TypePath:
+			if !strings.HasPrefix(x.Value, "/") {
+				low := winForm(x.Value)
+				m.winPaths[low] = append(m.winPaths[low], i)
+				continue
+			}
 			m.paths[x.Value] = i
 			if strings.IndexFunc(x.Value, isBreak) >= 0 {
 				m.oddPaths = append(m.oddPaths, struct {
