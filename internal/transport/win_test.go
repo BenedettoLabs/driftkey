@@ -356,3 +356,27 @@ func FuzzParseWindowsSession(f *testing.F) {
 		}
 	})
 }
+
+func TestWindowsLines(t *testing.T) {
+	for _, sh := range []WinShell{WinCmd, WinPowerShell} {
+		lines, err := WindowsLines(sh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := strings.Join(lines, "\n")
+		for _, s := range WindowsCollectors() {
+			if n := strings.Count(all, winStep+s.ID()+"'"); n != 1 {
+				t.Errorf("%s: %s is there %d times", sh, s.ID(), n)
+			}
+		}
+		for _, l := range lines {
+			if len(l) > MaxWinLine {
+				t.Errorf("%s: a line of %d characters", sh, len(l))
+			}
+		}
+		if len(lines) > 4 {
+			t.Errorf("%s: %d processes for one scan", sh, len(lines))
+		}
+		t.Logf("%s: %d lines, %d characters", sh, len(lines), len(all))
+	}
+}

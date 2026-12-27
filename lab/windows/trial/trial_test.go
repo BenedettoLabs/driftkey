@@ -195,7 +195,7 @@ func TestNothingStopsTheTrial(t *testing.T) {
 					t.Errorf("%q ran %d times", n, got[n])
 				}
 			}
-			if got["one session, full, 3 scans"] != 2 || got["scan, logged"] != 1 || !strings.Contains(b.summary(), "OpenSSH_for_Windows_9.5") {
+			if got["scan, few lines, full, 3 scans"] != 2 || got["scan, logged"] != 1 || !strings.Contains(b.summary(), "OpenSSH_for_Windows_9.5") {
 				t.Errorf("incomplete: %v", got)
 			}
 		})

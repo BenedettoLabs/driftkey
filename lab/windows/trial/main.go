@@ -95,7 +95,7 @@ func start(out string, budget time.Duration, everything bool) error {
 	user := os.Getenv("USERNAME")
 	b := &bench{
 		tool: tool, out: out, tmp: tmp, everything: everything, until: time.Now().Add(budget),
-		runs: 200, limit: time.Minute, scan: 5 * time.Minute, hang: 20 * time.Second, watch: 30 * time.Second, settle: 3 * time.Second,
+		runs: 200, limit: time.Minute, scan: 2 * time.Minute, hang: 20 * time.Second, watch: 30 * time.Second, settle: 3 * time.Second,
 		rep: report{Image: os.Getenv("ImageOS") + " " + os.Getenv("ImageVersion"), Arch: runtime.GOARCH},
 	}
 	b.loginAs = func(user string, auth ssh.AuthMethod) (*ssh.Client, net.Conn, error) {

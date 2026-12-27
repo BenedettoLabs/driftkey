@@ -24,6 +24,9 @@ func (b *bench) sessions() {
 		b.shell = string(sh)
 		b.test("set default shell", func() (string, any, error) { return b.switchShell(sh) })
 		b.test("probe", func() (string, any, error) { return b.probe("FullLanguage") })
+		if sh == transport.WinCmd {
+			b.test("what stops a script on standard input", b.stdinParts)
+		}
 		b.session("full", scans)
 		b.test("constrained: turn on", func() (string, any, error) { return "", nil, b.setLockdown(true) })
 		if b.test("constrained: probe", func() (string, any, error) { return b.probe("ConstrainedLanguage") }) {
@@ -40,23 +43,31 @@ func (b *bench) sessions() {
 
 func (b *bench) session(mode string, times int) {
 	var from map[string]uint64
-	b.test(fmt.Sprintf("one session, %s, %d scans", mode, times), func() (string, any, error) {
+	b.test(fmt.Sprintf("scan, few lines, %s, %d scans", mode, times), func() (string, any, error) {
 		from = b.marks()
-		line, stdin := transport.WindowsSession()
+		lines, err := transport.WindowsLines(transport.WinShell(b.shell))
+		if err != nil {
+			return "", nil, err
+		}
 		steps := map[string]string{}
 		var failed []string
 		var took time.Duration
 		size := 0
 		for range times {
-			r := b.runWith(line, stdin, false, b.scan)
-			took, size = max(took, r.Took), len(r.Stdout)
-			if p := r.problem(); p != "" {
-				failed = append(failed, p)
+			var out []byte
+			start := time.Now()
+			for _, line := range lines {
+				r := b.run(line, b.scan)
+				out = append(out, r.Stdout...)
+				if p := r.problem(); p != "" {
+					failed = append(failed, p)
+				}
+				if len(r.Stderr) > 0 {
+					steps["stderr"] = scrub(head(string(r.Stderr), 600))
+				}
 			}
-			if len(r.Stderr) > 0 {
-				steps["stderr"] = scrub(head(string(r.Stderr), 600))
-			}
-			for id, s := range transport.ParseWindowsSession(r.Stdout) {
+			took, size = max(took, time.Since(start)), len(out)
+			for id, s := range transport.ParseWindowsSession(out) {
 				note := fmt.Sprintf("%d rows", len(s.Rows))
 				if len(s.Problems) > 0 {
 					note += ", problems: " + scrub(head(strings.Join(s.Problems, "; "), 300))
@@ -74,7 +85,7 @@ func (b *bench) session(mode string, times int) {
 				}
 			}
 		}
-		note := fmt.Sprintf("slowest scan %.1f s, %d KB of output, %d KB sent", took.Seconds(), size>>10, len(stdin)>>10)
+		note := fmt.Sprintf("slowest scan %.1f s, %d KB of output, %d processes", took.Seconds(), size>>10, len(lines))
 		if len(failed) > 0 {
 			slices.Sort(failed)
 			return note, steps, fmt.Errorf("failed: %s", strings.Join(slices.Compact(failed), ", "))
@@ -97,6 +108,31 @@ func (b *bench) session(mode string, times int) {
 		}
 		return note, data, nil
 	})
+}
+
+// stdinParts sends growing parts of a session, to see which one never ends.
+func (b *bench) stdinParts() (string, any, error) {
+	line, whole := transport.WindowsSession()
+	in := strings.Split(whole, "\r\n")
+	res := map[string]string{}
+	for name, text := range map[string]string{
+		"a word":            "'DONE'\r\nexit 0\r\n",
+		"a word, no exit":   "'DONE'\r\n",
+		"Get-Date":          "$x=Get-Date;'DONE'\r\nexit 0\r\n",
+		"a function":        "function f{'DONE'};f\r\nexit 0\r\n",
+		"a block":           "&{'DONE'}\r\nexit 0\r\n",
+		"if and else":       "if(1 -lt 2){&{'DONE'}}else{'no'}\r\nexit 0\r\n",
+		"Get-CimInstance":   "$x=Get-CimInstance Win32_OperatingSystem;'DONE'\r\nexit 0\r\n",
+		"a line of 6000":    "$x='" + strings.Repeat("x", 6000) + "';'DONE'\r\nexit 0\r\n",
+		"first line":        in[0] + "\r\n'DONE'\r\nexit 0\r\n",
+		"first line, blank": in[0] + "\r\n\r\n'DONE'\r\nexit 0\r\n",
+		"one script":        in[0] + "\r\n" + in[1] + "\r\n'DONE'\r\nexit 0\r\n",
+		"one script, blank": in[0] + "\r\n\r\n" + in[1] + "\r\n\r\n'DONE'\r\nexit 0\r\n",
+	} {
+		r := b.runWith(line, text, false, b.hang)
+		res[name] = head(fmt.Sprintf("%.1f s, exit %d, timed out %v, %q %q", r.Took.Seconds(), r.Exit, r.TimedOut, head(string(r.Stdout), 60), head(string(r.Stderr), 200)), 400)
+	}
+	return "see the data", res, nil
 }
 
 // rows writes rows the way the scripts do, so scrubRows can read them.
