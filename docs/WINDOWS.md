@@ -93,4 +93,14 @@ Each alert comes with steps for looking closer and for removing what was found, 
 ## What a scan leaves behind
 
 A scan changes nothing, but Windows notes it in its own logs: a login, the PowerShell scripts (about 260 KB of
-text in the PowerShell log) and, over SSH, the use of privileges.
+text in the PowerShell log) and, on some servers, the use of privileges.
+
+That last one can be a lot. Where Windows records it, as on our Server 2022 and 2025 test machines, a scan over SSH
+added up to 9,500 entries to the Security log, nearly all from checking the signatures of programs and drivers.
+A full log drops its oldest entries, so **many scans could push out what you need for an investigation**. On
+such a server:
+
+- use WinRM, which added 150 to 240 entries for the same scan, or
+- make the Security log bigger, or send it to another computer.
+
+On Windows 11 a scan over WinRM added about 15 entries.
