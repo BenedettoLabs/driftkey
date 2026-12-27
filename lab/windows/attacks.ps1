@@ -155,6 +155,8 @@ function Invoke-Guide($Steps, [bool]$Later) {
         Set-Content $file -Encoding utf8BOM -Value ('$ErrorActionPreference = ''Continue''; $ConfirmPreference = ''None''; ' + ($s.command -replace '-Confirm\b', '-Confirm:$false'))
         $out = & $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $file 2>&1
         $wrong = @($out | Where-Object { $_ -is [Management.Automation.ErrorRecord] })
+        # Windows 11 has no web folder; the step tells the person to adjust the path.
+        $wrong = @($wrong | Where-Object { "$_" -notmatch 'inetpub.*does not exist' })
         if ($Later) { $wrong = @($wrong | Where-Object { "$_" -notmatch 'does not exist|No value exists' }) }
         if ($wrong.Count) { $bad += "$($s.text)`n          $($s.command)`n          $(($wrong | Select-Object -First 4 | ForEach-Object { "$_".Trim() }) -join ' ')" }
     }
