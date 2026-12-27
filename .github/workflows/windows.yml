@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   attacks:
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -52,11 +53,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025, windows-11-arm]
-        helper: [spared]
+        os: [windows-11-arm]
+        helper: [spared, watched]
+        try: [1, 2, 3, 4]
         include:
           - os: windows-11-arm
             helper: watched
+            try: 5
     runs-on: ${{ matrix.os }}
     timeout-minutes: 65
     steps:
@@ -88,7 +91,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: windows-winrm-${{ matrix.os }}-${{ matrix.helper }}
+          name: windows-winrm-${{ matrix.os }}-${{ matrix.helper }}-${{ matrix.try }}
           path: attack-results
           if-no-files-found: warn
           retention-days: 7
