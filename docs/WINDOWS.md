@@ -36,6 +36,10 @@ It creates an administrator named `driftkey`, opens the port only to the address
 compare when Driftkey asks whether to trust the host. Its first lines say what it changes and how to undo it.
 The dashboard makes the same scripts under **Hosts**, **Add hosts**.
 
+The WinRM script also sets `LocalAccountTokenFilterPolicy`, as Windows' own `Enable-PSRemoting` does: without it a
+local administrator has few rights over the network. The setting is for every local administrator of that
+computer. If you do not want it, use SSH, or a domain account that is an administrator there.
+
 Whoever has the key or password of that account controls the host. Windows has nothing like the locked setup
 for Linux. Protect it like any administrator's, and give every host its own password.
 

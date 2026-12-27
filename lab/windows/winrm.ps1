@@ -81,6 +81,18 @@ foreach ($h in 'http-admin', 'https-admin', 'https-user', 'setup-winrm', 'setup-
     $r.findings | ForEach-Object { Write-Host "WINRM     $($_.check_id) $($_.severity) $($_.title)" }
     if (Select-String -Path "$work\err.txt" -Pattern '.' -Quiet) { Get-Content "$work\err.txt" | ForEach-Object { Write-Host "WINRM     said: $_" } }
 }
+# Sending a script as input hung now and then in another way of connecting, so
+# this is tried many times.
+$times = @()
+foreach ($i in 1..15) {
+    $from = Get-Date
+    $h = ('http-admin', 'https-admin')[$i % 2]
+    $r = & $dk scan $h --no-ai --store $db --format json 2>"$work\err.txt" | Out-String | ConvertFrom-Json -Depth 50
+    $times += [math]::Round(((Get-Date) - $from).TotalSeconds, 1)
+    if (-not $r -or @($r.errors).Count) { $bad += "scan $i of ${h}: $(@($r.errors) -join '; ') $(Get-Content "$work\err.txt" -Raw)" }
+}
+Write-Host "WINRM 15 more scans took, in seconds: $times"
+
 foreach ($n in 'dkadmin', 'dkuser', 'dksetssh', 'dksetrm') { Remove-LocalUser $n }
 Remove-Item "$HOME\dk-*", "$env:ProgramData\ssh\administrators_authorized_keys"
 Remove-NetFirewallRule -Name driftkey-winrm
