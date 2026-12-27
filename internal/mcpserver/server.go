@@ -54,7 +54,7 @@ type Options struct {
 	Outdated func() bool
 }
 
-const instructionsBase = `Driftkey records what each scanned Linux host has (listening ports, accounts, scheduled jobs, services, SSH keys, startup files, kernel modules, programs) and the security alerts and incidents found on them. These tools only read those records; nothing runs on a host.
+const instructionsBase = `Driftkey records what each scanned Linux or Windows host has (listening ports, accounts, scheduled jobs, services, SSH keys, startup files, kernel modules, programs) and the security alerts and incidents found on them. These tools only read those records; nothing runs on a host.
 
 Start with fleet_overview, or get_briefing for "what needs my attention?". Use search_fleet for questions across hosts, sweep_indicators to look for indicators from an alert, hunt_report to look for a whole threat report, get_host for one host, list_incidents and get_incident for linked attacks.
 

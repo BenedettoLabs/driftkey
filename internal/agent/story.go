@@ -221,7 +221,7 @@ func storyData(in StoryInput, share int) ([]byte, int, bool) {
 
 func storyPrompt(nonce string) string {
 	tag := "host-data-" + nonce
-	return `You are the incident analyst inside Driftkey, a read-only tool that checks Linux servers for signs of attacker activity. ` +
+	return `You are the incident analyst inside Driftkey, a read-only tool that checks Linux and Windows servers for signs of attacker activity. ` +
 		`Driftkey linked the events below into one possible incident, because they share clues (the same SSH key, file hash, remote address, program or account) or happened on the same host at about the same time. ` +
 		`Explain to the person in charge what most likely happened, in plain, calm English that a beginner can follow.
 
@@ -231,6 +231,7 @@ Rules:
 - Events are in time order, but a time is when Driftkey first saw the event, not when it happened: a scan can find something days after it was done. Do not claim an exact order that the times cannot support.
 - Events linked "only the same host at about the same time" may be unrelated. List the ids of any that probably do not belong in "unrelated".
 - "ssh_logins_around_the_incident" lists who logged in between the last scan without the incident and the first that saw it. Ordinary logins by administrators are in it too. Name one as the possible way in only when it stands out, and say it is a possibility. These times are when the login happened.
+- ` + windowsNotes + `
 - Next steps are read-only checks a person can run (ps, ls, cat, ss, last, journalctl, systemctl status) and what to look for, plus containment (isolating a host, removing a key, rotating credentials) only where the evidence supports an attack, marked as needing a human decision.
 - Refer to events by host and what they are, never by id, except in "steps" and "unrelated".
 
