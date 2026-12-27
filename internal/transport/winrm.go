@@ -335,18 +335,29 @@ func (c *winrmClient) post(ctx context.Context, auth, kind string, body []byte) 
 	if d, ok := ctx.Deadline(); ok && d.Before(until) {
 		until = d
 	}
-	if err := c.conn.SetDeadline(until); err != nil {
+	conn := c.conn
+	if err := conn.SetDeadline(until); err != nil {
 		return nil, nil, err
 	}
-	stop := context.AfterFunc(ctx, func() { _ = c.conn.SetDeadline(time.Unix(1, 0)) })
-	defer stop()
+	stopped := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(stopped)
+		_ = conn.SetDeadline(time.Unix(1, 0))
+	})
+	defer func() {
+		// Or it could still cut short the next request, or meet a connection
+		// that was closed since.
+		if !stop() {
+			<-stopped
+		}
+	}()
 	fail := func(err error) (*http.Response, []byte, error) {
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
 		return nil, nil, err
 	}
-	if err := req.Write(c.conn); err != nil {
+	if err := req.Write(conn); err != nil {
 		return fail(err)
 	}
 	resp, err := http.ReadResponse(c.br, req)

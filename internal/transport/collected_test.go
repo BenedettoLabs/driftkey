@@ -100,8 +100,9 @@ func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
 
 // A small file must not unpack to more than the limit.
 func TestReadCollectedBomb(t *testing.T) {
+	t.Parallel()
 	var b bytes.Buffer
-	w := gzip.NewWriter(&b)
+	w, _ := gzip.NewWriterLevel(&b, gzip.BestSpeed)
 	fmt.Fprintf(w, "driftkey-collect 1\nscripts x\ntime 1798200000\npid 77\n")
 	for i := range 20 {
 		fmt.Fprintf(w, "step unknown%d 0 %d 0\n", i, MaxOutput)

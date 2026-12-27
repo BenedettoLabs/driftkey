@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -265,6 +266,22 @@ func TestWinRMStopsWhenCancelled(t *testing.T) {
 		SSHOptions{KnownHosts: t.TempDir() + "/known"})
 	if err == nil || time.Since(start) > 5*time.Second {
 		t.Errorf("%v after %s", err, time.Since(start))
+	}
+}
+
+// When the time is up, the connection's own deadline ends the request at the
+// moment that the context gives it up. Closing right then must be safe.
+func TestWinRMCloseWhenTimeIsUp(t *testing.T) {
+	for range 300 {
+		conn, host := net.Pipe() // the host never reads
+		c := &winrmClient{t: WinRMTarget{Address: "h", HTTP: true}, conn: conn, br: bufio.NewReader(conn)}
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Microsecond)
+		if _, _, err := c.post(ctx, "", "", nil); err == nil {
+			t.Fatal("a reply from a silent host")
+		}
+		c.Close()
+		cancel()
+		host.Close()
 	}
 }
 
