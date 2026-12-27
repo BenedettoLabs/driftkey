@@ -154,6 +154,16 @@ has_check() {
   fi
 }
 
+# only_new <json>: the scan output without the findings the clean host had, in
+# clean_json. A busy host has some of its own, and one of those must not pass
+# for the attack. Logins (L1) keep one title, so their evidence is compared too.
+only_new() {
+  if [[ -z "${clean_json:-}" ]] || ! command -v jq >/dev/null 2>&1; then printf '%s' "$1"; return; fi
+  jq -n --slurpfile now <(printf '%s' "$1") --slurpfile was <(printf '%s' "$clean_json") '
+    def k: [.check_id, .title, (if .check_id == "L1" then .evidence else null end)];
+    ($was[0].findings | map(k)) as $old | {findings: [$now[0].findings[] | select(k as $k | $old | index([$k]) | not)]}'
+}
+
 # cannot_plant <vm> <scenario>: prints what the VM lacks for it, if anything.
 cannot_plant() {
   local run=(limactl shell "$(name "$1")" sudo)
@@ -186,6 +196,7 @@ test_scenario() {
     echo "FAIL  $sc (scan failed)"; cleanup "$vm" "$sc" || true; return 1
   fi
   cleanup "$vm" "$sc" || echo "warning: cleanup of $sc failed" >&2
+  json="$(only_new "$json")"
   while IFS= read -r id; do
     [[ -z "$id" ]] && continue
     has_check "$json" "$id" || missing+="$id "
@@ -317,8 +328,11 @@ case "$cmd" in
     echo "==> Accepting the clean $vm as its baseline"
     "$ROOT/bin/driftkey" baseline accept --config "$LAB_CONFIG" "$(driftkey_target "$vm")" || die "baseline accept failed"
 
-    failed=0 skipped=0
+    # LAB_PART=1/2 runs every second scenario, to share the work between machines.
+    failed=0 skipped=0 nr=0 part="${LAB_PART:-1/1}"
+    [[ "$part" =~ ^[1-9]/[1-9]$ ]] || die "LAB_PART must look like 1/2"
     for sc in $(scenario_names); do
+      nr=$((nr + 1)); (( nr % ${part#*/} == ${part%/*} % ${part#*/} )) || continue
       echo "==> Scenario $sc"
       test_scenario "$vm" "$sc" || failed=$((failed + 1))
     done
