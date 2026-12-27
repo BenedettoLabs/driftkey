@@ -214,6 +214,15 @@ func TestServicesTheHostNeedsAreNotKilled(t *testing.T) {
 	}
 }
 
+// The name of a script ends at its first space in a finding, so the guide shows
+// how to see the whole name.
+func TestScriptNameWithASpace(t *testing.T) {
+	c := commands(t, "P2", map[string]string{"pid": "42", "exe": "/usr/bin/dash", "script": "/tmp/dk"})
+	if !strings.Contains(c, "/proc/42/cmdline | tr") {
+		t.Errorf("does not show the arguments one by one:\n%s", c)
+	}
+}
+
 func TestAChangeThatWasTakenBack(t *testing.T) {
 	c := commands(t, "S7", map[string]string{"path": "/etc/pam.d/su", "put_back": "yes"})
 	if strings.Contains(c, "/etc/pam.d/su") {
