@@ -35,7 +35,12 @@ jobs:
         shell: powershell
         timeout-minutes: 25
         run: ./lab/windows/setup.ps1
+      - name: Scan over WinRM
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./lab/windows/winrm.ps1
       - name: Run the attack tests
+        if: ${{ !cancelled() }}
         shell: pwsh
         timeout-minutes: 80
         run: ./lab/windows/attacks.ps1
