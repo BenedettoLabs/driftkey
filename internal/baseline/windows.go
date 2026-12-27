@@ -133,11 +133,11 @@ func deriveWindows(w *collect.Windows, add func(Item)) {
 				cmds = append(cmds, "a part of an installed program "+a.Class)
 			}
 		}
+		cmd := strings.Join(cmds, "; ")
 		state := ""
-		if t.Disabled {
+		if t.Disabled && !winUpdateTask(t.Path, cmd) {
 			state = "disabled"
 		}
-		cmd := strings.Join(cmds, "; ")
 		add(winItem(KindCron, "win-tasks", part(winSteady(t.Path)), fmt.Sprintf("Task %s: %s (as %s)", t.Path, cmd, t.Account),
 			"source", t.Path, "user", t.Account, "command", label(cmd), "command_hash", short(winSteady(cmd)), "schedule", strings.Join(t.Triggers, ", "),
 			"program", winPrograms(t.Actions), "author", t.Author, "state", state))
@@ -335,6 +335,13 @@ func winOdd(p string) bool { return p != "" && checks.WinRisk(`"`+p+`"`) != "" }
 func winBuiltIn(p string) bool {
 	p = strings.Trim(p, `" `)
 	return p != "" && !strings.ContainsAny(p, `\/:`) || checks.WinInstalled(p)
+}
+
+// winUpdateTask reports the task that Windows Update turns on and off by itself,
+// as long as it does what Microsoft made it for.
+func winUpdateTask(path, cmd string) bool {
+	return strings.EqualFold(path, `\Microsoft\Windows\WindowsUpdate\Scheduled Start`) &&
+		strings.EqualFold(cmd, `C:\Windows\system32\sc.exe start wuauserv`)
 }
 
 // winFinding words the finding for a new or changed item. f already has its

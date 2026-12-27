@@ -106,6 +106,10 @@ func TestWindowsChanges(t *testing.T) {
 	task := func(cmd string, off bool) Item {
 		return one(collect.Windows{Tasks: []collect.WinTask{{Path: `\t`, Disabled: off, Account: "SYSTEM", Actions: []collect.WinAction{{Program: cmd}}}}})
 	}
+	update := func(args string, off bool) Item {
+		return one(collect.Windows{Tasks: []collect.WinTask{{Path: `\Microsoft\Windows\WindowsUpdate\Scheduled Start`, Disabled: off, Account: "SYSTEM",
+			Actions: []collect.WinAction{{Program: `C:\Windows\system32\sc.exe`, Args: args}}}}})
+	}
 	user := func(off bool) Item {
 		return one(collect.Windows{Users: []collect.WinUser{{Name: "Guest", SID: "S-501", Disabled: off}}})
 	}
@@ -123,6 +127,8 @@ func TestWindowsChanges(t *testing.T) {
 		{"task", task("a.exe", false), task(`C:\x\b.exe`, false), checks.High},
 		{"task on", task(`C:\x\b.exe`, true), task(`C:\x\b.exe`, false), checks.High},
 		{"task off", task(`C:\x\b.exe`, false), task(`C:\x\b.exe`, true), ""},
+		{"Windows Update's own task on", update("start wuauserv", true), update("start wuauserv", false), ""},
+		{"Windows Update's task, other service", update("start wuauserv", true), update("start evil", false), checks.Low},
 		{"account on", user(true), user(false), checks.High},
 		{"account off", user(false), user(true), ""},
 		{"driver replaced", drv("Valid"), drv("NotSigned"), checks.High},
