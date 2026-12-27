@@ -78,7 +78,7 @@ type sshTransport struct {
 	session
 	client *ssh.Client
 	hops   []*ssh.Client // jump connections under client, outermost first
-	shell  WinShell      // the default shell of a Windows host, "" on others
+	win    *winHost      // nil on other systems
 }
 
 // maxJumps bounds a chain of jump hosts.
@@ -332,7 +332,7 @@ func dialHop(ctx context.Context, via *ssh.Client, t Target, pin string, hostKey
 }
 
 func (s *sshTransport) sendSSH(ctx context.Context, _ string, argv []string, stdin string) (Result, error) {
-	if s.shell != "" {
+	if s.win != nil {
 		return Result{}, errOnWindows
 	}
 	// A fixed locale keeps parsers stable across hosts.

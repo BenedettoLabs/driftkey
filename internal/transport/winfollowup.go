@@ -202,13 +202,13 @@ func (w winCommand) String() string {
 	return s
 }
 
-// runWindows runs a follow-up check and writes its rows as lines of text.
-func (s *sshTransport) runWindows(ctx context.Context, w winCommand) (Result, error) {
+// follow runs a follow-up check and writes its rows as lines of text.
+func (h *winHost) follow(ctx context.Context, w winCommand) (Result, error) {
 	line := w.line()
 	if len(line) > MaxWinLine {
 		return Result{}, errors.New("this name is too long to send")
 	}
-	r, err := s.sendLine(ctx, line, "")
+	r, err := h.sendLine(ctx, line)
 	if err != nil {
 		return r, err
 	}

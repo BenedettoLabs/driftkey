@@ -20,37 +20,55 @@ func isWindowsServer(version string) bool { return strings.Contains(version, "Op
 // command lines, and itself when cmd does. Neither starts a program for it.
 const winWhichShell = "echo $PSHOME"
 
-// probeWindows learns which shell the host has, its name, and whether the login
-// has the rights of an administrator.
+// winHost runs Driftkey's scripts on a Windows host, whichever way they get
+// there.
+type winHost struct {
+	shell WinShell // what reads the command lines
+	// sendLine runs one command line that this package made.
+	sendLine func(ctx context.Context, line string) (Result, error)
+}
+
+// probeWindows learns which shell the host has, and what probe does.
 func (s *sshTransport) probeWindows(ctx context.Context) error {
-	r, err := s.sendLine(ctx, winWhichShell, "")
+	w := &winHost{sendLine: func(ctx context.Context, line string) (Result, error) { return s.sendLine(ctx, line, "") }}
+	r, err := w.sendLine(ctx, winWhichShell)
 	if err != nil {
 		return fmt.Errorf("ask for the default shell: %w", err)
 	}
 	switch got := strings.TrimSpace(string(r.Stdout)); {
 	case got == "$PSHOME":
-		s.shell = WinCmd
+		w.shell = WinCmd
 	case len(got) > 3 && got[1:3] == `:\` && !strings.Contains(got, "\n"):
-		s.shell = WinPowerShell
+		w.shell = WinPowerShell
 	default:
 		return errors.New("this Windows host has an SSH shell that Driftkey does not know: it works with cmd (the default), Windows PowerShell and PowerShell 7")
 	}
-	line, err := WindowsProbe().Line(s.shell)
-	if err != nil {
+	if s.os, err = w.probe(ctx); err != nil {
 		return err
 	}
-	if r, err = s.sendLine(ctx, line, ""); err != nil {
-		return fmt.Errorf("start PowerShell: %w", err)
+	s.win, s.sendWin = w, w.follow
+	return nil
+}
+
+// probe learns the host's name and whether the login has the rights of an
+// administrator.
+func (w *winHost) probe(ctx context.Context) (OSInfo, error) {
+	line, err := WindowsProbe().Line(w.shell)
+	if err != nil {
+		return OSInfo{}, err
+	}
+	r, err := w.sendLine(ctx, line)
+	if err != nil {
+		return OSInfo{}, fmt.Errorf("start PowerShell: %w", err)
 	}
 	o, err := ParseWindows(r.Stdout)
 	if err != nil {
 		if msg := printable(strings.TrimSpace(string(r.Stderr))); msg != "" {
 			err = fmt.Errorf("%w: %s", err, msg)
 		}
-		return fmt.Errorf("PowerShell did not answer as expected: %w", err)
+		return OSInfo{}, fmt.Errorf("PowerShell did not answer as expected: %w", err)
 	}
-	s.os, s.sendWin = windowsInfo(o), s.runWindows
-	return nil
+	return windowsInfo(o), nil
 }
 
 // windowsInfo reads the rows of WindowsProbe.
@@ -74,14 +92,22 @@ func windowsInfo(o WinOutput) OSInfo {
 // Windows runs the scan of a Windows host. Scripts whose results did not
 // arrive have an error.
 func (s *sshTransport) Windows(ctx context.Context) (map[string]WinStep, error) {
-	lines, err := WindowsLines(s.shell)
+	if s.win == nil {
+		return nil, errNotWindows
+	}
+	return s.win.Windows(ctx)
+}
+
+// Windows runs the scan of a Windows host.
+func (w *winHost) Windows(ctx context.Context) (map[string]WinStep, error) {
+	lines, err := WindowsLines(w.shell)
 	if err != nil {
 		return nil, err
 	}
 	var all []byte
 	var errs []error
 	for _, l := range lines {
-		r, err := s.sendLine(ctx, l, "")
+		r, err := w.sendLine(ctx, l)
 		// A row that was cut off must not run into the next output.
 		all = append(append(all, r.Stdout...), '\n')
 		if err == nil && r.Truncated {
