@@ -4388,9 +4388,12 @@
     box.appendChild(el('div', { class: cls, role: 'status', text: findingsSummary(active, known.length, CHECK_COUNT) }));
     if (r.limited) {
       box.appendChild(el('div', { class: 'warn-banner', role: 'alert' }, el('div', { class: 'warn-body' },
-        el('strong', { text: 'This scan had no root access, so it missed most of what other accounts run and many files.' }),
+        el('strong', { text: onWindows(r) ? 'This scan had no administrator rights, so it missed most of what other accounts run and many settings.' :
+          'This scan had no root access, so it missed most of what other accounts run and many files.' }),
         el('p', { text: 'No findings here does not mean the host is clean. ' +
-          (isImported(scan.target) ? 'Run the collection script as root and import the new file.' :
+          (onWindows(r) ? (isImported(scan.target) ? 'Run the collection script in PowerShell opened as administrator and import the new file.' :
+              'Log in as an administrator: make the setup script for Windows under Hosts, Add hosts.') :
+            isImported(scan.target) ? 'Run the collection script as root and import the new file.' :
             scan.target === THIS_COMPUTER ? 'Run Driftkey as root, or let its user use sudo without a password.' :
               'To give the scan user root access, make the setup script under Hosts, Add hosts.') }))));
     }

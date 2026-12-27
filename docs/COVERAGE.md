@@ -32,7 +32,22 @@ there, so treat results with caution. Tests were on arm64 unless noted.
 | CentOS 6 and 7, Ubuntu 18.04 and older | | Not tested, see old systems below |
 | Other distributions on x86_64 | | Not tested |
 
-FreeBSD, macOS and Windows targets are not supported.
+FreeBSD and macOS targets are not supported.
+
+## Windows
+
+| Windows | SSH | WinRM | Notes |
+|---|---|---|---|
+| Server 2022 | **Tested** | **Tested** | x86_64, GitHub's machines |
+| Server 2025 | **Tested** | **Tested** | x86_64, GitHub's machines |
+| Windows 11 | **Tested** | **Tested** | arm64, GitHub's machines |
+| Server 2016, 2019, Windows 10 | | | Not tested; they have the PowerShell Driftkey needs |
+| Server 2012 R2 and older | | | Not supported without PowerShell 5.1; not tested with it |
+
+Those machines are in no domain, and Microsoft Defender was mostly off there. Not tested: a domain
+network and its accounts, other antivirus programs (one may object to PowerShell scripts started from afar),
+Windows in another language, and ordinary people's computers with their many programs. How to connect,
+and what Driftkey does not see on Windows, is in [WINDOWS.md](WINDOWS.md).
 
 ## What is collected, by family
 

@@ -287,7 +287,7 @@ func (r report) writeText(w io.Writer) error {
 		fmt.Fprintf(&b, "Warning: %s\n", e)
 	}
 	if r.Limited {
-		fmt.Fprintf(&b, "Warning: %s\n", scan.LimitedText(r.target))
+		fmt.Fprintf(&b, "Warning: %s\n", scan.LimitedText(r.target, h.Kernel == transport.WindowsKernel))
 	}
 	if r.target == transport.LocalName {
 		fmt.Fprintf(&b, "Note: %s\n", scan.LocalNote)

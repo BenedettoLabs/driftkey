@@ -144,15 +144,18 @@ $attacks = @(
 
 # Runs the commands of a guide as a person would, but answers the questions
 # they ask. The full scan by Defender takes hours, so it is left out.
-function Invoke-Guide($Guide) {
+# $Later is set when another guide for the same thing ran before, which may have
+# removed it already.
+function Invoke-Guide($Steps, [bool]$Later) {
     $bad = @()
-    foreach ($s in @($Guide.investigate) + @($Guide.contain)) {
+    foreach ($s in $Steps) {
         if (-not $s.command -or $s.command -match 'Start-MpScan') { continue }
         $file = Join-Path $work 'step.ps1'
         # With a byte order mark, or PowerShell 5.1 misreads other letters.
         Set-Content $file -Encoding utf8BOM -Value ('$ErrorActionPreference = ''Continue''; $ConfirmPreference = ''None''; ' + ($s.command -replace '-Confirm\b', '-Confirm:$false'))
         $out = & $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $file 2>&1
         $wrong = @($out | Where-Object { $_ -is [Management.Automation.ErrorRecord] })
+        if ($Later) { $wrong = @($wrong | Where-Object { "$_" -notmatch 'does not exist|No value exists' }) }
         if ($wrong.Count) { $bad += "$($s.text)`n          $($s.command)`n          $(($wrong | Select-Object -First 4 | ForEach-Object { "$_".Trim() }) -join ' ')" }
     }
     $bad
@@ -183,7 +186,14 @@ foreach ($a in $attacks) {
         Write-Host "      $($f.severity) $($f.title)"
         $g = $fixes[$f.key]
         if (-not $g) { $guides += "$($a.name): no guide for $($f.check_id)"; continue }
-        foreach ($b in Invoke-Guide $g) { $guides += "$($a.name), $($f.check_id): $b" }
+        foreach ($b in Invoke-Guide $g.investigate $false) { $guides += "$($a.name), $($f.check_id): $b" }
+    }
+    $later = $false
+    foreach ($f in $about) {
+        $g = $fixes[$f.key]
+        if (-not $g) { continue }
+        foreach ($b in Invoke-Guide $g.contain $later) { $guides += "$($a.name), $($f.check_id): $b" }
+        $later = $true
     }
     if ($about.Count) {
         try {

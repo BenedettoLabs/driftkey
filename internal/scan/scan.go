@@ -99,6 +99,9 @@ type Result struct {
 const limited = "This scan had no root access, so it missed most of what other accounts run and many files. " +
 	"No findings here does not mean the host is clean. "
 
+const limitedWindows = "This scan had no administrator rights, so it missed most of what other accounts run and many settings. " +
+	"No findings here does not mean the host is clean. "
+
 // LimitedNote is shown with every result of a scan without root.
 const LimitedNote = limited + "Give the scan user root access with the script from driftkey setup --locked."
 
@@ -107,8 +110,12 @@ const LocalNote = "Driftkey ran on the computer it checked. An attacker who cont
 	"more easily than one looking from outside. If you suspect a break-in, also scan it over SSH from another computer."
 
 // LimitedText is LimitedNote with the advice that fits how the host is read.
-func LimitedText(target string) string {
+func LimitedText(target string, windows bool) string {
 	switch {
+	case windows && transport.IsImported(target):
+		return limitedWindows + "Run the collection script in PowerShell opened as administrator and import the new file."
+	case windows:
+		return limitedWindows + "Log in as an administrator: driftkey setup --windows makes the script that prepares one."
 	case transport.IsImported(target):
 		return limited + "Run the collection script as root and import the new file."
 	case target == transport.LocalName:

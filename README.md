@@ -1,9 +1,9 @@
 # Driftkey
 
-**Agentless host triage and compromise assessment for Linux, with AI-assisted explanations.**
+**Agentless host triage and compromise assessment for Linux and Windows, with AI-assisted explanations.**
 
 Driftkey answers the question "is this server compromised, and what changed?" It connects
-to a host over SSH, runs read-only checks for attacker behavior mapped to MITRE ATT&CK,
+to a host over SSH (or WinRM for Windows), runs read-only checks for attacker behavior mapped to MITRE ATT&CK,
 compares the host with its own known-good baseline to catch drift, and explains the
 findings in plain English using Claude, any OpenAI-compatible API, or a local Ollama model.
 Nothing is installed on the target.
@@ -24,7 +24,7 @@ Findings are explained in plain English, but deciding what is normal on a host s
 someone who knows it.
 
 It is a first look, not proof that a host is clean. A host whose kernel or system programs an
-attacker controls can lie to any tool that asks it questions over SSH.
+attacker controls can lie to any tool that asks it questions.
 
 > **Status:** early release. See [what it has been tested on](docs/COVERAGE.md) and [what it found and missed](docs/RESULTS.md).
 
@@ -79,7 +79,8 @@ SSH config.
 
 ## How it works
 
-1. **Connect** over SSH with your existing keys. Nothing is installed on the target.
+1. **Connect** over SSH with your existing keys, or to Windows over [SSH or WinRM](docs/WINDOWS.md).
+   Nothing is installed on the target.
    Driftkey can also scan [the Linux computer it runs on, or a server it cannot
    reach](#this-computer-and-servers-you-cannot-reach).
 2. **Collect** facts with a fixed allowlist of read-only commands.
@@ -292,7 +293,7 @@ command line and the dashboard show the key's fingerprint and ask. Scripts can p
 **Adding hosts.** On the Hosts page you can add one host, import a list (plain,
 CSV or an Ansible inventory), or keep using your SSH config. Hosts can be
 reached through jump hosts (`ProxyJump` works too), and **Test** shows whether
-login and root access work before you scan. The web interface asks before it
+login and root or administrator access work before you scan. The web interface asks before it
 trusts a new host key.
 
 To prepare a target, create a key for Driftkey and run the generated script on
@@ -330,8 +331,9 @@ scans of one host, a group or every scanned host, hourly to weekly, with an
 optional AI explanation when something new appears. Schedules run while the web
 interface is running, and only scan hosts you have already scanned once by hand.
 
-**Supported systems.** Linux targets; tested on Ubuntu, Rocky, Fedora, openSUSE and
-Alpine and Debian (mostly arm64). See the
+**Supported systems.** Linux: tested on Ubuntu, Rocky, Fedora, openSUSE, Alpine and Debian (mostly
+arm64). Windows: tested on Server 2022 and 2025 and Windows 11; see [Windows hosts](docs/WINDOWS.md) for
+how to connect. See the
 [coverage matrix](docs/COVERAGE.md) for other distributions and known gaps.
 
 ### Briefing

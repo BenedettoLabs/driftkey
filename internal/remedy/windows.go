@@ -205,7 +205,7 @@ func winGuideFor(f checks.Finding) *Guide {
 			Contain: []Step{
 				{Text: "Save the task.", Command: winMakeDir + pick + " | Export-ScheduledTask | Set-Content -LiteralPath " + winSaved("task", task)},
 				{Text: "Turn it off. This can be undone with Enable-ScheduledTask.", Command: pick + " | Disable-ScheduledTask"}},
-			Verify: "Rescan the host. Once you are sure, delete the task in the Task Scheduler.",
+			Verify: "Rescan the host: the task should be gone.",
 		}
 		if strings.Contains(program, `\`) {
 			g.Investigate = append(g.Investigate, Step{Text: "Look at the program it starts.", Command: winSeeFile(program)})
@@ -213,6 +213,7 @@ func winGuideFor(f checks.Finding) *Guide {
 				g.Contain = append(g.Contain, winMoveNamed(program))
 			}
 		}
+		g.Contain = append(g.Contain, Step{Text: "Once you are sure, delete it. The saved copy can bring it back.", Command: pick + " | Unregister-ScheduledTask -Confirm"})
 		return g
 	case "W7", "S2":
 		name := e["service"]
@@ -286,7 +287,7 @@ func winGuideFor(f checks.Finding) *Guide {
 	case "W11":
 		return &Guide{
 			Investigate: []Step{
-				{Text: "See who erased which log, and when.", Command: winShow("Get-WinEvent -FilterHashtable @{LogName='Security';Id=1102} | Format-List TimeCreated, Message; Get-WinEvent -FilterHashtable @{LogName='System';Id=104} | Format-List TimeCreated, Message")},
+				{Text: "See who erased which log, and when.", Command: winShow("Get-WinEvent -FilterHashtable @{LogName='Security';Id=1102} -ErrorAction SilentlyContinue | Format-List TimeCreated, Message; Get-WinEvent -FilterHashtable @{LogName='System';Id=104} -ErrorAction SilentlyContinue | Format-List TimeCreated, Message")},
 				{Text: "Ask that person. If the time is that of the installation, it belongs to it."}, who,
 				{Text: "If the logs are also sent elsewhere, read there what happened before."}},
 			Contain: []Step{{Text: "If nobody can explain it, treat the account as taken over: change its password and look at everything that changed since."}},
