@@ -58,14 +58,8 @@ func CollectScript(version string) string {
 		}
 		steps.WriteString("\nscript " + c.id + " <<\"" + collectEnd + "\"\n" + stdin + "\n" + collectEnd + "\n")
 	}
-	version = strings.Map(func(r rune) rune {
-		if r > ' ' && r < 0x7f {
-			return r
-		}
-		return -1
-	}, version)
 	return strings.NewReplacer(
-		"@VERSION@", version,
+		"@VERSION@", plainVersion(version),
 		"@FORMAT@", strconv.Itoa(collectFormat),
 		"@SUM@", collectSum(),
 		"@MAX@", strconv.Itoa(MaxOutput+1), // one more, to tell that it was cut
@@ -73,6 +67,15 @@ func CollectScript(version string) string {
 		"@RUNNER@", runner,
 		"@STEPS@", steps.String(),
 	).Replace(collectTemplate)
+}
+
+func plainVersion(version string) string {
+	return strings.Map(func(r rune) rune {
+		if r > ' ' && r < 0x7f {
+			return r
+		}
+		return -1
+	}, version)
 }
 
 const collectTemplate = `#!/bin/sh

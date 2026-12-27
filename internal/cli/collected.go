@@ -12,21 +12,28 @@ import (
 )
 
 func newCollectScriptCmd() *cobra.Command {
-	return &cobra.Command{
+	windows := false
+	cmd := &cobra.Command{
 		Use:   "collect-script",
 		Short: "Print a script that collects a scan from a server Driftkey cannot reach",
-		Long: "Print a shell script to run as root on a Linux server Driftkey cannot reach over SSH.\n" +
+		Long: "Print a script to run as root on a Linux server Driftkey cannot reach over SSH, or with\n" +
+			"--windows as administrator on a Windows computer.\n" +
 			"It runs the same read-only commands as a scan and writes one file, to bring back\n" +
 			"and read with driftkey import. Read the script before you run it.",
-		Example: "  driftkey collect-script > collect.sh\n  sudo sh collect.sh          (on the server)\n  driftkey import driftkey-web01-20270102-1a2b3c4d.gz",
+		Example: "  driftkey collect-script > collect.sh\n  sudo sh collect.sh          (on the server)\n  driftkey import driftkey-web01-20270102-1a2b3c4d.gz\n\n  driftkey collect-script --windows > collect.ps1",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			script := transport.CollectScript(versionString())
-			fmt.Fprintf(cmd.ErrOrStderr(), "SHA-256 of the script: %s\nCompare it with sha256sum collect.sh on the server before you run it.\n", transport.CollectScriptSum(script))
+			script, compare := transport.CollectScript(versionString()), "sha256sum collect.sh"
+			if windows {
+				script, compare = transport.WindowsCollectScript(versionString()), "Get-FileHash collect.ps1"
+			}
+			fmt.Fprintf(cmd.ErrOrStderr(), "SHA-256 of the script: %s\nCompare it with %s on the server before you run it.\n", transport.CollectScriptSum(script), compare)
 			_, err := fmt.Fprint(cmd.OutOrStdout(), script)
 			return err
 		},
 	}
+	cmd.Flags().BoolVar(&windows, "windows", false, "print the PowerShell script for a Windows computer")
+	return cmd
 }
 
 func newImportCmd(g *globalOpts) *cobra.Command {

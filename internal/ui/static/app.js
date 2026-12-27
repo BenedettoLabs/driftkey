@@ -219,7 +219,7 @@
     trusted: [],               // host key fingerprints approved on this page
     hostForm: null,
     imp: { text: '', rows: null, good: 0 },
-    collected: { file: null, name: '', err: '', busy: false, sum: '' },
+    collected: { file: null, name: '', err: '', busy: false, sum: '', script: '' },
     setup: { key: '~/.ssh/driftkey_ed25519.pub', from: '', user: 'driftkey', locked: true, script: '' },
     openSections: {},
     loaded: false,
@@ -771,19 +771,23 @@
     var c = state.collected;
     var det = el('details', { class: 'details', open: !!state.openSections.collected }, el('summary', { text: 'A server Driftkey cannot reach' }));
     det.addEventListener('toggle', function () { state.openSections.collected = det.open; });
-    det.appendChild(el('p', { class: 'hint', text: '1. Download the collection script, read it, copy it to the server and run it there as root: sudo sh collect.sh. It only reads, and writes one file.' }));
-    det.appendChild(el('div', { class: 'item-actions' }, el('button', { class: 'btn', type: 'button', text: 'Download collect.sh', onclick: function () {
-      api('/api/collect-script').then(function (d) {
-        var a = el('a', null);
-        a.href = URL.createObjectURL(new Blob([d.script], { type: 'text/x-shellscript' }));
-        a.download = 'collect.sh';
-        a.click();
-        setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-        c.sum = d.sha256;
-        redrawHosts();
-      }).catch(fail);
-    } })));
-    if (c.sum) det.appendChild(el('p', { class: 'hint', text: 'SHA-256 of collect.sh: ' + c.sum + '. Before you run it, compare this with what sha256sum collect.sh prints on the server.' }));
+    det.appendChild(el('p', { class: 'hint', text: '1. Download the collection script, read it, copy it to the server and run it there. It only reads, and writes one file. On Linux run it as root: sudo sh collect.sh. On Windows open Windows PowerShell as administrator: powershell -NoProfile -ExecutionPolicy Bypass -File collect.ps1' }));
+    function download(name, path) {
+      return el('button', { class: 'btn', type: 'button', text: 'Download ' + name, onclick: function () {
+        api(path).then(function (d) {
+          var a = el('a', null);
+          a.href = URL.createObjectURL(new Blob([d.script], { type: 'application/octet-stream' }));
+          a.download = name;
+          a.click();
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+          c.sum = d.sha256;
+          c.script = name;
+          redrawHosts();
+        }).catch(fail);
+      } });
+    }
+    det.appendChild(el('div', { class: 'item-actions' }, download('collect.sh', '/api/collect-script'), download('collect.ps1', '/api/collect-script?os=windows'), el('span', { class: 'muted small', text: 'collect.ps1 is for Windows' })));
+    if (c.sum) det.appendChild(el('p', { class: 'hint', text: 'SHA-256 of ' + c.script + ': ' + c.sum + '. Before you run it, compare this with what ' + (c.script === 'collect.ps1' ? 'Get-FileHash collect.ps1' : 'sha256sum collect.sh') + ' prints on the server.' }));
     det.appendChild(el('p', { class: 'hint', text: '2. Bring the file back and import it. It is confidential: it lists accounts, running programs, SSH public keys and logins. Import a new file whenever you want to update the host.' }));
     var file = el('input', { type: 'file', disabled: c.busy, 'aria-label': 'Choose the collected file', onchange: function (e) {
       c.file = (e.target.files && e.target.files[0]) || null;
@@ -797,7 +801,7 @@
           c.busy = true; c.err = '';
           redrawHosts();
           api('/api/collected?name=' + encodeURIComponent(c.name.trim()), { method: 'POST', file: c.file }).then(function (d) {
-            state.collected = { file: null, name: '', err: '', busy: false, sum: c.sum };
+            state.collected = { file: null, name: '', err: '', busy: false, sum: c.sum, script: c.script };
             return loadHosts().then(function () {
               if (state.route.page === 'hosts') go(scanHref(d.scan_id));
               notify('Imported ' + d.target + '. ' + (d.notes || []).join(' '), scanHref(d.scan_id), 'View result');

@@ -102,7 +102,7 @@ func readCollected(r io.Reader) (*Collected, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.OtherScripts = f[0] != collectSum()
+	c.OtherScripts = f[0] != collectSum() && f[0] != winCollectSum()
 	if f, err = collectedLine(br, "time", 1); err != nil {
 		return nil, err
 	}
@@ -119,6 +119,9 @@ func readCollected(r io.Reader) (*Collected, error) {
 	known := map[string]bool{}
 	for _, cmd := range collectCommands() {
 		known[cmd.id] = true
+	}
+	for _, s := range winCollectSteps() {
+		known[s.id] = true
 	}
 	seen := map[string]bool{}
 	for {
@@ -240,6 +243,10 @@ func block(br *bufio.Reader, n int, keep bool) ([]byte, error) {
 
 // Transport answers a scan's commands from the file.
 func (c *Collected) Transport() Transport {
+	if p, ok := c.steps[WindowsProbe().id]; ok {
+		o, _ := ParseWindows(p.Stdout) // what did arrive will do
+		return &winReplay{replay{c: c, os: windowsInfo(o)}}
+	}
 	r := &replay{c: c, os: unameInfo(c.steps[Uname().id].Stdout)}
 	r.os.Root = strings.TrimSpace(string(c.steps[UserID().id].Stdout)) == "0"
 	return r

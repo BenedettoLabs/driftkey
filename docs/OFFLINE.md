@@ -1,6 +1,6 @@
 # Servers Driftkey cannot reach
 
-For a Linux server without an SSH way in, such as one that was cut off after a
+For a Linux server or a Windows computer without an SSH way in, such as one that was cut off after a
 break-in: run a script there, bring back one file, and import it.
 
 ## How
@@ -16,7 +16,13 @@ break-in: run a script there, bring back one file, and import it.
    host you already have, you must give it, because a hacked server can write any name in its file.
 4. Delete the file from the server and from whatever carried it.
 
-The script needs only `sh` and the usual tools, BusyBox included. It runs exactly the commands of a
+**On Windows:** make the script with `driftkey collect-script --windows > collect.ps1`, or download
+`collect.ps1` in the dashboard. Compare `Get-FileHash collect.ps1`, open Windows PowerShell with "Run
+as administrator", and run `powershell -NoProfile -ExecutionPolicy Bypass -File collect.ps1` in a folder
+only administrators can write to. It needs Windows PowerShell 5.1, and writes one file that only you and
+administrators can read.
+
+On Linux the script needs only `sh` and the usual tools, BusyBox included. It runs exactly the commands of a
 scan over SSH, changes nothing, and writes only the output file and a private folder in `/tmp`, which
 it removes. It never overwrites a file, and refuses a folder whose rules let others read new files. Each step may take 5 minutes where the server has `timeout`.
 

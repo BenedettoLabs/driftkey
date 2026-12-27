@@ -53,6 +53,34 @@ foreach ($i in 1, 2) {
 }
 & $dk baseline accept lab-local --store $base | Out-Null
 
+# ---- the collection script ----
+$guides = @()
+$folder = Join-Path $work 'collected'
+New-Item -ItemType Directory -Force $folder | Out-Null
+[IO.File]::WriteAllText("$folder\collect.ps1", ((& $dk collect-script --windows 2>$null) -join "`r`n") + "`r`n")
+Push-Location $folder
+$began = Get-Date
+$said = & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File collect.ps1 2>&1
+$ended = $LASTEXITCODE
+Pop-Location
+$made = @(Get-ChildItem $folder -Filter 'driftkey-*')
+Write-Host "Collection script: $([math]::Round(((Get-Date) - $began).TotalSeconds, 1)) s, exit code $ended"
+if ($ended -ne 0 -or $made.Count -ne 1) { $guides += "collection script: $($said -join ' | ')" }
+else {
+    icacls $made[0].FullName | Out-Host
+    $env:XDG_DATA_HOME = Join-Path $work 'data'
+    $text = & $dk import $made[0].FullName --name pc1 --no-ai --format json 2>"$work\err.txt"
+    if ($LASTEXITCODE -notin 0, 2) { $guides += "import: $(Get-Content "$work\err.txt" -Raw)" }
+    else {
+        Get-Content "$work\err.txt" | Out-Host
+        $text | Set-Content (Join-Path $Out 'imported.json') -Encoding utf8
+        $r = $text | Out-String | ConvertFrom-Json -Depth 50
+        foreach ($e in $r.errors) { $guides += "imported file, not complete: $e" }
+        Write-Host "Imported file: $($made[0].Length) bytes, $(@($r.findings).Count) alerts"
+        foreach ($k in $known | Where-Object { $_ -notlike 'X1 *' -and $_ -notin @(Keys $r) }) { $guides += "the imported file does not show $k" }
+    }
+}
+
 # ---- the attacks ----
 $public = 'C:\Users\Public\dk-lab.exe'
 $other = 'C:\dk-lab'
@@ -128,7 +156,7 @@ function Invoke-Guide($Guide) {
     $bad
 }
 
-$failed = @(); $guides = @()
+$failed = @()
 foreach ($a in $attacks) {
     $store = Join-Path $work 'attack.db'
     Remove-Item "$store*" -ErrorAction SilentlyContinue
@@ -202,5 +230,5 @@ Remove-Item $public, $other -Recurse -Force -ErrorAction SilentlyContinue
 if ($fresh.Count) { Write-Host "Clean scans raised $($fresh.Count) new alerts." }
 foreach ($g in $guides) { Write-Host "GUIDE $g" }
 if ($failed.Count) { throw "$($failed.Count) of $($attacks.Count) attacks were missed: $($failed -join ', ')" }
-if ($guides.Count) { throw "$($guides.Count) problems with the response guides or follow-up checks" }
+if ($guides.Count) { throw "$($guides.Count) problems with the response guides, follow-up checks or collection script" }
 Write-Host "All $($attacks.Count) attacks were found, and the guides and follow-up checks worked."

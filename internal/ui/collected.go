@@ -12,8 +12,11 @@ import (
 // Hosts Driftkey cannot reach: the script to run there, and importing the
 // file it writes.
 
-func (s *Server) handleCollectScript(*http.Request) (int, any) {
+func (s *Server) handleCollectScript(r *http.Request) (int, any) {
 	script := transport.CollectScript(s.opts.Version)
+	if r.URL.Query().Get("os") == "windows" {
+		script = transport.WindowsCollectScript(s.opts.Version)
+	}
 	return http.StatusOK, map[string]any{"script": script, "sha256": transport.CollectScriptSum(script)}
 }
 
