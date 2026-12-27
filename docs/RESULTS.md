@@ -1,7 +1,7 @@
 # Test results
 
 What Driftkey 0.4.0 found, and what it did not, on test servers we attacked ourselves.
-Measured on 2026-12-26. What it is written to handle, and its known gaps, are in [COVERAGE.md](COVERAGE.md).
+Measured on 2026-12-26 and 2026-12-27. What it is written to handle, and its known gaps, are in [COVERAGE.md](COVERAGE.md).
 
 **Read this first.** We wrote both the attacks and the checks, so these numbers show that each check works
 on each system. They do not say how many real attackers Driftkey would catch. The attacks are harmless
@@ -63,8 +63,18 @@ the lines. Expect it to miss others.
 
 ## Kubernetes
 
-The checks were tried on k3s with one node during development. We have no full test run of this version to show, so
-there is no number here.
+On Ubuntu 26.04 with k3s 1.37.4 (one node), next to Docker, PostgreSQL, nginx, Redis and PHP, Driftkey found all 37
+attacks: the 33 above and the four made for Kubernetes. A first scan of the clean node raised no wrong alert.
+
+| Kubernetes attack | Found by |
+|---|---|
+| A pod with power over the host that works in the host's own files | K1, K2 |
+| A pod started from a file in the node's manifests folder | K3 |
+| Administrator credentials that everyone on the node can read | K5 |
+| An extra program among the network plugins | K6 |
+
+The response guides for these, run for real, removed the attack each time. K4, the kubelet's settings, was only tried by hand.
+Other kinds of Kubernetes and clusters with several nodes were not tested.
 
 ## AI
 
