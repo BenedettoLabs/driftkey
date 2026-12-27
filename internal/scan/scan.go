@@ -146,6 +146,9 @@ func NewResult(f collect.Facts, errs []error, findings []checks.Finding) *Result
 		Counts: Counts{Processes: len(f.Processes), Sockets: len(f.Sockets), Users: len(f.Users),
 			Cron: len(f.Cron), Units: len(f.Units), Keys: len(f.Keys), Files: len(f.Files), Modules: len(f.Modules), SUID: len(f.SUID)},
 	}
+	if f.Windows != nil {
+		r.showWindows(f.Windows)
+	}
 	for _, e := range errs {
 		r.Errors = append(r.Errors, e.Error())
 	}

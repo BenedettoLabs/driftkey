@@ -4196,6 +4196,7 @@
   // ---------- scan result view ----------
 
   function isKernelThread(p) {
+    if (p.uid === -1) return !p.exe && (p.pid === 0 || p.pid === 4 || p.ppid === 4); // Windows itself
     return (!p.exe && !p.cmdline) || p.pid === 2 || p.ppid === 2;
   }
 
@@ -4763,7 +4764,7 @@
     }
 
     update();
-    showTab(TABS.some(function (t) { return t[0] === prefs.tab; }) ? prefs.tab : 'processes');
+    showTab(TABS.some(function (t) { return t[0] === prefs.tab && (t[0] !== 'suid' || !onWindows(r)); }) ? prefs.tab : 'processes');
     return view;
   }
 
@@ -4775,13 +4776,16 @@
     ['files', 'Startup files', 'files'], ['suid', 'Owner-rights programs', 'suid'], ['modules', 'Kernel modules', 'modules']
   ];
 
+  var WINDOWS_TABS = { cron: 'Scheduled tasks', files: 'Start at logon', modules: 'Drivers' };
+  function onWindows(r) { return r.kernel === 'Windows'; }
+
   function scanTabs(r, procCount, onPick) {
     var counts = r.counts || {};
-    return el('div', { class: 'tiles', role: 'tablist', 'aria-label': 'Collected data' }, TABS.map(function (t) {
+    return el('div', { class: 'tiles', role: 'tablist', 'aria-label': 'Collected data' }, TABS.filter(function (t) { return t[0] !== 'suid' || !onWindows(r); }).map(function (t) {
       var n = t[0] === 'processes' ? countOr(counts.processes, procCount) : countOr(counts[t[2]], (r[t[2]] || []).length);
       return el('button', { class: 'tile tile-tab', type: 'button', role: 'tab', 'data-tab': t[0], onclick: function () { onPick(t[0]); } },
         el('div', { class: 'tile-value', text: String(n) }),
-        el('div', { class: 'tile-label', text: t[1] }));
+        el('div', { class: 'tile-label', text: (onWindows(r) && WINDOWS_TABS[t[0]]) || t[1] }));
     }));
   }
 
@@ -4808,7 +4812,7 @@
     var byPid = {};
     procItems.forEach(function (i) { byPid[i.p.pid] = i.p; });
     var flaggedPids = findingPids(findings);
-    var cfg = tabConfig(id, r, isNew, byPid, flaggedPids);
+    var cfg = (onWindows(r) && windowsTab(id, r, isNew)) || tabConfig(id, r, isNew, byPid, flaggedPids);
     var tp = tabPrefs[id] = tabPrefs[id] || { q: '', filter: '', sort: 0, dir: 1 };
     var tbody = el('tbody');
     var headRow = el('tr');
@@ -4873,6 +4877,53 @@
   function rowOf(v, isNew, flag) {
     var h = Object.keys(v).map(function (k) { return String(v[k]); }).join(' ').toLowerCase();
     return { v: v, isNew: !!isNew, flag: !!flag, h: h };
+  }
+
+  // windowsTab is tabConfig for what looks different on a Windows host; the
+  // rest is null. See showWindows in internal/scan for what the fields hold.
+  function windowsTab(id, r, isNew) {
+    var list = function (k) { return r[k] || []; };
+    switch (id) {
+    case 'users':
+      return {
+        title: 'accounts', empty: 'No accounts were reported.',
+        note: 'Accounts of this computer, and everyone in its Administrators group. Other accounts of a domain are not listed.',
+        cols: [['name', 'Name'], ['state', 'State'], ['sid', 'SID', 'mono']],
+        filters: [['admin', 'Administrators', function (x) { return x.v.state.indexOf('administrator') === 0; }], ['on', 'Enabled', function (x) { return x.v.state.indexOf('disabled') < 0; }]],
+        rows: list('users').map(function (u) { return rowOf({ name: String(u.name), state: String(u.shell || ''), sid: String(u.home || '') }, isNew['A1|' + u.name]); })
+      };
+    case 'cron':
+      return {
+        title: 'scheduled tasks', empty: 'No scheduled tasks were found.',
+        cols: [['source', 'Task', 'mono'], ['schedule', 'When'], ['user', 'Runs as'], ['command', 'Command', 'mono']],
+        filters: [['other', 'Not from Windows', function (x) { return x.v.source.indexOf('\\Microsoft\\') !== 0; }]],
+        rows: list('cron').map(function (c) {
+          return rowOf({ source: String(c.source), schedule: String(c.schedule || ''), user: String(c.user || ''), command: String(c.command || '') }, isNew['S1|' + c.source + '|' + c.command]);
+        })
+      };
+    case 'units':
+      return {
+        title: 'services', empty: 'No services were found.',
+        cols: [['name', 'Service'], ['exec', 'Starts', 'mono'], ['library', 'Library', 'mono']],
+        filters: [['other', 'Outside the Windows folder', function (x) { return !/^"?([a-z]:\\windows|%systemroot%|\\systemroot)\\/i.test(x.v.exec); }]],
+        rows: list('units').map(function (u) { return rowOf({ name: String(u.name), exec: String(u.exec_start || ''), library: String(u.path || '') }, isNew['S2|' + u.name]); })
+      };
+    case 'files':
+      return {
+        title: 'logon entries', empty: 'Nothing was found that starts at logon.',
+        note: 'What starts when someone logs on: registry entries, startup folders and WMI subscriptions. Entries of people who were not logged on during the scan cannot be read.',
+        cols: [['path', 'Place', 'mono'], ['lines', 'Starts', 'pre']],
+        rows: list('files').map(function (f) { return rowOf({ path: String(f.path), lines: (f.lines || []).join('\n') }, isNew['S4|' + f.path]); })
+      };
+    case 'modules':
+      return {
+        title: 'drivers', empty: 'No drivers were reported.',
+        cols: [['name', 'Driver', 'mono'], ['signer', 'Signed by']],
+        filters: [['odd', 'No valid signature', function (x) { return /^(not signed|bad signature)/.test(x.v.signer); }]],
+        rows: list('modules').map(function (m) { return rowOf({ name: String(m.name), signer: String(m.taint || '') }, isNew['S6|' + m.name]); })
+      };
+    }
+    return null;
   }
 
   function tabConfig(id, r, isNew, byPid, flaggedPids) {

@@ -211,6 +211,9 @@ func signerName(p collect.WinSignature) string {
 	return "signed"
 }
 
+// SignerName says who signed a file, or that nobody validly did.
+func SignerName(p collect.WinSignature) string { return signerName(p) }
+
 // textHash stands for a long text in a key.
 func textHash(s string) string {
 	sum := sha256.Sum256([]byte(s))

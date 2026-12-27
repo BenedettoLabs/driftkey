@@ -35,6 +35,8 @@ function Scan([string]$Store, [string]$Name) {
 }
 function Keys($r) { @($r.findings | ForEach-Object { "$($_.check_id) $($_.key)" }) }
 
+if ($env:GITHUB_REF -eq 'refs/heads/windows-trial') { & "$PSScriptRoot/quiet.ps1" -Config $config }
+
 $base = Join-Path $work 'base.db'
 $first = Scan $base 'first'
 Write-Host "First scan: $($first.seconds) s, $(@($first.findings).Count) alerts"
@@ -162,12 +164,13 @@ foreach ($a in $attacks) {
     Remove-Item "$store*" -ErrorAction SilentlyContinue
     Copy-Item $base $store
     $script:started = @()
-    $new = @(); $why = ''; $r = $null
+    $new = @(); $why = ''; $r = $null; $fixes = @{}
     try {
         & $a.plant
         Start-Sleep 3
         $r = Scan $store ('attack ' + $a.name)
         $new = @($r.findings | Where-Object { "$($_.check_id) $($_.key)" -notin $known })
+        $fixes = & (Resolve-Path ./checks.exe).Path guides (Join-Path $Out "attack $($a.name).json") | Out-String | ConvertFrom-Json -Depth 20 -AsHashtable
     } catch { $why = "$_" }
     $ids = @($new.check_id | Sort-Object -Unique)
     $missing = @($a.want | Where-Object { $_ -notin $ids })
@@ -178,7 +181,7 @@ foreach ($a in $attacks) {
     $about = @($new | Where-Object { $_.check_id -in $a.want })
     foreach ($f in $about) {
         Write-Host "      $($f.severity) $($f.title)"
-        $g = $r.fixes.($f.key)
+        $g = $fixes[$f.key]
         if (-not $g) { $guides += "$($a.name): no guide for $($f.check_id)"; continue }
         foreach ($b in Invoke-Guide $g) { $guides += "$($a.name), $($f.check_id): $b" }
     }

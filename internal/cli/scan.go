@@ -277,8 +277,12 @@ func (r report) writeText(w io.Writer) error {
 	}
 	fmt.Fprintf(&b, "Host: %s (%s, %s)\n", h.Hostname, kernel, from)
 	c := r.Counts
-	fmt.Fprintf(&b, "Collected: %d processes, %d sockets, %d users, %d cron entries, %d systemd units, %d SSH keys in %s\n",
-		c.Processes, c.Sockets, c.Users, c.Cron, c.Units, c.Keys, r.took.Round(time.Millisecond))
+	jobs, units := "cron entries", "systemd units"
+	if h.Kernel == transport.WindowsKernel {
+		jobs, units = "scheduled tasks", "services"
+	}
+	fmt.Fprintf(&b, "Collected: %d processes, %d sockets, %d users, %d %s, %d %s, %d SSH keys in %s\n",
+		c.Processes, c.Sockets, c.Users, c.Cron, jobs, c.Units, units, c.Keys, r.took.Round(time.Millisecond))
 	for _, e := range r.Errors {
 		fmt.Fprintf(&b, "Warning: %s\n", e)
 	}

@@ -31,10 +31,6 @@ jobs:
           go build -o driftkey.exe ./cmd/driftkey
           go build -o helper.exe ./lab/windows/helper
           go build -o checks.exe ./lab/windows/checks
-      - name: Count what listing services logs
-        if: github.ref == 'refs/heads/windows-trial'
-        shell: powershell
-        run: ./lab/windows/quiet.ps1
       - name: Start the SSH server
         shell: powershell
         timeout-minutes: 25
