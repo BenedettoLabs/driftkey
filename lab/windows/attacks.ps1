@@ -223,12 +223,15 @@ Set-Content "$other\note.ps1" -Stream Zone.Identifier -Value "[ZoneTransfer]`r`n
 New-Item -ItemType Junction -Path 'C:\dk-link' -Target 'C:\Windows' | Out-Null
 schtasks /create /tn dk-lab /sc onstart /ru SYSTEM /tr $public | Out-Null
 Start-Sleep 2
+# Now and then Windows does not log the change; then the check cannot show it.
+$logged = Get-WinEvent -FilterHashtable @{LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 5007 } -ErrorAction SilentlyContinue | Where-Object Message -match 'Exclusions.Paths'
+$excluded = if ($logged) { 'setting changed: .*Exclusions.Paths' } else { 'setting changes: ' }
 $asked = @(
     @("file_info=$public", 'signature: NotSigned'), @("file_info=C:\Windows\System32\cmd.exe", 'part of Windows: True'), @("file_info=$other\note.ps1", 'downloaded: HostUrl'),
     @("file_info=C:\Windows\System32\config\SAM", 'not shown'), @("file_info=C:\dk-link\System32\cmd.exe", 'is not followed'), @("file_info=C:\dk-none\x", 'gone'),
     @("file_head=$other\note.ps1", 'dk note'), @("dir_list=$other", 'file: note.ps1'), @("package_owner=$env:ProgramFiles\Git\cmd\git.exe", 'Git'),
     @("process_detail=$id", 'parent: \d+'), @("process_connections=$id", 'listening'), @("user_info=$env:USERNAME", 'administrator: yes'), @("user_logins=$env:USERNAME", 'logons found'),
-    @('ssh_log', 'Accepted'), @('unit_status=sshd', 'runs: '), @('unit_log=sshd', 'events found: '), @('task_info=\dk-lab', 'runs: '), @('antivirus_log', 'setting changed: .*Exclusions.Paths'), @('powershell_log', 'different scripts: ')
+    @('ssh_log', 'Accepted'), @('unit_status=sshd', 'runs: '), @('unit_log=sshd', 'events found: '), @('task_info=\dk-lab', 'runs: '), @('antivirus_log', $excluded), @('powershell_log', 'different scripts: ')
 )
 $answers = (& (Resolve-Path ./checks.exe).Path $base $config @($asked | ForEach-Object { $_[0] }) | Out-String)
 Set-Content (Join-Path $Out 'followups.txt') $answers -Encoding utf8

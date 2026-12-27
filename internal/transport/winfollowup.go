@@ -93,11 +93,14 @@ const winTaskInfoBody = `$c=0;$n1='root/Microsoft/Windows/TaskScheduler';foreach
 	`if(!$c){W 'task' 'gone'};try{foreach($e in Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-TaskScheduler/Operational';Id=106,140,141,200} -MaxEvents 3000 -ErrorAction Stop){if($e.Properties[0].Value -eq $a){W 'event' (D $e.TimeCreated) $e.Id $e.Properties[1].Value}}}catch{W 'task history' $_.Exception.Message};`
 
 // antivirus_log: settings change far more often than something is found, so
-// each has a list of its own.
+// each has a list of its own. Defender also logs its own housekeeping there,
+// dozens of lines after an update, so those are counted and five are shown.
 const winAntivirusLogBody = `$l='Microsoft-Windows-Windows Defender/Operational';try{$null=Get-WinEvent -LogName $l -MaxEvents 1 -ErrorAction Stop}catch{W 'log' $_.Exception.Message};` +
-	`$c=0;foreach($e in Get-WinEvent -FilterHashtable @{LogName=$l;Id=1006,1015,1116,1117,1121} -MaxEvents 20){$c++;W 'found' (D $e.TimeCreated) $e.Id $e.Message};if(!$c){W 'found' 'nothing in this log'};` +
+	`$c=0;foreach($e in Get-WinEvent -FilterHashtable @{LogName=$l;Id=1006,1015,1116,1117,1121} -MaxEvents 20){$c++;W 'found' (D $e.TimeCreated) $e.Id $e.Message};if(!$c){W 'found' 'nothing in this log'};$i=0;$j=0;` +
 	`foreach($e in Get-WinEvent -FilterHashtable @{LogName=$l;Id=5001,5010,5012} -MaxEvents 10){W 'turned off' (D $e.TimeCreated) $e.Id $e.Message};` +
-	`foreach($e in Get-WinEvent -FilterHashtable @{LogName=$l;Id=5007} -MaxEvents 15){W 'setting changed' (D $e.TimeCreated) ($e.Message -replace '(?s)^.*?malware\.\s*','')};`
+	`foreach($e in Get-WinEvent -FilterHashtable @{LogName=$l;Id=5007} -MaxEvents 500){$m=$e.Message -replace '(?s)^.*?malware\.\s*','';` +
+	`if($m -match 'Exclusions|Real-Time Protection|Policy|DisableAnti|TamperProtection|SpyNet|MpEngine|Exploit Guard|ThreatIDDefaultAction|Quarantine'){$i++;if($i -le 15){W 'setting changed' (D $e.TimeCreated) $m}}` +
+	`else{$j++;if($j -le 5){W 'other change' (D $e.TimeCreated) $m}}};W 'setting changes' (0+$i) 'and others' (0+$j);`
 
 // powershell_log: Windows itself writes a script to the log as a warning (level
 // 3) when it holds something that attacks use. Each is shown once. Driftkey's

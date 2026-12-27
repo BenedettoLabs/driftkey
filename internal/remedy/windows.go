@@ -41,17 +41,19 @@ func winShow(cmd string) string {
 	return cmd + ` | Out-String -Stream -Width 300 | ForEach-Object { $_ -replace '\p{C}', '?' }`
 }
 
-const winMakeDir = "$d = '" + winSaveDir + "'; $null = New-Item -ItemType Directory -Force $d; $null = icacls $d /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'; "
+const winMakeDir = "$d = '" + winSaveDir + "'; $t = Get-Date -Format yyyyMMdd-HHmmss; $null = New-Item -ItemType Directory -Force $d; $null = icacls $d /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'; "
 
 var winPlainName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
+// winSaved is the place for a copy of p. It has the time, so a file that an
+// attacker puts back does not meet the one that was moved there before.
 func winSaved(kind, p string) string {
 	sum := sha256.Sum256([]byte(p))
 	name := winPlainName.ReplaceAllString(p[strings.LastIndexByte(p, '\\')+1:], "_")
 	if len(name) > 60 {
 		name = name[:60]
 	}
-	return `($d + '\` + kind + "-" + hex.EncodeToString(sum[:4]) + "-" + name + `.saved')`
+	return `($d + '\` + kind + "-" + hex.EncodeToString(sum[:4]) + `-' + $t + '-` + name + `.saved')`
 }
 
 func winKeep(p string) Step {
@@ -184,7 +186,7 @@ func winGuideFor(f checks.Finding) *Guide {
 				{Text: "See what it runs.", Command: winShow("Get-CimInstance " + ns + kind + " | Where-Object Name -eq " + name + " | Format-List *")},
 				{Text: "See what triggers it.", Command: winShow("Get-CimInstance " + ns + "__FilterToConsumerBinding | Format-List Filter, Consumer; Get-CimInstance " + ns + "__EventFilter | Format-List Name, Query")}},
 			Contain: []Step{
-				{Text: "Save all entries of this kind first.", Command: winMakeDir + "Get-CimInstance " + ns + kind + " | Export-Clixml -LiteralPath ($d + '\\wmi-consumers.xml')"},
+				{Text: "Save all entries of this kind first.", Command: winMakeDir + "Get-CimInstance " + ns + kind + " | Export-Clixml -LiteralPath ($d + '\\wmi-consumers-' + $t + '.xml')"},
 				{Text: "Remove the link between the trigger and the command, then the command. PowerShell asks before each.",
 					Command: "Get-CimInstance " + ns + "__FilterToConsumerBinding | Where-Object { $_.Consumer.Name -eq " + name + " } | Remove-CimInstance -Confirm; Get-CimInstance " + ns + kind + " | Where-Object Name -eq " + name + " | Remove-CimInstance -Confirm"},
 				{Text: "Find and remove the program or script that it ran."}},

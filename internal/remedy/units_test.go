@@ -186,8 +186,11 @@ func TestNamedFilesOfTheSystemStay(t *testing.T) {
 	} {
 		_, contain := guide(t, x.check, x.e)
 		for _, l := range strings.Split(contain, "\n") {
-			if i := strings.Index(l, "sudo mv -T "); i >= 0 && !strings.HasPrefix(l[i:], "sudo mv -T "+x.e["path"]+" ") {
-				t.Errorf("%s %v: %s", x.check, x.e, l)
+			for _, mv := range strings.Split(l, "sudo mv -T ")[1:] {
+				from, to, _ := strings.Cut(mv, " ")
+				if from != x.e["path"] && !strings.HasPrefix(from, saveDir+"/removed-") || !strings.HasPrefix(to, saveDir+"/removed-") {
+					t.Errorf("%s %v: %s", x.check, x.e, l)
+				}
 			}
 		}
 		if !strings.Contains(contain, "Do not move that away") {

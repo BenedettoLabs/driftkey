@@ -88,10 +88,17 @@ func keep(p string) Step {
 	return Step{Text: "Keep a copy as evidence.", Command: copyTo(p, saved("copy", p))}
 }
 
+// moveTo moves a file to its place in the evidence folder. One that was moved
+// there before, when the same path was used again, is kept under another name.
+func moveTo(p string) string {
+	dest := saved("removed", p)
+	return "{ ! sudo test -e " + dest + " || sudo mv -T " + dest + " " + dest + ".$(date +%s); } && sudo mv -T " + file(p) + " " + dest
+}
+
 // moveAway moves a file, or a link itself, into the evidence folder. -T stops
 // it from moving into a folder that an earlier link of that name leads to.
 func moveAway(p string) string {
-	mv := "sudo mv -T " + file(p) + " " + saved("removed", p)
+	mv := moveTo(p)
 	return inPlace(p, makeDir+mv, "Nothing moved")
 }
 
@@ -124,7 +131,7 @@ func moveNamed(p, user, text string) Step {
 	if !ordinary {
 		return move(p, text)
 	}
-	mv := "if sudo find " + file(p) + " -maxdepth 0 -user " + Quote(user) + " | grep -q .; then " + makeDir + "sudo mv -T " + file(p) + " " + saved("removed", p) +
+	mv := "if sudo find " + file(p) + " -maxdepth 0 -user " + Quote(user) + " | grep -q .; then " + makeDir + moveTo(p) +
 		"; else echo 'Nothing moved: this file is not there, or belongs to another account.'; fi"
 	return Step{Text: text, Command: inPlace(p, mv, "Nothing moved")}
 }
