@@ -18,11 +18,15 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	"crypto/md5" // #nosec G501 -- the channel binding of NTLM is defined with it
+	"crypto/md5"  // #nosec G501 -- the channel binding of NTLM is defined with it
+	"crypto/sha1" // #nosec G505 -- Windows shows certificates by it
 
 	"golang.org/x/crypto/ssh"
 
@@ -36,6 +40,66 @@ import (
 // pinned like an SSH host key unless its certificate is valid. Over HTTP (port
 // 5985) every message is encrypted and signed with keys from the sign-in, as
 // Windows itself does; Driftkey never sends anything in the clear.
+
+// The ways to reach a Windows host other than SSH.
+const (
+	WinRM     = "winrm"      // over HTTPS
+	WinRMHTTP = "winrm-http" // over HTTP, with encrypted messages
+)
+
+// WinRMPort is the usual port for a way to connect.
+func WinRMPort(connect string) int {
+	if connect == WinRMHTTP {
+		return 5985
+	}
+	return 5986
+}
+
+const maxPassword = 1024
+
+// ReadPasswordFile reads a password from the first line of a file that nobody
+// else on this computer may read, as ssh demands of private keys.
+func ReadPasswordFile(path string) (string, error) {
+	f, err := os.Open(config.ExpandHome(path)) // #nosec G304 -- the file the person named for this host
+	if err != nil {
+		return "", fmt.Errorf("password file: %w", err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("password file: %w", err)
+	case !info.Mode().IsRegular():
+		return "", fmt.Errorf("password file %s is not a file", path)
+	case info.Mode().Perm()&0o077 != 0 && runtime.GOOS != "windows":
+		return "", fmt.Errorf("others on this computer may read the password file %s; run: chmod 600 %s", path, shellQuote(config.ExpandHome(path)))
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxPassword+3))
+	if err != nil {
+		return "", fmt.Errorf("password file: %w", err)
+	}
+	line, rest, _ := strings.Cut(strings.TrimPrefix(string(data), "\xef\xbb\xbf"), "\n")
+	line = strings.TrimSuffix(line, "\r")
+	if line == "" || len(line) > maxPassword || strings.TrimSpace(rest) != "" || !utf8.ValidString(line) {
+		return "", fmt.Errorf("the password file %s must hold the password on one line and nothing else", path)
+	}
+	return line, nil
+}
+
+// Dial connects to a target the way it asks for.
+func Dial(ctx context.Context, t Target, opts SSHOptions) (Transport, error) {
+	if t.Connect == "" {
+		return DialSSH(ctx, t, opts)
+	}
+	w := WinRMTarget{Address: t.HostName, Port: t.Port, User: t.User, HTTP: t.Connect == WinRMHTTP}
+	w.Password = func(context.Context) (string, error) {
+		if len(t.IdentityFiles) == 0 {
+			return "", errors.New("no password file is set for this host")
+		}
+		return ReadPasswordFile(t.IdentityFiles[0])
+	}
+	return DialWinRM(ctx, w, opts)
+}
 
 // WinRMTarget is a Windows host to reach over WinRM.
 type WinRMTarget struct {
@@ -174,7 +238,13 @@ func (c *winrmClient) verify(cs tls.ConnectionState, remote net.Addr) error {
 	if err != nil {
 		return fmt.Errorf("the host's certificate has a kind of key Driftkey cannot pin: %w", err)
 	}
-	return c.pin(c.t.Addr(), remote, key)
+	err = c.pin(c.t.Addr(), remote, key)
+	var unknown *UnknownHostKeyError
+	if errors.As(err, &unknown) {
+		sum := sha1.Sum(leaf.Raw) // #nosec G401 -- the form in which Windows shows certificates
+		unknown.Thumbprint, unknown.KeyFile = strings.ToUpper(hex.EncodeToString(sum[:])), ""
+	}
+	return err
 }
 
 // channelBinding ties the sign-in to the certificate, so that it is worthless

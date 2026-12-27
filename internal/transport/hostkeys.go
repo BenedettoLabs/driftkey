@@ -22,6 +22,24 @@ type UnknownHostKeyError struct {
 	// KeyFile is where sshd usually keeps this kind of key on the host, for
 	// comparing. A host has several keys and offers only one of them here.
 	KeyFile string
+	// Thumbprint is what Windows shows for the certificate of a WinRM host.
+	Thumbprint string
+}
+
+// Compare is the command that shows the same on the host.
+func (e *UnknownHostKeyError) Compare() string {
+	if e.Thumbprint != "" {
+		return `Get-ChildItem Cert:\LocalMachine\My | Format-List Subject, Thumbprint`
+	}
+	return "ssh-keygen -lf " + e.KeyFile
+}
+
+// Shown is what to compare it with.
+func (e *UnknownHostKeyError) Shown() string {
+	if e.Thumbprint != "" {
+		return e.Thumbprint
+	}
+	return e.Fingerprint
 }
 
 // hostKeyFile names sshd's usual public key file for a kind of key.

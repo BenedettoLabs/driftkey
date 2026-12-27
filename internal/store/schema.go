@@ -202,4 +202,6 @@ var migrations = []string{
 	// 17: what an item looked like when it was last accepted, kept while a
 	// change to it waits for a decision; empty otherwise.
 	`ALTER TABLE baseline_items ADD COLUMN accepted_json TEXT NOT NULL DEFAULT '';`,
+	// 18: how to connect to an added host: "" for SSH, "winrm" or "winrm-http".
+	`ALTER TABLE inventory ADD COLUMN connect TEXT NOT NULL DEFAULT '';`,
 }

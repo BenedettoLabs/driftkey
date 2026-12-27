@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -261,4 +262,32 @@ func FuzzOpenBody(f *testing.F) {
 			_, _ = openBody(s, b)
 		}
 	})
+}
+
+func TestReadPasswordFile(t *testing.T) {
+	path := t.TempDir() + "/pw"
+	for _, tt := range []struct {
+		data string
+		mode os.FileMode
+		want string
+	}{
+		{"pass word\r\n", 0o600, "pass word"},
+		{"x", 0o400, "x"},
+		{"x\n", 0o640, ""},
+		{"\n", 0o600, ""},
+		{"one\ntwo\n", 0o600, ""},
+		{strings.Repeat("a", 5000), 0o600, ""},
+	} {
+		os.Remove(path)
+		if err := os.WriteFile(path, []byte(tt.data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, tt.mode); err != nil {
+			t.Fatal(err)
+		}
+		got, err := ReadPasswordFile(path)
+		if got != tt.want || (err == nil) != (tt.want != "") || err != nil && strings.Contains(err.Error(), "two") {
+			t.Errorf("%.20q %o: %q, %v", tt.data, tt.mode, got, err)
+		}
+	}
 }

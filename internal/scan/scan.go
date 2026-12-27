@@ -247,7 +247,7 @@ func Open(ctx context.Context, cfg *config.Config, st *store.Store, dest string,
 		return nil, target, err
 	}
 	opts.KnownHosts, opts.Sudo = cfg.SSH.KnownHosts, cfg.Scan.Sudo
-	t, err := transport.DialSSH(ctx, target, opts)
+	t, err := transport.Dial(ctx, target, opts)
 	return t, target, err
 }
 
@@ -283,7 +283,7 @@ func Resolve(ctx context.Context, st *store.Store, dest string, configFiles []st
 			}
 			return transport.Spec{
 				HostName: h.Address, Port: strconv.Itoa(h.Port), User: h.User,
-				IdentityFile: h.IdentityFile, Jump: h.Jump,
+				IdentityFile: h.IdentityFile, Jump: h.Jump, Connect: h.Connect,
 			}, true, nil
 		}
 	}

@@ -37,7 +37,7 @@ func unknownKey(err error) (int, any, bool) {
 	}
 	return http.StatusConflict, map[string]any{
 		"error":       "this host has not been trusted yet",
-		"unknown_key": map[string]string{"host": u.Host, "fingerprint": u.Fingerprint, "key_file": u.KeyFile},
+		"unknown_key": map[string]string{"host": u.Host, "fingerprint": u.Fingerprint, "shown": u.Shown(), "compare": u.Compare()},
 	}, true
 }
 

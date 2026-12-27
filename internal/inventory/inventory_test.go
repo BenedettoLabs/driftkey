@@ -182,3 +182,33 @@ func TestSetupScript(t *testing.T) {
 		}
 	}
 }
+
+func TestWinRMHosts(t *testing.T) {
+	for _, tt := range []struct {
+		h    store.InventoryHost
+		port int // 0 when refused
+	}{
+		{store.InventoryHost{Name: "pc", Connect: "winrm", User: `CORP\Jörg Smith`, IdentityFile: "~/pw"}, 5986},
+		{store.InventoryHost{Name: "pc", Connect: "WinRM-HTTP", User: "admin@corp.example", IdentityFile: "/pw"}, 5985},
+		{store.InventoryHost{Name: "pc", Connect: "ssh", User: "admin"}, 22},
+		{store.InventoryHost{Name: "pc", Connect: "winrm", User: "admin"}, 0},
+		{store.InventoryHost{Name: "pc", Connect: "winrm", IdentityFile: "/pw"}, 0},
+		{store.InventoryHost{Name: "pc", Connect: "winrm", User: "a<b", IdentityFile: "/pw"}, 0},
+		{store.InventoryHost{Name: "pc", Connect: "winrm", User: "a", IdentityFile: "/pw", Jump: "web"}, 0},
+		{store.InventoryHost{Name: "pc", Connect: "telnet", User: "a"}, 0},
+		{store.InventoryHost{Name: "pc", User: `CORP\a`}, 0},
+	} {
+		h, err := Normalize(tt.h)
+		if tt.port == 0 && err == nil || tt.port != 0 && (err != nil || h.Port != tt.port) {
+			t.Errorf("%+v: %+v, %v", tt.h, h, err)
+		}
+	}
+	rows, err := Parse([]byte("name,address,user,port,password_file,connect\npc,10.0.0.5,admin,,/pw,winrm\n"))
+	if err != nil || rows[0].Error != "" || rows[0].Host.Connect != "winrm" || rows[0].Host.Port != 5986 {
+		t.Errorf("%+v %v", rows, err)
+	}
+	rows, err = Parse([]byte("[win]\npc ansible_host=10.0.0.5 ansible_user=admin ansible_connection=winrm ansible_port=5985\n"))
+	if err != nil || rows[0].Host.Connect != "winrm-http" || rows[0].Error == "" {
+		t.Errorf("%+v %v", rows, err)
+	}
+}

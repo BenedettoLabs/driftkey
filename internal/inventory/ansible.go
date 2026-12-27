@@ -10,6 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/BenedettoLabs/driftkey/internal/store"
+	"github.com/BenedettoLabs/driftkey/internal/transport"
 )
 
 // maxHostGroups bounds the groups, parents included, one host is put in.
@@ -46,6 +47,13 @@ func applyVars(h *store.InventoryHost, vars map[string]string) {
 	}
 	if v := first("ansible_ssh_private_key_file", "ansible_private_key_file"); v != "" {
 		h.IdentityFile = v
+	}
+	if c := first("ansible_connection"); c == "winrm" || c == "psrp" {
+		h.Connect = transport.WinRM
+		if h.Port == transport.WinRMPort(transport.WinRMHTTP) {
+			h.Connect = transport.WinRMHTTP
+		}
+		h.IdentityFile = "" // Ansible keeps the password itself, which Driftkey does not read
 	}
 	if m := jumpArgRe.FindStringSubmatch(vars["ansible_ssh_common_args"]); m != nil {
 		h.Jump = m[1]

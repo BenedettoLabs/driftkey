@@ -48,6 +48,8 @@ type Spec struct {
 	IdentityFile string
 	// Jump is a comma separated list of hosts to go through, as in ProxyJump.
 	Jump string
+	// Connect is empty for SSH, or WinRM or WinRMHTTP.
+	Connect string
 }
 
 // Lookup finds a host by name. ok is false when the name is not known.
@@ -64,6 +66,9 @@ type Target struct {
 	IdentitiesOnly bool
 	// Jumps are the hosts to connect through, in the order they are dialed.
 	Jumps []Target
+	// Connect is empty for SSH, or WinRM or WinRMHTTP; IdentityFiles then holds
+	// the password file.
+	Connect string
 }
 
 // Addr is host:port.
@@ -173,6 +178,11 @@ func resolve(dest string, cfgs []*ssh_config.Config, lookup Lookup, seen map[str
 		}
 	}
 
+	if known && spec.Connect != "" {
+		t.Connect = spec.Connect
+		return t, nil
+	}
+
 	jump := get("ProxyJump")
 	if jump == "" || strings.EqualFold(jump, "none") {
 		if pc := get("ProxyCommand"); pc != "" && !strings.EqualFold(pc, "none") {
@@ -186,6 +196,9 @@ func resolve(dest string, cfgs []*ssh_config.Config, lookup Lookup, seen map[str
 			continue
 		}
 		h, err := resolve(hop, cfgs, lookup, seen)
+		if err == nil && h.Connect != "" {
+			err = fmt.Errorf("%s is reached over WinRM, which cannot pass a connection on", h.Alias)
+		}
 		if err != nil {
 			return t, fmt.Errorf("jump host for %s: %w", t.Alias, err)
 		}

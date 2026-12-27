@@ -35,12 +35,14 @@ var (
 	nameRe     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	hostnameRe = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9._-]{0,251}[A-Za-z0-9_])?\.?$`)
 	userRe     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9._-]{0,63}\$?$`)
-	jumpRe     = regexp.MustCompile(`^[A-Za-z0-9_\[][A-Za-z0-9._@:\[\]-]{0,254}$`)
+	// winUserRe also takes DOMAIN\name and name@domain.
+	winUserRe = regexp.MustCompile(`^([\pL\pN._-]{1,64}\\)?[\pL\pN_][\pL\pN ._$-]{0,103}(@[A-Za-z0-9.-]{1,253})?$`)
+	jumpRe    = regexp.MustCompile(`^[A-Za-z0-9_\[][A-Za-z0-9._@:\[\]-]{0,254}$`)
 )
 
 // Normalize trims a host's fields, fills in defaults and checks them.
 func Normalize(h store.InventoryHost) (store.InventoryHost, error) {
-	for _, p := range []*string{&h.Name, &h.Address, &h.User, &h.IdentityFile, &h.Jump} {
+	for _, p := range []*string{&h.Name, &h.Address, &h.User, &h.IdentityFile, &h.Jump, &h.Connect} {
 		*p = strings.TrimSpace(*p)
 	}
 	if h.Address == "" {
@@ -50,6 +52,20 @@ func Normalize(h store.InventoryHost) (store.InventoryHost, error) {
 		h.Name = h.Address
 	}
 	h.Address = strings.TrimSuffix(strings.TrimPrefix(h.Address, "["), "]")
+	h.Connect = strings.ToLower(h.Connect)
+	if h.Connect == "ssh" {
+		h.Connect = ""
+	}
+	users := userRe
+	if h.Connect != "" {
+		if h.Connect != transport.WinRM && h.Connect != transport.WinRMHTTP {
+			return h, errors.New("connect must be ssh, winrm or winrm-http")
+		}
+		users = winUserRe
+		if h.Port == 0 {
+			h.Port = transport.WinRMPort(h.Connect)
+		}
+	}
 	if h.Port == 0 {
 		h.Port = 22
 	}
@@ -60,14 +76,18 @@ func Normalize(h store.InventoryHost) (store.InventoryHost, error) {
 		return h, errors.New("that name is kept for the computer Driftkey runs on; choose another")
 	case net.ParseIP(h.Address) == nil && !hostnameRe.MatchString(h.Address):
 		return h, errors.New("address is not a hostname or IP address")
-	case h.User != "" && !userRe.MatchString(h.User):
+	case h.Connect != "" && (h.User == "" || h.IdentityFile == ""):
+		return h, errors.New("WinRM needs a user name and a password file")
+	case h.Connect != "" && h.Jump != "":
+		return h, errors.New("WinRM cannot go through a jump host")
+	case h.User != "" && !users.MatchString(h.User):
 		return h, errors.New("user name has characters that are not allowed")
 	case h.Port < 1 || h.Port > 65535:
 		return h, errors.New("port must be between 1 and 65535")
 	case strings.HasSuffix(h.IdentityFile, ".pub"):
 		return h, errors.New("key is the public half; give the private key file")
 	case h.IdentityFile != "" && !validKeyPath(h.IdentityFile):
-		return h, errors.New("key must be a full path or start with ~/")
+		return h, errors.New("the key or password file must be a full path or start with ~/")
 	}
 	if h.Jump != "" {
 		var hops []string
@@ -175,7 +195,7 @@ func parseList(text string) ([]Row, error) {
 	cr.FieldsPerRecord = -1
 	cr.Comment = '#'
 	cr.TrimLeadingSpace = true
-	columns := []string{"name", "address", "user", "port", "key", "jump", "groups"}
+	columns := []string{"name", "address", "user", "port", "key", "jump", "groups", "connect"}
 	var rows []Row
 	first := true
 	for {
@@ -233,6 +253,8 @@ func fill(row *Row, columns, rec []string) {
 			row.Host.IdentityFile = v
 		case "jump":
 			row.Host.Jump = strings.ReplaceAll(v, ";", ",")
+		case "connect":
+			row.Host.Connect = v
 		case "groups":
 			row.Groups = strings.Split(v, ";")
 		}
@@ -241,7 +263,8 @@ func fill(row *Row, columns, rec []string) {
 
 func headerColumns(rec []string) []string {
 	known := map[string]string{"name": "name", "address": "address", "host": "address", "ip": "address", "user": "user",
-		"port": "port", "key": "key", "identity_file": "key", "jump": "jump", "groups": "groups", "group": "groups"}
+		"port": "port", "key": "key", "identity_file": "key", "jump": "jump", "groups": "groups", "group": "groups",
+		"connect": "connect", "password_file": "key"}
 	out := make([]string, len(rec))
 	for i, v := range rec {
 		c, ok := known[strings.ToLower(strings.TrimSpace(v))]

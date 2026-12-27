@@ -562,8 +562,10 @@
     return state.added.filter(function (h) { return h.name === name; })[0] || null;
   }
 
+  function usualPort(connect) { return connect === 'winrm' ? 5986 : connect === 'winrm-http' ? 5985 : 22; }
+
   function addedText(h) {
-    var s = (h.user ? h.user + '@' : '') + h.address + (h.port !== 22 ? ':' + h.port : '');
+    var s = (h.user ? h.user + '@' : '') + h.address + (h.port !== usualPort(h.connect) ? ':' + h.port : '') + (h.connect ? ' over WinRM' : '');
     return h.jump ? s + ' via ' + h.jump : s;
   }
 
@@ -611,8 +613,8 @@
       el('p', { text: 'These hosts have not been seen before. Compare each fingerprint with the host’s own before trusting it, using the command shown.' }),
       el('ul', { class: 'member-list' }, waiting.map(function (t) {
         var u = state.checks[t].unknown;
-        return el('li', null, el('strong', { text: t }), el('span', { class: 'muted small', text: ' ' + u.host + ' ' }), el('code', { text: u.fingerprint }),
-          el('div', { class: 'muted small' }, 'On the host: ', el('code', { text: 'ssh-keygen -lf ' + u.key_file })));
+        return el('li', null, el('strong', { text: t }), el('span', { class: 'muted small', text: ' ' + u.host + ' ' }), el('code', { text: u.shown }),
+          el('div', { class: 'muted small' }, 'On the host: ', el('code', { text: u.compare })));
       })),
       el('button', { class: 'btn btn-small need-respond', type: 'button', text: waiting.length === 1 ? 'Trust this key' : 'Trust these ' + waiting.length + ' keys',
         onclick: function () { trustAndCheck(waiting); } }));
@@ -639,20 +641,32 @@
         oninput: function (e) { onchange(e.target.value); } }));
   }
 
-  function blankHost() { return { name: '', address: '', user: 'driftkey', port: '', identity_file: '', jump: '', groups: '' }; }
+  function blankHost() { return { name: '', address: '', user: 'driftkey', port: '', identity_file: '', jump: '', connect: '', groups: '' }; }
 
   function addHostSection() {
     var f = state.hostForm;
     var det = el('details', { class: 'details', open: !!state.openSections.add },
       el('summary', { text: f.editing ? 'Edit ' + f.editing : 'Add one host' }));
     det.addEventListener('toggle', function () { state.openSections.add = det.open; });
+    var connect = el('select', { class: 'input', onchange: function (e) {
+      if (f.port === String(usualPort(f.connect))) f.port = '';
+      // A key is no password file, and the other way round.
+      f.connect = e.target.value; f.identity_file = ''; f.jump = '';
+      if (f.connect && f.user === 'driftkey') f.user = '';
+      redrawHosts();
+    } }, [['', 'SSH (Linux and Windows)'], ['winrm', 'WinRM over HTTPS (Windows)'], ['winrm-http', 'WinRM over HTTP, encrypted by the sign-in (Windows)']].map(function (o) {
+      return el('option', { value: o[0], text: o[1] });
+    }));
+    connect.value = f.connect;
     var form = el('form', { class: 'field-grid', autocomplete: 'off' },
       field('Name', f.name, 'web-01', function (v) { f.name = v; }),
       field('Address', f.address, 'hostname or IP', function (v) { f.address = v; }),
-      field('User', f.user, 'driftkey', function (v) { f.user = v; }),
-      field('Port', f.port, '22', function (v) { f.port = v; }),
-      field('Private key file', f.identity_file, '~/.ssh/driftkey_ed25519', function (v) { f.identity_file = v; }),
-      field('Jump through', f.jump, 'optional: host name or user@host:port', function (v) { f.jump = v; }),
+      el('label', { class: 'field' }, el('span', { class: 'muted small', text: 'Connect over' }), connect),
+      field('User', f.user, f.connect ? 'name or DOMAIN\\name' : 'driftkey', function (v) { f.user = v; }),
+      field('Port', f.port, String(usualPort(f.connect)), function (v) { f.port = v; }),
+      f.connect ? field('Password file', f.identity_file, '~/.config/driftkey/windows-password', function (v) { f.identity_file = v; }) :
+        field('Private key file', f.identity_file, '~/.ssh/driftkey_ed25519', function (v) { f.identity_file = v; }),
+      f.connect ? null : field('Jump through', f.jump, 'optional: host name or user@host:port', function (v) { f.jump = v; }),
       field('Add to groups', f.groups, 'optional, separated by commas', function (v) { f.groups = v; }),
       el('div', { class: 'item-actions' },
         el('button', { class: 'btn btn-primary', type: 'submit', text: f.editing ? 'Save host' : 'Add host' }),
@@ -662,7 +676,7 @@
       e.preventDefault();
       var port = f.port.trim() ? Number(f.port.trim()) : 0;
       if (port % 1 !== 0) { showBanner('Port must be a number.'); return; }
-      var body = { name: f.name, address: f.address, user: f.user, port: port, identity_file: f.identity_file, jump: f.jump,
+      var body = { name: f.name, address: f.address, user: f.user, port: port, identity_file: f.identity_file, jump: f.jump, connect: f.connect,
         groups: f.groups.split(',') };
       api('/api/inventory', { method: 'POST', body: body }).then(function (d) {
         state.hostForm = blankHost();
@@ -670,6 +684,7 @@
       }).catch(fail);
     });
     det.appendChild(form);
+    if (f.connect) det.appendChild(el('p', { class: 'hint', text: 'Put the password alone on one line in a file only you can read (chmod 600). Driftkey reads it when it connects and never sends or saves the password itself.' }));
     return det;
   }
 
@@ -677,7 +692,7 @@
     var imp = state.imp;
     var det = el('details', { class: 'details', open: !!state.openSections.imp }, el('summary', { text: 'Import a list' }));
     det.addEventListener('toggle', function () { state.openSections.imp = det.open; });
-    det.appendChild(el('p', { class: 'hint', text: 'One user@host:port per line, CSV with a header (name,address,user,port,key,jump,groups), or an Ansible inventory.' }));
+    det.appendChild(el('p', { class: 'hint', text: 'One user@host:port per line, CSV with a header (name,address,user,port,key,jump,groups,connect), or an Ansible inventory.' }));
     var area = el('textarea', { class: 'input import-box', 'aria-label': 'Hosts to import', spellcheck: 'false',
       oninput: function (e) { imp.text = e.target.value; imp.rows = null; } });
     area.value = imp.text;
@@ -820,7 +835,7 @@
 
   function editHost(h) {
     state.hostForm = { editing: h.name, name: h.name, address: h.address, user: h.user, port: String(h.port),
-      identity_file: h.identity_file, jump: h.jump, groups: '' };
+      identity_file: h.identity_file, jump: h.jump, connect: h.connect || '', groups: '' };
     state.openSections.add = true;
     hostPrefs.tab = 'add';
     redrawHosts();

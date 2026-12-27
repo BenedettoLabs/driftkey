@@ -52,7 +52,7 @@ func newHostsImportCmd(g *globalOpts) *cobra.Command {
 		Use:   "import <file>",
 		Short: "Add hosts from a CSV, a plain list or an Ansible inventory",
 		Long: "Add hosts from a file: one user@host:port per line, CSV with the columns\n" +
-			"name,address,user,port,key,jump,groups, or an Ansible inventory (INI or YAML).\n" +
+			"name,address,user,port,key,jump,groups,connect, or an Ansible inventory (INI or YAML).\n" +
 			"A host already added under the same name is replaced. Use - to read standard input.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
