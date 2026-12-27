@@ -145,7 +145,7 @@ func TestFollowUpsKeepOutOfContainers(t *testing.T) {
 	if err != nil || json.Unmarshal(b, &inc) != nil {
 		t.Fatal(err)
 	}
-	inv := &Investigation{Allowed: allowedArgs(inc)}
+	inv := &Investigation{Allowed: allowedArgs(inc, nil)}
 	inv.learn([]FollowResult{{FollowCheck: FollowCheck{Host: "h", Check: "process_detail"}, Output: "Name: x\n" + transport.OtherRoot + "another\nexe: /app/x\ncwd: /app\n"}})
 	for kind, args := range inv.Allowed["h"] {
 		for _, a := range args {

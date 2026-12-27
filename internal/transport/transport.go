@@ -15,6 +15,8 @@ type Command struct {
 	argv []string
 	// needsRoot marks commands that see more with root (they still run without it).
 	needsRoot bool
+	// win is what runs on a Windows host instead; argv is empty then.
+	win *winCommand
 }
 
 // ID names the command for logs and audit records.
@@ -22,6 +24,9 @@ func (c Command) ID() string { return c.id }
 
 // String renders the command as a shell-quoted string.
 func (c Command) String() string {
+	if c.win != nil {
+		return c.win.String()
+	}
 	parts := make([]string, len(c.argv))
 	for i, a := range c.argv {
 		parts[i] = shellQuote(a)

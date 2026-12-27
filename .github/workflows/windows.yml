@@ -16,7 +16,7 @@ jobs:
       matrix:
         os: [windows-2022, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -30,6 +30,7 @@ jobs:
         run: |
           go build -o driftkey.exe ./cmd/driftkey
           go build -o helper.exe ./lab/windows/helper
+          go build -o checks.exe ./lab/windows/checks
       - name: Count what listing services logs
         if: github.ref == 'refs/heads/windows-trial'
         shell: powershell
@@ -40,7 +41,7 @@ jobs:
         run: ./lab/windows/setup.ps1
       - name: Run the attack tests
         shell: pwsh
-        timeout-minutes: 40
+        timeout-minutes: 80
         run: ./lab/windows/attacks.ps1
       - name: Save the results
         if: always()

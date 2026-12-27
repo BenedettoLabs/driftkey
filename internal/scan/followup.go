@@ -97,9 +97,11 @@ type Investigation struct {
 	Status   string            `json:"status"`
 	Error    string            `json:"error,omitempty"`
 	// Allowed lists the argument values checks may take, per host and kind.
-	Allowed   map[string]map[string][]string `json:"allowed"`
-	CreatedAt time.Time                      `json:"created_at"`
-	UpdatedAt time.Time                      `json:"updated_at"`
+	Allowed map[string]map[string][]string `json:"allowed"`
+	// Windows holds the hosts that run Windows, which get other commands.
+	Windows   map[string]bool `json:"windows,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
 }
 
 // IncidentScope and HostScope name what an investigation is about.
@@ -142,7 +144,8 @@ func NewInvestigation(ctx context.Context, st *store.Store, incidentID, target s
 		return nil, errors.New("name an incident or a host")
 	}
 	// Nothing can run on an imported host, so none is offered for it.
-	allowed := allowedArgs(inc)
+	windows := windowsHosts(ctx, st, inc.Hosts)
+	allowed := allowedArgs(inc, windows)
 	for _, h := range inc.Hosts {
 		if transport.IsImported(h) {
 			delete(allowed, h)
@@ -156,7 +159,7 @@ func NewInvestigation(ctx context.Context, st *store.Store, incidentID, target s
 	now := time.Now().UTC()
 	return &Investigation{
 		ID: hex.EncodeToString(b[:]), Scope: scope, Title: inc.Title, Incident: inc,
-		Rounds: []Round{}, Status: InvProposing, Allowed: allowed, CreatedAt: now, UpdatedAt: now,
+		Rounds: []Round{}, Status: InvProposing, Allowed: allowed, Windows: windows, CreatedAt: now, UpdatedAt: now,
 	}, nil
 }
 
@@ -209,7 +212,7 @@ func (inv *Investigation) Propose(ctx context.Context, st *store.Store, p ai.Pro
 		}
 		by = p.Name()
 	} else {
-		props = ruleProposals(inv.Incident, inv.Allowed)
+		props = ruleProposals(inv.Incident, inv.Allowed, inv.Windows)
 	}
 	checks, dropped := inv.accept(props)
 	inv.Rounds = append(inv.Rounds, Round{Proposed: checks, ProposedBy: by, Dropped: dropped, Results: []FollowResult{}})
@@ -278,7 +281,7 @@ func (inv *Investigation) acceptWhy(props []agent.CheckProposal) ([]FollowCheck,
 		var cmd transport.Command
 		if reason == "" {
 			var err error
-			if cmd, err = transport.FollowUp(p.Check, p.Arg); err != nil {
+			if cmd, err = transport.FollowUpOn(inv.Windows[p.Host], p.Check, p.Arg); err != nil {
 				reason = err.Error()
 			}
 		}
@@ -318,7 +321,7 @@ func ProposeForAssistant(ctx context.Context, st *store.Store, incidentID, targe
 		case InvProposed, InvDone:
 			if prev.Status == InvProposed || len(prev.Rounds) < maxKeptRounds {
 				prev.addAllowed(inv.Allowed)
-				prev.Incident, prev.Title = inv.Incident, inv.Title
+				prev.Incident, prev.Title, prev.Windows = inv.Incident, inv.Title, inv.Windows
 				inv = prev
 			}
 		case InvFailed:
@@ -457,7 +460,7 @@ func (inv *Investigation) Run(ctx context.Context, run Runner, approve []int) er
 		var cmds []transport.Command
 		var which []int
 		for _, i := range byHost[h] {
-			c, err := transport.FollowUp(r.Proposed[i].Check, r.Proposed[i].Arg)
+			c, err := transport.FollowUpOn(inv.Windows[h], r.Proposed[i].Check, r.Proposed[i].Arg)
 			if err != nil {
 				r.Results = append(r.Results, FollowResult{FollowCheck: r.Proposed[i], Error: err.Error(), RanAt: time.Now().UTC()})
 				continue
@@ -559,10 +562,14 @@ func (inv *Investigation) Analyze(ctx context.Context, st *store.Store, p ai.Pro
 // allowedArgs collects, per host, the values follow-up checks may take:
 // paths, directories, processes, accounts and units that Driftkey itself
 // saw in the case's evidence.
-func allowedArgs(inc incident.Incident) map[string]map[string][]string {
+func allowedArgs(inc incident.Incident, windows map[string]bool) map[string]map[string][]string {
 	out := map[string]map[string][]string{}
 	for _, e := range inc.Events {
-		add := addFor(out, e.Target)
+		add := addFor(out, e.Target, windows[e.Target])
+		if windows[e.Target] {
+			winAllowed(add, e)
+			continue
+		}
 		ev := e.Evidence
 		// A path inside a container is another file on the host.
 		inside := ev["container"] != "" || ev["image"] != "" && ev["exe"] != ""
@@ -623,7 +630,7 @@ func parentDir(p string) string {
 
 // addFor returns a function that adds a valid, new value of a kind for a
 // host, up to maxAllowedValues per kind.
-func addFor(out map[string]map[string][]string, host string) func(kind, v string) {
+func addFor(out map[string]map[string][]string, host string, windows bool) func(kind, v string) {
 	if out[host] == nil {
 		out[host] = map[string][]string{}
 	}
@@ -633,7 +640,7 @@ func addFor(out map[string]map[string][]string, host string) func(kind, v string
 			return
 		}
 		probe := transport.FollowUpSpec{ID: "probe", Arg: kind}
-		if transport.ValidArg(probe, v) != nil {
+		if transport.ValidArgOn(windows, probe, v) != nil {
 			return
 		}
 		m[kind] = append(m[kind], v)
@@ -644,7 +651,11 @@ func addFor(out map[string]map[string][]string, host string) func(kind, v string
 // listed directory, a link's target), so a later round can follow them.
 func (inv *Investigation) learn(results []FollowResult) {
 	for _, r := range results {
-		add := addFor(inv.Allowed, r.Host)
+		add := addFor(inv.Allowed, r.Host, inv.Windows[r.Host])
+		if inv.Windows[r.Host] {
+			winLearn(add, r)
+			continue
+		}
 		inside := strings.Contains(r.Output, "\n"+transport.OtherRoot)
 		for _, line := range strings.Split(r.Output, "\n") {
 			switch r.Check {
@@ -698,7 +709,7 @@ func (inv *Investigation) learn(results []FollowResult) {
 
 // ruleProposals picks checks without AI: the obvious closer look at each
 // kind of event.
-func ruleProposals(inc incident.Incident, allowed map[string]map[string][]string) []agent.CheckProposal {
+func ruleProposals(inc incident.Incident, allowed map[string]map[string][]string, windows map[string]bool) []agent.CheckProposal {
 	var out []agent.CheckProposal
 	seen := map[string]bool{}
 	add := func(host, check, arg, why string) {
@@ -710,7 +721,7 @@ func ruleProposals(inc incident.Incident, allowed map[string]map[string][]string
 		if spec.Arg != transport.ArgNone && !contains(allowed[host][spec.Arg], arg) {
 			return
 		}
-		if _, err := transport.FollowUp(check, arg); err != nil {
+		if _, err := transport.FollowUpOn(windows[host], check, arg); err != nil {
 			return
 		}
 		seen[k] = true
@@ -721,6 +732,10 @@ func ruleProposals(inc incident.Incident, allowed map[string]map[string][]string
 	for _, r := range rows {
 		ev := r.Evidence
 		h := r.Target
+		if windows[h] {
+			winRules(r, add)
+			continue
+		}
 		exe := strings.TrimSuffix(ev["exe"], " (deleted)")
 		switch {
 		case r.Source == "finding" && ev["pid"] != "":

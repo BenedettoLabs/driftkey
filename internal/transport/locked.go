@@ -27,11 +27,21 @@ func lockedCommands() []Command {
 	cmds := []Command{Processes(), Kubernetes(), Sockets(), CronTabs(), SystemdUnits(), AuthorizedKeys(), WatchedFiles(), ProcessMemory(), SUIDFiles(),
 		HiddenProcesses(), AutorunFiles(), FileOwners(), Logins(), Tracks(), ChangedPrograms(), StrayPrograms(), ImmutableFiles(), PacketSockets(), ModuleView()}
 	for _, s := range FollowUps {
-		if s.ID != "file_head" {
+		if s.ID != "file_head" && s.script != "" {
 			cmds = append(cmds, Command{id: s.Arg, argv: []string{"sh", "-c", s.script}})
 		}
 	}
 	return append(cmds, Command{id: ArgPath, argv: []string{"sh", "-c", fileSecretScript}})
+}
+
+func linuxFollowUps() int {
+	n := 0
+	for _, s := range FollowUps {
+		if s.script != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // lockedBody is a script as it is sent to the program: "$(cat)" there drops
@@ -46,7 +56,7 @@ func scriptSum(script string) string {
 // LockedProgram returns the program for this version of Driftkey.
 func LockedProgram() string {
 	var list []string
-	scans := len(lockedCommands()) - len(FollowUps) // file_head out, the secret one in
+	scans := len(lockedCommands()) - linuxFollowUps() // file_head out, the secret one in
 	for i, c := range lockedCommands() {
 		kind := "none"
 		if i >= scans && c.id != ArgNone {

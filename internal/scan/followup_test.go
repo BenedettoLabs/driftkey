@@ -36,7 +36,7 @@ func caseIncident() incident.Incident {
 }
 
 func TestAllowedArgs(t *testing.T) {
-	a := allowedArgs(caseIncident())
+	a := allowedArgs(caseIncident(), nil)
 	w, d := a["web-1"], a["db-1"]
 	for _, c := range []struct {
 		got  []string
@@ -56,7 +56,7 @@ func TestAllowedArgs(t *testing.T) {
 
 func TestInvestigation(t *testing.T) {
 	inv := &Investigation{ID: "i", Incident: caseIncident(), Status: InvProposing, Rounds: []Round{}}
-	inv.Allowed = allowedArgs(inv.Incident)
+	inv.Allowed = allowedArgs(inv.Incident, nil)
 	p := &replyAI{replies: []string{
 		`{"checks":[{"check":"file_info","host":"web-1","arg":"/tmp/.x","why":"is it there"},
 		 {"check":"file_head","host":"web-1","arg":"/etc/shadow","why":"injected"},
@@ -132,7 +132,7 @@ func TestInvestigation(t *testing.T) {
 
 func TestRuleProposals(t *testing.T) {
 	inc := caseIncident()
-	props := ruleProposals(inc, allowedArgs(inc))
+	props := ruleProposals(inc, allowedArgs(inc, nil), nil)
 	var got []string
 	for _, p := range props {
 		got = append(got, p.Host+" "+p.Check+" "+p.Arg)
@@ -150,7 +150,7 @@ func TestRuleProposalsForAScript(t *testing.T) {
 	inc := incident.Incident{Events: []incident.Event{{Signal: incident.Signal{Target: "web-1", Source: "finding", Kind: "P2", Severity: "high",
 		Evidence: map[string]string{"pid": "42", "exe": "/usr/bin/python3", "cmdline": "python3 a.py", "cwd": "/opt/.y", "script": "/opt/.y/a.py"}}}}}
 	var got []string
-	for _, p := range ruleProposals(inc, allowedArgs(inc)) {
+	for _, p := range ruleProposals(inc, allowedArgs(inc, nil), nil) {
 		got = append(got, p.Check+" "+p.Arg)
 	}
 	if want := "process_detail 42, file_info /opt/.y/a.py, file_head /opt/.y/a.py"; strings.Join(got, ", ") != want {

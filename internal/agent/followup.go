@@ -213,6 +213,9 @@ func followData(in FollowInput, results []CheckResult, share int) ([]byte, bool)
 		} else {
 			c["argument"] = "none"
 		}
+		if f.OS != "" {
+			c["only_on"] = f.OS
+		}
 		catalog = append(catalog, c)
 	}
 	hosts := map[string]any{}

@@ -14,7 +14,13 @@ import (
 
 func allWinScripts() []WindowsScript {
 	self, _ := WindowsSelfTest()
-	return append(WindowsCollectors(), WindowsProbe(), WindowsArgsTest(), self)
+	all := append(WindowsCollectors(), WindowsProbe(), WindowsArgsTest(), self)
+	for _, f := range FollowUps {
+		if f.win != "" {
+			all = append(all, WindowsScript{id: "win-" + f.ID, body: f.win, prelude: winFollowPrelude})
+		}
+	}
+	return append(all, WindowsScript{id: "win-file-secret", body: winFileSecretBody, prelude: winFollowPrelude})
 }
 
 // winStrings matches PowerShell's single-quoted strings.
@@ -24,13 +30,14 @@ var winStrings = regexp.MustCompile(`'(?:[^']|'')*'`)
 var winCmdlets = []string{
 	"ForEach-Object", "Get-Acl", "Get-AuthenticodeSignature", "Get-ChildItem", "Get-CimInstance", "Get-Content",
 	"Get-Date", "Get-FileHash", "Get-Item", "Get-ItemProperty", "Get-LocalGroupMember", "Get-LocalUser",
-	"Get-Process", "Get-WinEvent", "Sort-Object", "Test-Path",
+	"Get-Process", "Get-WinEvent", "Sort-Object", "Test-Path", "Where-Object",
 }
 
 // Types allowed in Constrained Language Mode that the scripts use.
 var winTypes = []string{"char", "datetime", "int", "string"}
 
-var winMethods = []string{"AddDays", "AddSeconds", "Replace", "Substring", "ToCharArray", "ToFileTimeUtc"}
+var winMethods = []string{"AddDays", "AddSeconds", "Replace", "Split", "StartsWith", "Substring", "ToCharArray", "ToFileTimeUtc", "ToLower",
+	"ToString", "ToUniversalTime", "Trim", "TrimEnd"}
 
 func TestWindowsScriptRules(t *testing.T) {
 	program := regexp.MustCompile(`& \(\$env:SystemRoot\+'\\System32\\(whoami\.exe'\) /groups /fo csv /nh|net\.exe'\) localgroup \$g\.Name)`)

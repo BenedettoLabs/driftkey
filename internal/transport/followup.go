@@ -22,7 +22,7 @@ const (
 	ArgDir  = "dir"  // an absolute directory path
 	ArgPID  = "pid"
 	ArgUser = "user"
-	ArgUnit = "unit" // a systemd unit name
+	ArgUnit = "unit" // a systemd unit or Windows service name
 )
 
 // FollowUpSpec describes one follow-up check.
@@ -31,22 +31,28 @@ type FollowUpSpec struct {
 	Arg     string `json:"arg,omitempty"`
 	Title   string `json:"title"`
 	Purpose string `json:"purpose"`
-	script  string
+	// OS is "windows" for a check that only Windows hosts have.
+	OS     string `json:"os,omitempty"`
+	script string
+	win    string // the body of the script for a Windows host
 }
 
 // FollowUps is the catalog, in the order it is offered.
 var FollowUps = []FollowUpSpec{
-	{ID: "file_info", Arg: ArgPath, Title: "File details", Purpose: "Owner, permissions, size, times, SHA-256 and the first bytes of a file (shows whether it is a program). Links are not followed, and no bytes of secret files are shown.", script: fileInfoScript},
-	{ID: "file_head", Arg: ArgPath, Title: "Start of a text file", Purpose: "The first 4 KB of a regular file, such as a script, a cron file or a startup file. Secret files are refused.", script: fileHeadScript},
-	{ID: "dir_list", Arg: ArgDir, Title: "Directory listing", Purpose: "Every entry of a directory, hidden ones included, with owners and times.", script: dirListScript},
-	{ID: "package_owner", Arg: ArgPath, Title: "Owning package", Purpose: "Which installed package owns a file, if any. A program no package owns was put there by hand.", script: packageOwnerScript},
-	{ID: "process_detail", Arg: ArgPID, Title: "Process details", Purpose: "State, owner, program, working directory, command line, open files and sockets, and the chain of parent processes.", script: processDetailScript},
-	{ID: "process_connections", Arg: ArgPID, Title: "Process connections", Purpose: "The network connections and listening sockets of one process.", script: processConnectionsScript},
-	{ID: "user_info", Arg: ArgUser, Title: "Account details", Purpose: "An account's entry, groups, home directory and the files in its .ssh directory.", script: userInfoScript},
-	{ID: "user_logins", Arg: ArgUser, Title: "Recent logins", Purpose: "The account's last logins and where they came from.", script: userLoginsScript},
-	{ID: "ssh_log", Title: "SSH log", Purpose: "The last SSH server log lines: logins, failures and the keys used.", script: sshLogScript},
-	{ID: "unit_status", Arg: ArgUnit, Title: "Service details", Purpose: "Whether a systemd service or timer is running, since when, and its unit file.", script: unitStatusScript},
-	{ID: "unit_log", Arg: ArgUnit, Title: "Service log", Purpose: "The last log lines of a systemd service.", script: unitLogScript},
+	{ID: "file_info", Arg: ArgPath, Title: "File details", Purpose: "Owner, permissions, size, times, SHA-256 and the first bytes of a file (shows whether it is a program). Links are not followed, and no bytes of secret files are shown.", script: fileInfoScript, win: winFileInfoBody},
+	{ID: "file_head", Arg: ArgPath, Title: "Start of a text file", Purpose: "The first 4 KB of a regular file, such as a script, a cron file or a startup file. Secret files are refused.", script: fileHeadScript, win: winFileHeadBody},
+	{ID: "dir_list", Arg: ArgDir, Title: "Directory listing", Purpose: "Every entry of a directory, hidden ones included, with owners and times.", script: dirListScript, win: winDirListBody},
+	{ID: "package_owner", Arg: ArgPath, Title: "Owning package", Purpose: "Which installed package owns a file, if any. A program no package owns was put there by hand.", script: packageOwnerScript, win: winPackageOwnerBody},
+	{ID: "process_detail", Arg: ArgPID, Title: "Process details", Purpose: "State, owner, program, working directory, command line, open files and sockets, and the chain of parent processes.", script: processDetailScript, win: winProcessDetailBody},
+	{ID: "process_connections", Arg: ArgPID, Title: "Process connections", Purpose: "The network connections and listening sockets of one process.", script: processConnectionsScript, win: winProcessConnectionsBody},
+	{ID: "user_info", Arg: ArgUser, Title: "Account details", Purpose: "An account's entry, groups, home directory and the files in its .ssh directory.", script: userInfoScript, win: winUserInfoBody},
+	{ID: "user_logins", Arg: ArgUser, Title: "Recent logins", Purpose: "The account's last logins and where they came from.", script: userLoginsScript, win: winUserLoginsBody},
+	{ID: "ssh_log", Title: "SSH log", Purpose: "The last SSH server log lines: logins, failures and the keys used.", script: sshLogScript, win: winSSHLogTailBody},
+	{ID: "unit_status", Arg: ArgUnit, Title: "Service details", Purpose: "Whether a systemd service or timer is running, since when, and its unit file; or the state, program and account of a Windows service.", script: unitStatusScript, win: winUnitStatusBody},
+	{ID: "unit_log", Arg: ArgUnit, Title: "Service log", Purpose: "The last log lines of a systemd service, or what Windows logged about one of its services.", script: unitLogScript, win: winUnitLogBody},
+	{ID: "task_info", OS: "windows", Arg: ArgTask, Title: "Scheduled task", Purpose: "What a Windows scheduled task runs, when and as whom, and its last runs when Windows keeps that history.", win: winTaskInfoBody},
+	{ID: "antivirus_log", OS: "windows", Title: "Defender log", Purpose: "What Microsoft Defender found lately, and when its settings changed.", win: winAntivirusLogBody},
+	{ID: "powershell_log", OS: "windows", Title: "Suspicious PowerShell", Purpose: "The last PowerShell scripts that Windows itself noted as suspicious.", win: winPowerShellLogBody},
 }
 
 // FollowUpSpecByID returns a catalog entry.
@@ -67,11 +73,36 @@ var (
 	unitRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9@._:-]{0,200}\.(service|timer|socket|path)$`)
 )
 
-// FollowUp builds a follow-up check after validating its argument.
+// FollowUpOn builds a follow-up check for a Windows host, or for a Linux one,
+// after validating its argument.
+func FollowUpOn(windows bool, id, arg string) (Command, error) {
+	if !windows {
+		return FollowUp(id, arg)
+	}
+	spec, ok := FollowUpSpecByID(id)
+	if !ok {
+		return Command{}, fmt.Errorf("unknown follow-up check %q", id)
+	}
+	return winFollowUp(spec, arg)
+}
+
+// ValidArgOn is ValidArg for a Windows host, or for a Linux one.
+func ValidArgOn(windows bool, spec FollowUpSpec, arg string) error {
+	if windows {
+		return validWinArg(spec, arg)
+	}
+	return ValidArg(spec, arg)
+}
+
+// FollowUp builds a follow-up check for a Linux host after validating its
+// argument.
 func FollowUp(id, arg string) (Command, error) {
 	spec, ok := FollowUpSpecByID(id)
 	if !ok {
 		return Command{}, fmt.Errorf("unknown follow-up check %q", id)
+	}
+	if spec.script == "" {
+		return Command{}, errNotWindows
 	}
 	if err := ValidArg(spec, arg); err != nil {
 		return Command{}, err
@@ -142,7 +173,11 @@ func secretPath(p string) bool {
 		(strings.HasPrefix(p, "/dev/") && !strings.HasPrefix(p, "/dev/shm/")) {
 		return true
 	}
-	base := strings.ToLower(path.Base(p))
+	return secretName(strings.ToLower(path.Base(p)), p)
+}
+
+// secretName looks at the names of a file, in lower case, and its folders.
+func secretName(base, p string) bool {
 	switch base {
 	case "shadow", "shadow-", "gshadow", "gshadow-", "master.passwd", ".netrc", ".pgpass", ".my.cnf",
 		"credentials", "config.json", ".git-credentials", ".env", "secrets", "secrets.yaml", "secrets.yml", "known_hosts.old":

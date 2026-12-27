@@ -12,7 +12,9 @@ import (
 type session struct {
 	// send runs one command line with that standard input. A command that ran
 	// and failed is a Result with its exit code, not an error.
-	send    func(ctx context.Context, id string, argv []string, stdin string) (Result, error)
+	send func(ctx context.Context, id string, argv []string, stdin string) (Result, error)
+	// sendWin runs a follow-up check of a Windows host; nil on others.
+	sendWin func(ctx context.Context, w winCommand) (Result, error)
 	useSudo bool
 	os      OSInfo
 	// locked holds the scripts a locked host runs as root; nil on others.
@@ -69,6 +71,12 @@ func (s *session) Run(ctx context.Context, cmd Command) (Result, error) {
 }
 
 func (s *session) run(ctx context.Context, cmd Command, sudo bool) (Result, error) {
+	if cmd.win != nil {
+		if s.sendWin == nil {
+			return Result{}, fmt.Errorf("%s: %w", cmd.id, errNotWindows)
+		}
+		return s.sendWin(ctx, *cmd.win)
+	}
 	argv, stdin := cmd.sent()
 	if sudo && s.locked != nil {
 		var err error

@@ -19,7 +19,7 @@ const collectFormat = 1
 func collectCommands() []Command {
 	cmds := []Command{Uname(), UserID(), KernelRelease(), Passwd(), KernelModules()}
 	last := SUIDFiles()
-	for _, c := range lockedCommands()[:len(lockedCommands())-len(FollowUps)] {
+	for _, c := range lockedCommands()[:len(lockedCommands())-linuxFollowUps()] {
 		if c.id != last.id {
 			cmds = append(cmds, c)
 		}

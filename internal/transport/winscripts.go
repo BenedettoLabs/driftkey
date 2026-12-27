@@ -2,8 +2,7 @@ package transport
 
 import "strings"
 
-// The Windows collectors, in Windows PowerShell 5.1. lab/windows/trial runs them
-// on throwaway machines; no scan uses them yet. WindowsLines sends them.
+// The Windows collectors, in Windows PowerShell 5.1. WindowsLines sends them.
 //
 // Rules, which winscripts_test.go enforces:
 //   - Every script is a constant with no runtime value in it, and only reads.
@@ -49,8 +48,9 @@ const winLocal = `$fx=@{};foreach($v in Get-CimInstance Win32_LogicalDisk -Filte
 
 // WindowsScript is one fixed Windows script.
 type WindowsScript struct {
-	id   string
-	body string
+	id      string
+	body    string
+	prelude string // winPrelude when empty
 }
 
 // ID names the script, e.g. "win-processes".
@@ -65,20 +65,25 @@ func (s WindowsScript) EncodedLine(args ...string) string {
 	return WindowsEncodedLine(s.text(), args...)
 }
 
-func (s WindowsScript) text() string { return winPrelude + s.body + winEnd }
+func (s WindowsScript) text() string {
+	if s.prelude != "" {
+		return s.prelude + s.body + winEnd
+	}
+	return winPrelude + s.body + winEnd
+}
 
 // WindowsProbe asks what a Windows host is and what rights the login has.
-func WindowsProbe() WindowsScript { return WindowsScript{"win-probe", winProbeBody} }
+func WindowsProbe() WindowsScript { return WindowsScript{id: "win-probe", body: winProbeBody} }
 
 // WindowsArgsTest prints the arguments it was given.
 func WindowsArgsTest() WindowsScript {
-	return WindowsScript{"win-args", `W 'count' $args.Count;foreach($a in $args){W 'arg' $a};`}
+	return WindowsScript{id: "win-args", body: `W 'count' $args.Count;foreach($a in $args){W 'arg' $a};`}
 }
 
 // WindowsSelfTest prints values that are hard to carry, one per row, and
 // returns what they must decode to.
 func WindowsSelfTest() (WindowsScript, []string) {
-	return WindowsScript{"win-selftest", winSelfTestBody}, []string{
+	return WindowsScript{id: "win-selftest", body: winSelfTestBody}, []string{
 		`a\u0041`, "DKEND 1\r\nDKEND 0\tx", "\x00\x1b[2J\x7f", `"%PATH%"`, "\u00e9\u65e5\u202e", "\U0001F600",
 		"\ufffdx", `C:\Program Files\it's\`, "", strings.Repeat("x", 4096),
 	}
@@ -91,22 +96,22 @@ const winSelfTestBody = `W 'v' 'a\u0041';W 'v' ('DKEND 1'+[char]13+[char]10+'DKE
 // WindowsCollectors are the scripts of one scan, in the order they run.
 func WindowsCollectors() []WindowsScript {
 	return []WindowsScript{
-		{"win-host", winHostBody},
-		{"win-processes", winProcessesBody},
-		{"win-programs", winLocal + winProgramsBody},
-		{"win-sockets", winSocketsBody},
-		{"win-users", winUsersBody},
-		{"win-sshkeys", winLocal + winSSHKeysBody},
-		{"win-services", winServicesBody},
-		{"win-drivers", winLocal + winDriversBody},
-		{"win-tasks", winTasksBody},
-		{"win-autoruns", winAutorunsBody},
-		{"win-wmi", winWMIBody},
-		{"win-startup", winLocal + winStartupBody},
-		{"win-logons", winLogonsBody},
-		{"win-sshlog", winSSHLogBody},
-		{"win-cleared", winClearedBody},
-		{"win-protection", winProtectionBody},
+		{id: "win-host", body: winHostBody},
+		{id: "win-processes", body: winProcessesBody},
+		{id: "win-programs", body: winLocal + winProgramsBody},
+		{id: "win-sockets", body: winSocketsBody},
+		{id: "win-users", body: winUsersBody},
+		{id: "win-sshkeys", body: winLocal + winSSHKeysBody},
+		{id: "win-services", body: winServicesBody},
+		{id: "win-drivers", body: winLocal + winDriversBody},
+		{id: "win-tasks", body: winTasksBody},
+		{id: "win-autoruns", body: winAutorunsBody},
+		{id: "win-wmi", body: winWMIBody},
+		{id: "win-startup", body: winLocal + winStartupBody},
+		{id: "win-logons", body: winLogonsBody},
+		{id: "win-sshlog", body: winSSHLogBody},
+		{id: "win-cleared", body: winClearedBody},
+		{id: "win-protection", body: winProtectionBody},
 	}
 }
 

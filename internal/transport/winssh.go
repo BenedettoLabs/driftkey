@@ -49,7 +49,7 @@ func (s *sshTransport) probeWindows(ctx context.Context) error {
 		}
 		return fmt.Errorf("PowerShell did not answer as expected: %w", err)
 	}
-	s.os = windowsInfo(o)
+	s.os, s.sendWin = windowsInfo(o), s.runWindows
 	return nil
 }
 

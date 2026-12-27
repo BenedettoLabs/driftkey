@@ -29,11 +29,14 @@ func TestLockedListIsComplete(t *testing.T) {
 		}
 		n += len(regexp.MustCompile(`return script\("`).FindAll(b, -1))
 	}
-	if got := len(lockedCommands()); got != n+len(FollowUps) {
-		t.Errorf("%d commands on the list, want %d scans and %d follow-ups", got, n, len(FollowUps))
+	if got := len(lockedCommands()); got != n+linuxFollowUps() {
+		t.Errorf("%d commands on the list, want %d scans and %d follow-ups", got, n, linuxFollowUps())
 	}
 	known := parseLockedList(strings.Split(strings.SplitN(LockedProgram(), `_dk_list="`, 2)[1], `"`)[0])
 	for _, s := range FollowUps {
+		if s.OS != "" {
+			continue
+		}
 		arg := map[string]string{ArgPath: "/etc/hosts", ArgDir: "/etc", ArgPID: "1", ArgUser: "root", ArgUnit: "cron.service"}[s.Arg]
 		c, err := FollowUp(s.ID, arg)
 		if err != nil {

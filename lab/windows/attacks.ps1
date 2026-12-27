@@ -167,10 +167,40 @@ foreach ($a in $attacks) {
     Get-Process dk-lab, dk-listen, w3wp, svchost -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$other\*" -or $_.Path -eq $public } | Stop-Process -Force
     try { & $a.clean 2>&1 | Out-Null } catch { Write-Host "    cleaning up: $_" }
 }
+# ---- the follow-up checks ----
+# Each line is a check, its argument, and what its answer must hold.
+$script:started = @()
+New-Item -ItemType Directory -Force $other | Out-Null
+Start-Lab (Put $public) @('listen', "${ip}:4456")
+$id = $script:started[0].Id
+Set-Content "$other\note.ps1" -Encoding ascii -Value "Write-Host 'dk note'"
+Set-Content "$other\note.ps1" -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=https://example.com/x"
+New-Item -ItemType Junction -Path 'C:\dk-link' -Target 'C:\Windows' | Out-Null
+schtasks /create /tn dk-lab /sc onstart /ru SYSTEM /tr $public | Out-Null
+Start-Sleep 2
+$asked = @(
+    @("file_info=$public", 'signature: NotSigned'), @("file_info=C:\Windows\System32\cmd.exe", 'part of Windows: True'), @("file_info=$other\note.ps1", 'downloaded: HostUrl'),
+    @("file_info=C:\Windows\System32\config\SAM", 'not shown'), @("file_info=C:\dk-link\System32\cmd.exe", 'is not followed'), @("file_info=C:\dk-none\x", 'gone'),
+    @("file_head=$other\note.ps1", 'dk note'), @("dir_list=$other", 'file: note.ps1'), @("package_owner=$env:ProgramFiles\Git\cmd\git.exe", 'Git'),
+    @("process_detail=$id", 'parent: \d+'), @("process_connections=$id", 'listening'), @("user_info=$env:USERNAME", 'administrator: yes'), @("user_logins=$env:USERNAME", 'logons found'),
+    @('ssh_log', 'Accepted'), @('unit_status=sshd', 'runs: '), @('unit_log=sshd', 'events found: '), @('task_info=\dk-lab', 'runs: '), @('antivirus_log', '\w'), @('powershell_log', 'found: ')
+)
+$answers = (& (Resolve-Path ./checks.exe).Path $base $config @($asked | ForEach-Object { $_[0] }) | Out-String)
+Set-Content (Join-Path $Out 'followups.txt') $answers -Encoding utf8
+Write-Host $answers
+foreach ($q in $asked) {
+    $part = [regex]::Match($answers, '(?ms)^CHECK ' + [regex]::Escape($q[0]) + ' \(.*?(?=^CHECK |\z)').Value
+    if (($part -split "`n", 2)[1] -notmatch $q[1]) { $guides += "follow-up check $($q[0]): no '$($q[1])' in its answer" }
+}
+foreach ($m in [regex]::Matches($answers, '(?m)^CHECK FAILED.*$')) { $guides += $m.Value }
+schtasks /delete /tn dk-lab /f | Out-Null
+cmd /c rmdir C:\dk-link
+foreach ($p in $script:started) { taskkill /f /t /pid $p.Id 2>&1 | Out-Null }
+
 Remove-Item $public, $other -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($fresh.Count) { Write-Host "Clean scans raised $($fresh.Count) new alerts." }
 foreach ($g in $guides) { Write-Host "GUIDE $g" }
 if ($failed.Count) { throw "$($failed.Count) of $($attacks.Count) attacks were missed: $($failed -join ', ')" }
-if ($guides.Count) { throw "$($guides.Count) problems with the response guides" }
-Write-Host "All $($attacks.Count) attacks were found, and their guides worked."
+if ($guides.Count) { throw "$($guides.Count) problems with the response guides or follow-up checks" }
+Write-Host "All $($attacks.Count) attacks were found, and the guides and follow-up checks worked."

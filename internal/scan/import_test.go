@@ -164,7 +164,7 @@ func TestInvestigationOnImportedHost(t *testing.T) {
 	}
 	// In a case that spans hosts, only the others can be looked at.
 	inc := incident.Incident{Hosts: []string{"file:web01", "db"}}
-	inv := &Investigation{Incident: inc, Allowed: allowedArgs(inc)}
+	inv := &Investigation{Incident: inc, Allowed: allowedArgs(inc, nil)}
 	got, why := inv.acceptWhy([]agent.CheckProposal{{Check: "ssh_log", Host: "file:web01"}, {Check: "ssh_log", Host: "db"}})
 	if len(got) != 1 || got[0].Host != "db" {
 		t.Errorf("accepted %+v, refused %+v", got, why)

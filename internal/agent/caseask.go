@@ -291,7 +291,11 @@ func (in CaseQuestion) data(share int) []byte {
 			if arg == "" {
 				arg = "none"
 			}
-			catalog = append(catalog, map[string]string{"check": f.ID, "purpose": f.Purpose, "argument": arg})
+			c := map[string]string{"check": f.ID, "purpose": f.Purpose, "argument": arg}
+			if f.OS != "" {
+				c["only_on"] = f.OS
+			}
+			catalog = append(catalog, c)
 		}
 		allowed := map[string]map[string][]string{}
 		for _, h := range in.Hosts[:min(len(in.Hosts), 5)] {
