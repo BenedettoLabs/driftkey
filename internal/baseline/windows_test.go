@@ -149,6 +149,15 @@ func TestWindowsChanges(t *testing.T) {
 	}
 }
 
+// Each update of Defender comes in a folder with a new name.
+func TestWindowsSteadyFolders(t *testing.T) {
+	a := winSteady(`C:\Windows\SystemTemp\F01B9762-0522-47FA-8667-6C89070B9919MpCommU\mpam-fe_bd.exe`)
+	b := winSteady(`C:\Windows\SystemTemp\0A1B9762-1522-57FA-9667-7C89070B9910MpCommU\mpam-fe_bd.exe`)
+	if a != b {
+		t.Errorf("%s and %s", a, b)
+	}
+}
+
 func TestWindowsOwnPrograms(t *testing.T) {
 	for _, tc := range []struct {
 		exe, signer string
@@ -161,6 +170,10 @@ func TestWindowsOwnPrograms(t *testing.T) {
 		{`C:\Windows\System32\x.exe`, "", false},
 		{`C:\Windows\Temp\x.exe`, "signed by Microsoft Windows", false},
 		{`C:\Program Files\A\a.exe`, "signed by Microsoft Corporation", false},
+		{`C:\Windows\SystemTemp\F01B9762-0522-47FA-8667-6C89070B9919MpCommU\mpam-fe_bd.exe`, "signed by Microsoft Corporation", true},
+		{`C:\Windows\SystemTemp\E4B9C7D5-7F24-452A-8A45-42E8EB058646\MpSigStub.exe`, "signed by Microsoft Corporation", true},
+		{`C:\Windows\SystemTemp\E4B9C7D5-7F24-452A-8A45-42E8EB058646\MpSigStub.exe`, "not signed", false},
+		{`C:\Windows\SystemTemp\E4B9C7D5-7F24-452A-8A45-42E8EB058646\MpSigStub.exe`, "", false},
 	} {
 		if got := StockCopy(winItem(KindProcessExe, "win-processes", "k", "l", "exe", tc.exe, "signer", tc.signer), nil); got != tc.own {
 			t.Errorf("%s, %s: %v", tc.exe, tc.signer, got)

@@ -28,7 +28,7 @@ var WindowsSteps = map[string][]string{
 }
 
 var (
-	winGUID    = regexp.MustCompile(`\{?\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b\}?`)
+	winGUID    = regexp.MustCompile(`\{?\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?`) // may go on with a name
 	winVersion = regexp.MustCompile(`\d+(?:[._-]\d+){2,}`)
 	// Windows makes a copy of some services for each logon, and Defender loads
 	// a driver under a new name with each update.

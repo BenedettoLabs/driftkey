@@ -49,7 +49,8 @@ On GitHub's test machines, over SSH, one attack at a time after a clean scan was
 | Windows Server 2025 | 20 of 20 | |
 | Windows 11 (arm64) | 19 of 19 | 1: the change to the logon screen was gone before the scan, most likely undone by Microsoft Defender |
 
-Two more scans of each clean machine raised no new alert. The first scans raised four or five alerts. All
+Two more scans of each clean machine raised no new alert, except once: low alerts about Defender updating itself, which we then
+fixed. The first scans raised four or five alerts. All
 described how these machines are set up: exceptions in Defender for whole drives, erased logs, a program that runs
 from a temporary folder and, on the servers, Defender turned off.
 
