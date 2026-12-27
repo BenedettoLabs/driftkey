@@ -26,8 +26,8 @@ type winCommand struct {
 // winFollowPrelude is a short winPrelude, since the argument has to fit on the
 // command line too. $a is the argument, and D writes a time that people read.
 const winFollowPrelude = `$ErrorActionPreference='SilentlyContinue';$ProgressPreference='SilentlyContinue';$n=0;$a=[string]$args[0];` +
-	`function E($v){$s=[string]$v;if($s.Length -gt 4096){$s=$s.Substring(0,4096)};$s=$s.Replace('\','\u005c');` +
-	`if($s -cmatch '[^ -~]'){$s=-join($s.ToCharArray()|ForEach-Object{'\u{0:x4}' -f [int]$_})};$s};` +
+	`function E($v){$s=[string]$v;if($s.Length -gt 4096){$s=$s.Substring(0,4096)};` +
+	`if($s -cmatch '[^ -~]'){-join($s.ToCharArray()|ForEach-Object{'\u{0:x4}' -f [int]$_})}else{$s.Replace('\','\u005c')}};` +
 	`function W{$script:n++;@(foreach($x in $args){E $x}) -join [string][char]9};` +
 	`function D($d){if($d){([datetime]$d).ToUniversalTime().ToString('u')}};`
 
@@ -77,7 +77,7 @@ const winUserInfoBody = `$u=$a.Split('\')[-1];$c=0;foreach($x in Get-LocalUser){
 const winUserLoginsBody = `$u=$a.Split('\')[-1];$c=0;$k=@{'2'='at the computer';'3'='network';'8'='network, password sent';'10'='remote desktop'};` +
 	`$q='*[System[(EventID=4624 or EventID=4625)] and EventData[Data[@Name=''LogonType'']=''2'' or Data[@Name=''LogonType'']=''3'' or Data[@Name=''LogonType'']=''8'' or Data[@Name=''LogonType'']=''10'']]';` +
 	`try{foreach($e in Get-WinEvent -LogName Security -FilterXPath $q -MaxEvents 3000 -ErrorAction Stop){$p=$e.Properties;if($p[5].Value -eq $u){$c++;if($c -gt 40){W '!' 'only the last 40 are shown';break};` +
-	`if($e.Id -eq 4624){W 'logged on' (D $e.TimeCreated) $k[[string]$p[8].Value] ('from '+$p[18].Value)}else{W 'refused' (D $e.TimeCreated) $k[[string]$p[10].Value] ('from '+$p[19].Value)}}}}catch{W 'log' $_.Exception.Message};W 'logons found' $c;`
+	`if($e.Id -eq 4624){$f='from '+$p[18].Value;if($p[17].Value -like '*\sshd*.exe'){$f='over SSH; the SSH log has the address'};W 'logged on' (D $e.TimeCreated) $k[[string]$p[8].Value] $f}else{W 'refused' (D $e.TimeCreated) $k[[string]$p[10].Value] ('from '+$p[19].Value)}}}}catch{W 'log' $_.Exception.Message};W 'logons found' $c;`
 
 const winSSHLogTailBody = `try{foreach($e in Get-WinEvent -LogName 'OpenSSH/Operational' -MaxEvents 80 -ErrorAction Stop){W 'ssh' (D $e.TimeCreated) $e.Properties[1].Value}}catch{W 'log' $_.Exception.Message};`
 
@@ -92,14 +92,21 @@ const winTaskInfoBody = `$c=0;$n1='root/Microsoft/Windows/TaskScheduler';foreach
 	`W 'author' $t.Author;W 'made' $t.Date;W 'runs as' $t.Principal.UserId $t.Principal.GroupId;W 'hidden' $t.Settings.Hidden;foreach($x in $t.Actions){W 'runs' $x.Execute $x.Arguments $x.WorkingDirectory};foreach($x in $t.Triggers){W 'when' $x.CimClass.CimClassName $x.StartBoundary $x.Repetition.Interval}}};` +
 	`if(!$c){W 'task' 'gone'};try{foreach($e in Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-TaskScheduler/Operational';Id=106,140,141,200} -MaxEvents 3000 -ErrorAction Stop){if($e.Properties[0].Value -eq $a){W 'event' (D $e.TimeCreated) $e.Id $e.Properties[1].Value}}}catch{W 'task history' $_.Exception.Message};`
 
-const winAntivirusLogBody = `try{foreach($e in Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Windows Defender/Operational';Id=1006,1015,1116,1117,1121,5001,5007,5010,5012} -MaxEvents 30 -ErrorAction Stop){W 'defender' (D $e.TimeCreated) $e.Id $e.Message}}catch{W 'log' $_.Exception.Message};`
+// antivirus_log: settings change far more often than something is found, so
+// each has a list of its own.
+const winAntivirusLogBody = `$l='Microsoft-Windows-Windows Defender/Operational';try{$null=Get-WinEvent -LogName $l -MaxEvents 1 -ErrorAction Stop}catch{W 'log' $_.Exception.Message};` +
+	`$c=0;foreach($e in Get-WinEvent -FilterHashtable @{LogName=$l;Id=1006,1015,1116,1117,1121} -MaxEvents 20){$c++;W 'found' (D $e.TimeCreated) $e.Id $e.Message};if(!$c){W 'found' 'nothing in this log'};` +
+	`foreach($e in Get-WinEvent -FilterHashtable @{LogName=$l;Id=5001,5010,5012} -MaxEvents 10){W 'turned off' (D $e.TimeCreated) $e.Id $e.Message};` +
+	`foreach($e in Get-WinEvent -FilterHashtable @{LogName=$l;Id=5007} -MaxEvents 15){W 'setting changed' (D $e.TimeCreated) ($e.Message -replace '(?s)^.*?malware\.\s*','')};`
 
 // powershell_log: Windows itself writes a script to the log as a warning (level
-// 3) when it holds something that attacks use. Driftkey's own scans can be
-// among them, so those that start like one are counted, not shown.
-const winPowerShellLogBody = `$c=0;$o=0;try{foreach($e in Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-PowerShell/Operational';Id=4104;Level=3} -MaxEvents 200 -ErrorAction Stop){$s=[string]$e.Properties[2].Value;` +
-	`if($s.StartsWith('$ErrorActionPreference=''SilentlyContinue'';$ProgressPreference=''SilentlyContinue'';$n=0;')){$o++}else{$c++;if($c -le 15){if($s.Length -gt 1200){$s=$s.Substring(0,1200)};W 'script' (D $e.TimeCreated) $s}}}}catch{W 'log' $_.Exception.Message};` +
-	`W 'found' $c;W 'left out because they start like a scan by Driftkey' $o;`
+// 3) when it holds something that attacks use. Each is shown once. Driftkey's
+// own scans are among them; what looks like one is kept short, but shown, since
+// an attacker could make a script look like that.
+const winPowerShellLogBody = `$h=@{};$q=@();try{foreach($e in Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-PowerShell/Operational';Id=4104;Level=3} -MaxEvents 1000 -ErrorAction Stop){$s=[string]$e.Properties[2].Value;` +
+	`if($h[$s]){$h[$s]++}else{$h[$s]=1;$q+=@{t=$e.TimeCreated;s=$s}}}}catch{W 'log' $_.Exception.Message};` +
+	`$c=0;$o=0;foreach($x in $q){$s=$x.s;$k='seen '+$h[$s]+' times';if($s -cmatch '(^|[;{])W ''[a-z]+'' '){$o++;if($o -le 20){if($s.Length -gt 80){$s=$s.Substring(0,80)};W 'like a scan by Driftkey' (D $x.t) $k $s}}` +
+	`else{$c++;if($c -le 15){if($s.Length -gt 1200){$s=$s.Substring(0,1200)};W 'script' (D $x.t) $k $s}}};W 'different scripts' ($c+$o);`
 
 var (
 	winPathRe = regexp.MustCompile(`^[A-Za-z]:\\[^\x00-\x1f\x7f"<>|?*:/]{1,397}$`)

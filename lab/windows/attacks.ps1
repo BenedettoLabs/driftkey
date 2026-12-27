@@ -214,7 +214,7 @@ $asked = @(
     @("file_info=C:\Windows\System32\config\SAM", 'not shown'), @("file_info=C:\dk-link\System32\cmd.exe", 'is not followed'), @("file_info=C:\dk-none\x", 'gone'),
     @("file_head=$other\note.ps1", 'dk note'), @("dir_list=$other", 'file: note.ps1'), @("package_owner=$env:ProgramFiles\Git\cmd\git.exe", 'Git'),
     @("process_detail=$id", 'parent: \d+'), @("process_connections=$id", 'listening'), @("user_info=$env:USERNAME", 'administrator: yes'), @("user_logins=$env:USERNAME", 'logons found'),
-    @('ssh_log', 'Accepted'), @('unit_status=sshd', 'runs: '), @('unit_log=sshd', 'events found: '), @('task_info=\dk-lab', 'runs: '), @('antivirus_log', '\w'), @('powershell_log', 'found: ')
+    @('ssh_log', 'Accepted'), @('unit_status=sshd', 'runs: '), @('unit_log=sshd', 'events found: '), @('task_info=\dk-lab', 'runs: '), @('antivirus_log', 'setting changed: .*Exclusions.Paths'), @('powershell_log', 'different scripts: ')
 )
 $answers = (& (Resolve-Path ./checks.exe).Path $base $config @($asked | ForEach-Object { $_[0] }) | Out-String)
 Set-Content (Join-Path $Out 'followups.txt') $answers -Encoding utf8
