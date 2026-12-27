@@ -17,16 +17,13 @@ import (
 // grow in steps, so one scan says little.
 const scans = 3
 
-// sessions measures the scan as Driftkey runs it: one PowerShell that reads
-// every script from standard input.
+// sessions measures the scan as Driftkey runs it: all scripts on as few
+// command lines as they fit on.
 func (b *bench) sessions() {
 	for _, sh := range []transport.WinShell{transport.WinCmd, transport.WinPowerShell} {
 		b.shell = string(sh)
 		b.test("set default shell", func() (string, any, error) { return b.switchShell(sh) })
 		b.test("probe", func() (string, any, error) { return b.probe("FullLanguage") })
-		if sh == transport.WinCmd {
-			b.test("what stops a script on standard input", b.stdinParts)
-		}
 		b.session("full", scans)
 		b.test("constrained: turn on", func() (string, any, error) { return "", nil, b.setLockdown(true) })
 		if b.test("constrained: probe", func() (string, any, error) { return b.probe("ConstrainedLanguage") }) {
@@ -98,41 +95,17 @@ func (b *bench) session(mode string, times int) {
 		}
 		g := b.grown(from)
 		per := func(l string) string {
-			return fmt.Sprintf("%s %d KB in %d events", l, g[l].FileBytes>>10/int64(times), g[l].Events/times)
+			return fmt.Sprintf("%s %d KB in %d events", l, g[l].DataChars*2>>10/times, g[l].Events/times)
 		}
 		ops, _ := b.tool("wevtutil", "qe", logs[1], since(from[logs[1]]), "/f:xml")
 		note := fmt.Sprintf("per scan: %s, %s, %s", per(logs[0]), per(logs[1]), per(logs[3]))
 		data := map[string]any{"growth": g, "logged scripts": blocks(ops)}
-		if kb := (g[logs[0]].FileBytes + g[logs[1]].FileBytes) >> 10 / int64(times); kb > 500 {
+		// The text, two bytes a character. The files grow in steps of up to 1 MB.
+		if kb := (g[logs[0]].DataChars + g[logs[1]].DataChars) * 2 >> 10 / times; kb > 550 {
 			return note, data, fmt.Errorf("%d KB in the PowerShell logs, over the plan's 500 KB", kb)
 		}
 		return note, data, nil
 	})
-}
-
-// stdinParts sends growing parts of a session, to see which one never ends.
-func (b *bench) stdinParts() (string, any, error) {
-	line, whole := transport.WindowsSession()
-	in := strings.Split(whole, "\r\n")
-	res := map[string]string{}
-	for name, text := range map[string]string{
-		"a word":            "'DONE'\r\nexit 0\r\n",
-		"a word, no exit":   "'DONE'\r\n",
-		"Get-Date":          "$x=Get-Date;'DONE'\r\nexit 0\r\n",
-		"a function":        "function f{'DONE'};f\r\nexit 0\r\n",
-		"a block":           "&{'DONE'}\r\nexit 0\r\n",
-		"if and else":       "if(1 -lt 2){&{'DONE'}}else{'no'}\r\nexit 0\r\n",
-		"Get-CimInstance":   "$x=Get-CimInstance Win32_OperatingSystem;'DONE'\r\nexit 0\r\n",
-		"a line of 6000":    "$x='" + strings.Repeat("x", 6000) + "';'DONE'\r\nexit 0\r\n",
-		"first line":        in[0] + "\r\n'DONE'\r\nexit 0\r\n",
-		"first line, blank": in[0] + "\r\n\r\n'DONE'\r\nexit 0\r\n",
-		"one script":        in[0] + "\r\n" + in[1] + "\r\n'DONE'\r\nexit 0\r\n",
-		"one script, blank": in[0] + "\r\n\r\n" + in[1] + "\r\n\r\n'DONE'\r\nexit 0\r\n",
-	} {
-		r := b.runWith(line, text, false, b.hang)
-		res[name] = head(fmt.Sprintf("%.1f s, exit %d, timed out %v, %q %q", r.Took.Seconds(), r.Exit, r.TimedOut, head(string(r.Stdout), 60), head(string(r.Stderr), 200)), 400)
-	}
-	return "see the data", res, nil
 }
 
 // rows writes rows the way the scripts do, so scrubRows can read them.

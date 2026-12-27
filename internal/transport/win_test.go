@@ -297,29 +297,6 @@ func FuzzParseWindows(f *testing.F) {
 	})
 }
 
-func TestWindowsSession(t *testing.T) {
-	line, in := WindowsSession()
-	if strings.ContainsAny(line, "\"'%&|<>^;$`()") || !strings.HasSuffix(line, " -Command -") {
-		t.Errorf("a shell could change %s", line)
-	}
-	lines := strings.Split(strings.TrimSuffix(in, "\r\n"), "\r\n")
-	if n := len(WindowsCollectors()); len(lines) != n+2 || lines[n+1] != "exit 0" {
-		t.Fatalf("%d lines for %d scripts, the last %q", len(lines), n, lines[len(lines)-1])
-	}
-	for i, l := range lines {
-		// PowerShell waits for more when a line leaves something open.
-		if err := balanced(winStrings.ReplaceAllString(l, "''")); err != nil {
-			t.Errorf("line %d: %v", i, err)
-		}
-		if strings.Trim(l, "\t") != l || strings.ContainsFunc(l, func(r rune) bool { return r < ' ' || r > '~' }) {
-			t.Errorf("line %d is not plain text", i)
-		}
-	}
-	if len(in) > 60<<10 {
-		t.Errorf("%d characters, more than was tried on standard input", len(in))
-	}
-}
-
 func TestParseWindowsSession(t *testing.T) {
 	ids := WindowsCollectors()
 	a, b, c := ids[0].ID(), ids[1].ID(), ids[2].ID()

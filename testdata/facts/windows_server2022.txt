@@ -1,0 +1,406 @@
+DKSTEP win-host
+host	runnervm4wwbs	Microsoft Windows Server 2022 Datacenter	10.0.20348	20348	3	64-bit	134428621173605730	134416900130000000
+domain	False	WORKGROUP	2
+DKEND 2
+DKSTEP win-processes
+self	4680
+proc	0	0	0	134428621187212530			System Idle Process	
+proc	4	0	0	134428621187212530			System	
+proc	72	4	0	134428621167548310			Secure System	
+proc	124	4	0	134428621168485440			Registry	
+proc	516	4	0	134428621187837430			smss.exe	
+proc	656	640	0	134428621280951430			csrss.exe	
+proc	780	640	0	134428621316903620			wininit.exe	
+proc	872	780	0	134428621322097820			services.exe	
+proc	892	780	0	134428621325821920	NT AUTHORITY\u005cSYSTEM		LsaIso.exe	
+proc	900	780	0	134428621326037180	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005clsass.exe	lsass.exe	C:\u005cWindows\u005csystem32\u005clsass.exe
+proc	1016	872	0	134428621343486990	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k DcomLaunch -p
+proc	580	780	0	134428621344828720	Font Driver Host\u005cUMFD-0	C:\u005cWindows\u005csystem32\u005cfontdrvhost.exe	fontdrvhost.exe	"fontdrvhost.exe"
+proc	1008	872	0	134428621345501350	NT AUTHORITY\u005cNETWORK SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k RPCSS -p
+proc	1032	872	0	134428621346700220	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k DcomLaunch -p -s LSM
+proc	1188	872	0	134428621355003340	NT AUTHORITY\u005cNETWORK SERVICE	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k termsvcs -s TermService
+proc	1196	872	0	134428621355071310	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalSystemNetworkRestricted -p -s HvHost
+proc	1300	872	0	134428621355378490	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalSystemNetworkRestricted -p -s NcbService
+proc	1356	872	0	134428621356248140	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalServiceNetworkRestricted -p -s lmhosts
+proc	1384	872	0	134428621356421450	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k ICService -p -s vmicheartbeat
+proc	1392	872	0	134428621356430910	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalSystemNetworkRestricted -p -s vmickvpexchange
+proc	1400	872	0	134428621356433760	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalSystemNetworkRestricted -p -s vmicshutdown
+proc	1488	872	0	134428621356654060	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalServiceNetworkRestricted -p -s EventLog
+proc	1496	872	0	134428621356659320	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalServiceNetworkRestricted -p -s vmictimesync
+proc	1700	872	0	134428621368806900	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalService -p -s nsi
+proc	1732	872	0	134428621368985920	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalServiceNetworkRestricted -p -s Dhcp
+proc	1756	872	0	134428621369039220	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p -s gpsvc
+proc	1792	872	0	134428621369457870	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p -s Winmgmt
+proc	1848	872	0	134428621371044690	NT AUTHORITY\u005cNETWORK SERVICE	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k NetworkService -p -s NlaSvc
+proc	1924	872	0	134428621372124030	NT AUTHORITY\u005cNETWORK SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k NetworkService -p -s Dnscache
+proc	1948	872	0	134428621372230120	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p -s Schedule
+proc	1976	872	0	134428621372944710	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005cvmms.exe	vmms.exe	C:\u005cWindows\u005csystem32\u005cvmms.exe
+proc	1484	872	0	134428621374404620	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalService -p -s netprofm
+proc	2132	872	0	134428621377259100	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalSystemNetworkRestricted -p -s UmRdpService
+proc	2184	872	0	134428621377741480	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalServiceNetworkRestricted -p -s TimeBrokerSvc
+proc	2228	872	0	134428621378053080	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k NetSvcs -p -s hns
+proc	2312	872	0	134428621378457610	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -s CertPropSvc
+proc	2364	872	0	134428621379309950	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalServiceNoNetwork -p
+proc	2372	872	0	134428621379339170	NT AUTHORITY\u005cNETWORK SERVICE	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k NetworkService -p -s LanmanWorkstation
+proc	2472	872	0	134428621380600400	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k SessionEnvSvc -p -s SessionEnv
+proc	2508	872	0	134428621381094570	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p -s ProfSvc
+proc	2532	872	0	134428621381276710	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalServiceNetworkRestricted -p -s WinHttpAutoProxySvc
+proc	2708	872	0	134428621383039610	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k netsvcs -p -s Themes
+proc	2716	872	0	134428621383120570	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalService -p -s EventSystem
+proc	2812	872	0	134428621383790480	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p -s UserManager
+proc	2864	872	0	134428621384435730	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k NetSvcs -s nvagent
+proc	2904	872	0	134428621384664980	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p -s SENS
+proc	2960	872	0	134428621385485050	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalServiceNetworkRestricted -p
+proc	3000	872	0	134428621385600070	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k netsvcs -p -s ShellHWDetection
+proc	3032	872	0	134428621385719190	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalService -p -s FontCache
+proc	3056	872	0	134428621385896330	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalServiceNoNetworkFirewall -p
+proc	3192	872	0	134428621390601650	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005cspoolsv.exe	spoolsv.exe	C:\u005cWindows\u005cSystem32\u005cspoolsv.exe
+proc	3316	872	0	134428621391851880	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k apphost -s AppHostSvc
+proc	3328	872	0	134428621391912730	NT AUTHORITY\u005cNETWORK SERVICE	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k NetworkService -p -s WinRM
+proc	3336	872	0	134428621391926540	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalService -s W32Time
+proc	3344	872	0	134428621391931670	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k NetSvcs -p -s iphlpsvc
+proc	3352	872	0	134428621391950870	NT AUTHORITY\u005cNETWORK SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k NetworkService -p -s CryptSvc
+proc	3360	872	0	134428621391956930	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k appmodel -p -s StateRepository
+proc	3368	872	0	134428621391964040	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k localService -p -s RemoteRegistry
+proc	3376	872	0	134428621391989080	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalSystemNetworkRestricted -p -s TrkWks
+proc	3384	872	0	134428621391989840	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p -s WpnService
+proc	3396	872	0	134428621392185490	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k netsvcs -p -s sacsvr
+proc	3408	872	0	134428621392186600	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k iissvcs
+proc	3504	872	0	134428621392660070	NT AUTHORITY\u005cSYSTEM	C:\u005cWindowsAzure\u005cGuestAgent_2.7.41491.1243_2026-12-13_211148\u005cWindowsAzureGuestAgent.exe	WindowsAzureGuestAgent.exe	REDACTED(101)
+proc	3524	872	0	134428621392761170	NT AUTHORITY\u005cSYSTEM	C:\u005cProgram Files\u005cMicrosoft SQL Server\u005c90\u005cShared\u005csqlwriter.exe	sqlwriter.exe	REDACTED(88)
+proc	3576	872	0	134428621393106150	NT AUTHORITY\u005cSYSTEM	C:\u005cWindowsAzure\u005cGuestAgent_2.7.41491.1243_2026-12-13_211148\u005cWaAppAgent.exe	WaAppAgent.exe	REDACTED(89)
+proc	3616	872	0	134428621393640870	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005cMicrosoft.NET\u005cFramework64\u005cv4.0.30319\u005cSMSvcHost.exe	SMSvcHost.exe	C:\u005cWindows\u005cMicrosoft.NET\u005cFramework64\u005cv4.0.30319\u005cSMSvcHost.exe
+proc	3744	872	0	134428621395699340	NT AUTHORITY\u005cNETWORK SERVICE	C:\u005cWindows\u005csystem32\u005cmqsvc.exe	mqsvc.exe	C:\u005cWindows\u005csystem32\u005cmqsvc.exe
+proc	3824	872	0	134428621397248610	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k smbsvcs -s LanmanServer
+proc	3948	872	0	134428621398994180	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005cdockerd.exe	dockerd.exe	C:\u005cWindows\u005csystem32\u005cdockerd.exe --run-service --service-name docker
+proc	4176	872	0	134428621409519870	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalService -p -s DispBrokerDesktopSvc
+proc	4500	872	0	134428621418071350	NT AUTHORITY\u005cNETWORK SERVICE	C:\u005cWindows\u005cMicrosoft.NET\u005cFramework64\u005cv4.0.30319\u005cSMSvcHost.exe	SMSvcHost.exe	"C:\u005cWindows\u005cMicrosoft.NET\u005cFramework64\u005cv4.0.30319\u005cSMSvcHost.exe" -NetMsmqActivator
+proc	4800	872	0	134428621433127530	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005cvmcompute.exe	vmcompute.exe	C:\u005cWindows\u005csystem32\u005cvmcompute.exe
+proc	5716	872	0	134428621508474310	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalServiceNoNetwork -p -s pla
+proc	5308	872	0	134428621748976070	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005cvds.exe	vds.exe	C:\u005cWindows\u005cSystem32\u005cvds.exe
+proc	2744	872	2	134428621772146940	runnervm4wwbs\u005crunneradmin	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k UnistackSvcGroup -s WpnUserService
+proc	6148	872	0	134428621774923180	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalSystemNetworkRestricted -p -s TabletInputService
+proc	6676	872	0	134428621778055230	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k appmodel -p -s camsvc
+proc	5184	872	0	134428621796238280			svchost.exe	
+proc	2360	872	0	134428621798454560	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k AppReadiness -p -s AppReadiness
+proc	6264	872	0	134428621837598100	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p -s wlidsvc
+proc	6464	872	0	134428621842024400	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p -s TokenBroker
+proc	5856	872	0	134428621860895680	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalService -p -s LicenseManager
+proc	6044	872	0	134428622253005560			MsMpEng.exe	
+proc	848	872	0	134428622269986660			MpDefenderCoreService.exe	
+proc	572	872	0	134428622395977900			svchost.exe	
+proc	3044	872	0	134428622683896200	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalService -p -s CDPSvc
+proc	4460	872	0	134428622686484570	NT AUTHORITY\u005cLOCAL SERVICE	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalServiceNoNetwork -p -s DPS
+proc	4960	872	0	134428622686836600	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalSystemNetworkRestricted -p -s WdiSystemHost
+proc	4372	872	0	134428622688076800	NT AUTHORITY\u005cNETWORK SERVICE	C:\u005cWindows\u005cSystem32\u005cmsdtc.exe	msdtc.exe	C:\u005cWindows\u005cSystem32\u005cmsdtc.exe
+proc	7468	872	0	134428622693550520	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalSystemNetworkRestricted -p -s UALSVC
+proc	6132	872	0	134428622712503150	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p -s UsoSvc
+proc	6760	872	2	134428622715159650	runnervm4wwbs\u005crunneradmin	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k ClipboardSvcGroup -p -s cbdhsvc
+proc	2956	872	0	134428624235432140	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cservicing\u005cTrustedInstaller.exe	TrustedInstaller.exe	C:\u005cWindows\u005cservicing\u005cTrustedInstaller.exe
+proc	4668	872	0	134428624274956930	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p -s wuauserv
+proc	6520	872	0	134428624450456170			svchost.exe	
+proc	6220	872	0	134428624636474400	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005csystem32\u005cvssvc.exe	VSSVC.exe	C:\u005cWindows\u005csystem32\u005cvssvc.exe
+proc	7892	872	0	134428624637711870	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005csvchost.exe	svchost.exe	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k swprv
+proc	3448	872	0	134428624661967730	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe	sshd.exe	C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe
+proc	1044	3448	0	134428624745192090	NT AUTHORITY\u005cSYSTEM	C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe	sshd.exe	"C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe" -R
+proc	4052	1044	0	134428624746242630	runnervm4wwbs\u005crunneradmin	C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe	sshd.exe	"C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe" -z
+proc	3804	4052	0	134428625105445430	runnervm4wwbs\u005crunneradmin	c:\u005cwindows\u005csystem32\u005ccmd.exe	cmd.exe	"c:\u005cwindows\u005csystem32\u005ccmd.exe" /c "C:\u005cWindows\u005cSystem32\u005cWindowsPowerShell\u005cv1.0\u005cpowershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -Command "$ErrorActionPreference='SilentlyContinue';$ProgressPreference='SilentlyContinue';$n=0;$dl=(Get-Date).AddSeconds(60);function E($v){$s=[string]$v;if($s.Length -gt 4096){$s=$s.Substring(0,4096)};$s=$s.Replace('\u005c','\u005cu005c');if($s -cmatch '[^ -~]'){$s=-join($s.ToCharArray()|ForEach-Object{$c=[int]$_;if($c -lt 32 -or $c -gt 126){'\u005cu{0:x4}' -f $c}else{[string]$_}})};$s};function W{$script:n++;@(foreach($a in $args){E $a}) -join [string][char]9};function T($d){if($d){([datetime]$d).ToFileTimeUtc()}else{''}};function X($r){if($r.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*'){W '!' $r.FullyQualifiedErrorId $r.Exception.Message}};function O{(Get-Date) -gt $dl};$stop=(Get-Date).AddMinutes(8);$PSDefaultParameterValues['Get-CimInstance:OperationTimeoutSec']=60;'DKSTEP win-host';$n=0;$dl=(Get-Date).AddSeconds(60);if((Get-Date) -lt $stop){&{try{$o=Get-CimInstance Win32_OperatingSystem -ErrorAction Stop;W 'host' $o.CSName $o.Caption $o.Version $o.BuildNumber $o.ProductType $o.OSArchitecture (T $o.LastBootUpTime) (T $o.InstallDate)}catch{X $_};$c=Get-CimInstance Win32_ComputerSystem;W 'domain' $c.PartOfDomain $c.Domain $c.DomainRole;}}else{W '!' 'cut'};'DKEND '+$n;'DKSTEP win-processes';$n=0;$dl=(Get-Date).AddSeconds(60);if((Get-Date) -lt $stop){&{W 'self' $PID;$u=@{};foreach($g in Get-Process -IncludeUserName){$u[[string]$g.Id]=$g.UserName};try{foreach($p in Get-CimInstance Win32_Process -ErrorAction Stop){$k=[string]$p.ProcessId;W 'proc' $p.ProcessId $p.ParentProcessId $p.SessionId (T $p.CreationDate) $u[$k] $p.ExecutablePath $p.Name $p.CommandLine}}catch{X $_};}}else{W '!' 'cut'};'DKEND '+$n;'DKSTEP win-programs';$n=0;$dl=(Get-Date).AddSeconds(60);if((Get-Date) -lt $stop){&{$fx=@{};foreach($v in Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3'){$fx[$v.DeviceID]=1};function L($f){if($f -match '^[A-Za-z]:\u005c\u005c' -and $fx[$f.Substring(0,2)]){$i=Get-Item -LiteralPath $f -Force;$i -and !([int]$i.Attributes -band 0x441000)}else{$false}};$q=@{};foreach($p in Get-CimInstance Win32_Process){if($p.ExecutablePath){$q[$p.ExecutablePath]=1}};foreach($s in Get-CimInstance Win32_Service){if($s.PathName -match '^\u005cx22?([A-Za-z]:\u005c\u005c.+?\u005c.exe)'){$q[$Matches[1]]=1}};$c=0;foreach($f in @($q.Keys|Sort-Object)){if(O){W '!' 'cut';break};$c++;if($c -gt 500){W '!' 'cut';break};if(L $f){$i=Get-Item -LiteralPath $f -Force;$s=Get-AuthenticodeSignature -LiteralPath $f;$h='';if($i.Length -lt 200MB){$h=(Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash};W 'program' $f $i.Length (T $i.LastWriteTime) $s.Status $s.SignerCertificate.Subject $s.IsOSBinary $h}else{W 'unread' $f}};}}else{W '!' 'cut'};'DKEND '+$n;'DKSTEP win-sockets';$n=0;$dl=(Get-Date).AddSeconds(60);if((Get-Date) -lt $stop){&{try{foreach($c in Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -ErrorAction Stop){W 'tcp' $c.State $c.LocalAddress $c.LocalPort $c.RemoteAddress $c.RemotePort $c.OwningProcess (T $c.CreationTime)}}catch{X $_};try{foreach($c in Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetUDPEndpoint -ErrorAction Stop){W 'udp' $c.LocalAddress $c.LocalPort $c.OwningProcess (T $c.CreationTime)}}catch{X $_};}}else{W '!' 'cut'};'DKEND '+$n;'DKSTEP win-users';$n=0;$dl=(Get-Date).AddSeconds(60);if((Get-Date) -lt $stop){&{try{foreach($a in Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' -ErrorAction Stop){W 'user' $a.Name $a.SID $a.Disabled $a.Lockout $a.PasswordRequired $a.Description}}catch{X $_};foreach($a in Get-LocalUser){W 'local' $a.SID $a.Enabled (T $a.LastLogon) (T $a.PasswordLastSet) $a.PrincipalSource};$g=Get-CimInstance Win32_Group -Filter 'LocalAccount=True AND SID=''S-1-5-32-544''';W 'group' $g.Name $g.SID;try{foreach($m in Get-LocalGroupMember -Name $g.Name -ErrorAction Stop){W 'admin' $m.Name $m.SID $m.ObjectClass $m.PrincipalSource}}catch{X $_;foreach($m in & ($env:SystemRoot+'\u005cSystem32\u005cnet.exe') localgroup $g.Name){W 'net' $m}};}}else{W '!' 'cut'};'DKEND '+
+proc	2548	3804	0	134428625105469850	runnervm4wwbs\u005crunneradmin	C:\u005cWindows\u005csystem32\u005cconhost.exe	conhost.exe	\u005c??\u005cC:\u005cWindows\u005csystem32\u005cconhost.exe 0x4
+proc	4680	3804	0	134428625105708420	runnervm4wwbs\u005crunneradmin	C:\u005cWindows\u005cSystem32\u005cWindowsPowerShell\u005cv1.0\u005cpowershell.exe	powershell.exe	C:\u005cWindows\u005cSystem32\u005cWindowsPowerShell\u005cv1.0\u005cpowershell.exe  -NoLogo -NoProfile -NonInteractive -OutputFormat Text -Command "$ErrorActionPreference='SilentlyContinue';$ProgressPreference='SilentlyContinue';$n=0;$dl=(Get-Date).AddSeconds(60);function E($v){$s=[string]$v;if($s.Length -gt 4096){$s=$s.Substring(0,4096)};$s=$s.Replace('\u005c','\u005cu005c');if($s -cmatch '[^ -~]'){$s=-join($s.ToCharArray()|ForEach-Object{$c=[int]$_;if($c -lt 32 -or $c -gt 126){'\u005cu{0:x4}' -f $c}else{[string]$_}})};$s};function W{$script:n++;@(foreach($a in $args){E $a}) -join [string][char]9};function T($d){if($d){([datetime]$d).ToFileTimeUtc()}else{''}};function X($r){if($r.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*'){W '!' $r.FullyQualifiedErrorId $r.Exception.Message}};function O{(Get-Date) -gt $dl};$stop=(Get-Date).AddMinutes(8);$PSDefaultParameterValues['Get-CimInstance:OperationTimeoutSec']=60;'DKSTEP win-host';$n=0;$dl=(Get-Date).AddSeconds(60);if((Get-Date) -lt $stop){&{try{$o=Get-CimInstance Win32_OperatingSystem -ErrorAction Stop;W 'host' $o.CSName $o.Caption $o.Version $o.BuildNumber $o.ProductType $o.OSArchitecture (T $o.LastBootUpTime) (T $o.InstallDate)}catch{X $_};$c=Get-CimInstance Win32_ComputerSystem;W 'domain' $c.PartOfDomain $c.Domain $c.DomainRole;}}else{W '!' 'cut'};'DKEND '+$n;'DKSTEP win-processes';$n=0;$dl=(Get-Date).AddSeconds(60);if((Get-Date) -lt $stop){&{W 'self' $PID;$u=@{};foreach($g in Get-Process -IncludeUserName){$u[[string]$g.Id]=$g.UserName};try{foreach($p in Get-CimInstance Win32_Process -ErrorAction Stop){$k=[string]$p.ProcessId;W 'proc' $p.ProcessId $p.ParentProcessId $p.SessionId (T $p.CreationDate) $u[$k] $p.ExecutablePath $p.Name $p.CommandLine}}catch{X $_};}}else{W '!' 'cut'};'DKEND '+$n;'DKSTEP win-programs';$n=0;$dl=(Get-Date).AddSeconds(60);if((Get-Date) -lt $stop){&{$fx=@{};foreach($v in Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3'){$fx[$v.DeviceID]=1};function L($f){if($f -match '^[A-Za-z]:\u005c\u005c' -and $fx[$f.Substring(0,2)]){$i=Get-Item -LiteralPath $f -Force;$i -and !([int]$i.Attributes -band 0x441000)}else{$false}};$q=@{};foreach($p in Get-CimInstance Win32_Process){if($p.ExecutablePath){$q[$p.ExecutablePath]=1}};foreach($s in Get-CimInstance Win32_Service){if($s.PathName -match '^\u005cx22?([A-Za-z]:\u005c\u005c.+?\u005c.exe)'){$q[$Matches[1]]=1}};$c=0;foreach($f in @($q.Keys|Sort-Object)){if(O){W '!' 'cut';break};$c++;if($c -gt 500){W '!' 'cut';break};if(L $f){$i=Get-Item -LiteralPath $f -Force;$s=Get-AuthenticodeSignature -LiteralPath $f;$h='';if($i.Length -lt 200MB){$h=(Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash};W 'program' $f $i.Length (T $i.LastWriteTime) $s.Status $s.SignerCertificate.Subject $s.IsOSBinary $h}else{W 'unread' $f}};}}else{W '!' 'cut'};'DKEND '+$n;'DKSTEP win-sockets';$n=0;$dl=(Get-Date).AddSeconds(60);if((Get-Date) -lt $stop){&{try{foreach($c in Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -ErrorAction Stop){W 'tcp' $c.State $c.LocalAddress $c.LocalPort $c.RemoteAddress $c.RemotePort $c.OwningProcess (T $c.CreationTime)}}catch{X $_};try{foreach($c in Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetUDPEndpoint -ErrorAction Stop){W 'udp' $c.LocalAddress $c.LocalPort $c.OwningProcess (T $c.CreationTime)}}catch{X $_};}}else{W '!' 'cut'};'DKEND '+$n;'DKSTEP win-users';$n=0;$dl=(Get-Date).AddSeconds(60);if((Get-Date) -lt $stop){&{try{foreach($a in Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' -ErrorAction Stop){W 'user' $a.Name $a.SID $a.Disabled $a.Lockout $a.PasswordRequired $a.Description}}catch{X $_};foreach($a in Get-LocalUser){W 'local' $a.SID $a.Enabled (T $a.LastLogon) (T $a.PasswordLastSet) $a.PrincipalSource};$g=Get-CimInstance Win32_Group -Filter 'LocalAccount=True AND SID=''S-1-5-32-544''';W 'group' $g.Name $g.SID;try{foreach($m in Get-LocalGroupMember -Name $g.Name -ErrorAction Stop){W 'admin' $m.Name $m.SID $m.ObjectClass $m.PrincipalSource}}catch{X $_;foreach($m in & ($env:SystemRoot+'\u005cSystem32\u005cnet.exe') localgroup $g.Name){W 'net' $m}};}}else{W '!' 'cut'};'DKEND '+$n;'DKSTEP win-sshkeys';$n=0;$dl=
+DKEND 104
+DKSTEP win-programs
+program	C:\u005cactions-runner\u005ccached\u005c2.338.2\u005cbin\u005cRunner.Listener.exe	151552	134374984580000000	NotSigned		False	0CB7DD9418D9CBC58BBB9D4C6E73398BDA0FD607C19535A4DD537FBF7673D6AD
+program	C:\u005cactions-runner\u005ccached\u005c2.338.2\u005cbin\u005cRunner.Worker.exe	151552	134374984600000000	NotSigned		False	D25E65450675085A624C97257191C9A05F83874E84EA9CE306B0C017B5C05222
+program	C:\u005cProgram Files (x86)\u005cEpic Games\u005cEpic Online Services\u005cservice\u005cEpicOnlineServicesHost.exe	367064	133768767040000000	Valid	CN=Epic Games Inc., O=Epic Games Inc., L=Cary, S=North Carolina, C=US, SERIALNUMBER=D03752763, OID.2.5.4.15=Private Organization, OID.1.3.6.1.4.1.311.60.2.1.2=Maryland, OID.1.3.6.1.4.1.311.60.2.1.3=US	False	E33C2698162FE266D75D86E499AFE450A7A64EB53BC8B2D84EDC0F6A7299FCC3
+program	C:\u005cProgram Files (x86)\u005cGoogle\u005cGoogleUpdater\u005c159.0.8140.0\u005cupdater.exe	7691416	134406598071361740	Valid	CN=Google LLC, O=Google LLC, L=Mountain View, S=California, C=US, SERIALNUMBER=3582691, OID.2.5.4.15=Private Organization, OID.1.3.6.1.4.1.311.60.2.1.2=Delaware, OID.1.3.6.1.4.1.311.60.2.1.3=US	False	2CA8F1813F1F922AA02A9A0EE00A0F18F88716DB2FDC38A6FFCDB9DC5EB61AE4
+program	C:\u005cProgram Files (x86)\u005cMicrosoft Visual Studio\u005cInstaller\u005cVSInstallerElevationService.exe	52136	134416726742736339	Valid	CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	False	4A3D6BCD280D17C12C93973841B22BCF68A91230FCA696103B01A38152542C22
+program	C:\u005cProgram Files (x86)\u005cMicrosoft Visual Studio\u005cShared\u005cCommon\u005cDiagnosticsHub.Collection.Service\u005cStandardCollector.Service.exe	163456	133995073040000000	Valid	CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	False	6E2212609D74E7E36C974D908BDDD7AFA3B732F8B845F64A299D2F4F0BE3E5EE
+program	C:\u005cProgram Files (x86)\u005cMicrosoft\u005cEdge\u005cApplication\u005c159.0.4402.55\u005celevation_service.exe	4116848	134413253005450180	Valid	CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	False	16F399483113C21B78B32F45C2D6B32E213165DF47DF037AF7AC393DAA962B19
+unread	C:\u005cProgram Files (x86)\u005cMicrosoft\u005cEdgeUpdate\u005cMicrosoftEdgeUpdate.exe
+program	C:\u005cProgram Files (x86)\u005cMozilla Maintenance Service\u005cmaintenanceservice.exe	282240	134407168808514053	Valid	CN=Mozilla Corporation, OU=Firefox Engineering Operations, O=Mozilla Corporation, L=San Francisco, S=California, C=US	False	244431B2175FBAA2744CB9ED055AA0A28387BBCAC7C1B089BAAE5741AC77DA83
+program	C:\u005cProgram Files\u005cGoogle\u005cChrome\u005cApplication\u005c159.0.8154.59\u005celevation_service.exe	4062872	134406592422980910	Valid	CN=Google LLC, O=Google LLC, L=Mountain View, S=California, C=US, SERIALNUMBER=3582691, OID.2.5.4.15=Private Organization, OID.1.3.6.1.4.1.311.60.2.1.2=Delaware, OID.1.3.6.1.4.1.311.60.2.1.3=US	False	7D05E65116D968EEFFB3B1F38631DE3B3C409517656FFCC3B6791F27219B8B5B
+program	C:\u005cProgram Files\u005cMicrosoft SDKs\u005cService Fabric\u005cTools\u005cServiceFabricLocalClusterManager\u005cServiceFabricLocalClusterManager.exe	126264	134291627320000000	Valid	CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	False	1BCFF34193F14BC7E795C469647B03EFDB6BB739BED93F97B1F8ACA08E428243
+program	C:\u005cProgram Files\u005cMicrosoft Service Fabric\u005cbin\u005cFabricHost.exe	10878264	134291627520000000	Valid	CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	False	63465606D7988C1996880C3983CD4F0E1460144E40553D6DC80AB75B9788EC3C
+program	C:\u005cProgram Files\u005cMicrosoft SQL Server\u005c90\u005cShared\u005csqlwriter.exe	157752	133643425740000000	Valid	CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	False	3308546BC9A720A40A994F3E57BB5D2AC47A618D52FA7F62944960C6D84CF766
+program	C:\u005cProgram Files\u005cMongoDB\u005cServer\u005c7.0\u005cbin\u005cmongod.exe	65465344	134394137580000000	NotSigned		False	5C30CAEC2FA0AB9FE6750096DA373D58F7A276353EEAD0440155B67D55182965
+program	C:\u005cProgram Files\u005cPostgreSQL\u005c14\u005cbin\u005cpg_ctl.exe	125440	134395588740000000	NotSigned		False	28F60F4EAC54C18B8AADDFADE56EFB9CFC5F4AC841AE8B20D479088733150D5B
+program	C:\u005cProgram Files\u005cWindows Defender Advanced Threat Protection\u005cMsSense.exe	914744	134373957795772273	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True	5939F7EA4AFBF375CFF546740217A2AABDE24E69DB26ABAC675FA4E76A0C2D66
+program	C:\u005cProgram Files\u005cWindows Media Player\u005cwmpnetwk.exe	954368	134373958919306560	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True	EB8B8C4650DD9B407AB8D7BB45DB8755147E7B432AAAF9525B2C0A4CB21B85CA
+program	C:\u005cProgramData\u005cChocolatey\u005clib\u005cNSSM\u005ctools\u005cnssm.exe	368640	131376896944634000	NotSigned		False	EEE9C44C29C2BE011F1F1E43BB8C3FCA888CB81053022EC5A0060035DE16D848
+program	C:\u005cProgramData\u005cGitHub\u005cHostedComputeAgent\u005chosted-compute-agent	16040448	134416901077235042	NotSigned		False	F9B2C1771A8645DEB22C257B1F881824C843274B26734EA26197BD26C9596329
+program	C:\u005cProgramData\u005cMicrosoft\u005cWindows Defender\u005cPlatform\u005c4.18.26110.10-0\u005cMpDefenderCoreService.exe	2341128	134428622203459168	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True	84A90B6D8FD6CBC69EC77A84EC747BD175FEEA1B8C0FE476F0B051734C8A5AD6
+program	C:\u005cProgramData\u005cMicrosoft\u005cWindows Defender\u005cPlatform\u005c4.18.26110.10-0\u005cMsMpEng.exe	390824	134428622203459168	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True	B9175C4F26B9D50215A466AF7CAD95A73F5C0D01638BA8B7BF312CA27323FD5B
+program	C:\u005cProgramData\u005cMicrosoft\u005cWindows Defender\u005cPlatform\u005c4.18.26110.10-0\u005cNisSrv.exe	5568224	134428622203459168	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True	5A1D8A2B8A9F4D43301B29E580855E3DD2EC13ADD0F564DB92C0B067D1D2CC57
+program	C:\u005ctools\u005cApache24\u005cbin\u005chttpd.exe	29696	133182806870214161	NotSigned		False	8830D158D8A6E94E0596AFBC28B4948714C91E16B7FEEDB136172E081D8AB0F8
+program	C:\u005cUsers\u005cRUNNER~1\u005cAppData\u005cLocal\u005cTemp\u005cprovjobd.exe1290875224	44265472	134428622372225960	NotSigned		False	FB593294AF8031F593D6CDD400B9487B656BA1830349D680F53AC61DBD27EAB3
+program	C:\u005cWindows\u005cAzureArcSetup\u005cSystray\u005cAzureArcSysTray.exe	1225760	134373958909775251	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True	08FA170A718695C4DB29BFEB9220D44AEBA2ECCA190D92C2DB88BEE5D83166D4
+DKEND 25
+DKSTEP win-sockets
+tcp	2	::	51151	::	0	872	134428621480000000
+tcp	2	::	51136	::	0	3744	134428621410000000
+tcp	2	::	51135	::	0	3192	134428621400000000
+tcp	2	::	49668	::	0	2472	134428621380000000
+tcp	2	::	49667	::	0	1948	134428621380000000
+tcp	2	::	49666	::	0	1488	134428621360000000
+tcp	2	::	49665	::	0	780	134428621340000000
+tcp	2	::	49664	::	0	900	134428621340000000
+tcp	2	::	47001	::	0	4	134428621400000000
+tcp	2	::	5986	::	0	4	134428621400000000
+tcp	2	::	5985	::	0	4	134428621400000000
+tcp	2	::	3389	::	0	1188	134428621370000000
+tcp	2	::	2179	::	0	1976	134428621440000000
+tcp	2	::	2107	::	0	3744	134428621410000000
+tcp	2	::	2105	::	0	3744	134428621410000000
+tcp	5	127.0.0.1	51581	127.0.0.1	22	4508	134428624740000000
+tcp	5	10.1.0.173	51571	140.82.114.24	443	1648	134428624660000000
+tcp	5	10.1.0.173	51563	23.1.254.204	80	6520	134428624500000000
+tcp	5	10.1.0.173	51562	23.61.192.55	443	6520	134428624500000000
+tcp	5	10.1.0.173	51560	168.63.129.16	80	3576	134428624460000000
+tcp	5	10.1.0.173	51556	23.1.254.204	80	6520	134428624450000000
+tcp	5	10.1.0.173	51555	23.61.192.55	443	6520	134428624450000000
+tcp	5	10.1.0.173	51554	23.61.192.55	443	6520	134428624450000000
+tcp	100	::	51508	::	0	7284	134428623800000000
+tcp	100	::	51507	::	0	7284	134428623790000000
+udp	::	57202	1924	134428621530000000
+udp	::	53255	1924	134428623820000000
+udp	::	5355	1924	134428621520000000
+udp	::	5353	1924	134428621520000000
+udp	::	3389	1188	134428621370000000
+DKEND 30
+DKSTEP win-users
+user	DefaultAccount	S-1-5-21-1415638094-3867127699-1520483032-503	True	False	False	A user account managed by the system.
+user	Guest	S-1-5-21-1415638094-3867127699-1520483032-501	True	False	False	Built-in account for guest access to the computer/domain
+user	installer	S-1-5-21-1415638094-3867127699-1520483032-1000	False	False	True	
+user	runneradmin	S-1-5-21-1415638094-3867127699-1520483032-500	False	False	True	Built-in account for administering the computer/domain
+user	WDAGUtilityAccount	S-1-5-21-1415638094-3867127699-1520483032-504	True	False	True	A user account managed and used by the system for Windows Defender Application Guard scenarios.
+local	S-1-5-21-1415638094-3867127699-1520483032-503	False			Local
+local	S-1-5-21-1415638094-3867127699-1520483032-501	False			Local
+local	S-1-5-21-1415638094-3867127699-1520483032-1000	True	134416847678540666	134416702090752617	Local
+local	S-1-5-21-1415638094-3867127699-1520483032-500	True	134428624746127847	134428621737720339	Local
+local	S-1-5-21-1415638094-3867127699-1520483032-504	False		134373973814913069	Local
+group	Administrators	S-1-5-32-544
+admin	runnervm4wwbs\u005cinstaller	S-1-5-21-1415638094-3867127699-1520483032-1000	User	Local
+admin	runnervm4wwbs\u005crunneradmin	S-1-5-21-1415638094-3867127699-1520483032-500	User	Local
+DKEND 13
+DKSTEP win-sshkeys
+file	admins		C:\u005cProgramData\u005cssh\u005cadministrators_authorized_keys	107	134428624678133481	O:BAG:S-1-5-21-1415638094-3867127699-1520483032-513D:PAI(A;;FA;;;SY)(A;;FA;;;BA)	44FE6B6F31ADABBB7DC6B25852CB14D4271A0B766EA7E2AE3D29379A9563B2B2
+line	admins	C:\u005cProgramData\u005cssh\u005cadministrators_authorized_keys	restrict,from="127.0.0.1" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICVIxIsPGm9mGwvACOj2pWSjYhwl8NoO8YDSrLnfCjwx
+file	config		C:\u005cProgramData\u005cssh\u005csshd_config	2331	134428624661861549	O:BAG:S-1-5-21-1415638094-3867127699-1520483032-513D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;0x1200a9;;;AU)	B6207168E3F4E99AE2E6D3823336A2FB9483B2C76794215151BB799772F1A643
+line	config	C:\u005cProgramData\u005cssh\u005csshd_config	Port 22
+line	config	C:\u005cProgramData\u005cssh\u005csshd_config	ListenAddress 127.0.0.1
+line	config	C:\u005cProgramData\u005cssh\u005csshd_config	# This is the sshd server system-wide configuration file.  See
+line	config	C:\u005cProgramData\u005cssh\u005csshd_config	# sshd_config(5) for more information.
+line	config	C:\u005cProgramData\u005cssh\u005csshd_config	
+line	config	C:\u005cProgramData\u005cssh\u005csshd_config	# The strategy used for options in the default sshd_config shipped with
+line	config	C:\u005cProgramData\u005cssh\u005csshd_config	# OpenSSH is to specify options with their default value where
+line	config	C:\u005cProgramData\u005cssh\u005csshd_config	# possible, but leave them commented.  Uncommented options override the
+line	config	C:\u005cProgramData\u005cssh\u005csshd_config	# default value.
+DKEND 12
+DKSTEP win-services
+service	AJRouter	AllJoyn Router Service	Stopped	Manual	NT AUTHORITY\u005cLocalService	Share Process	0	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalServiceNetworkRestricted -p	C:\u005cWindows\u005cSystem32\u005cAJRouter.dll
+service	ALG	Application Layer Gateway Service	Stopped	Manual	NT AUTHORITY\u005cLocalService	Own Process	0	C:\u005cWindows\u005cSystem32\u005calg.exe	
+service	Apache	Apache	Stopped	Disabled	LocalSystem	Own Process	0	"C:\u005ctools\u005cApache24\u005cbin\u005chttpd.exe" -k runservice	
+service	AppHostSvc	Application Host Helper Service	Running	Auto	localSystem	Share Process	3316	C:\u005cWindows\u005csystem32\u005csvchost.exe -k apphost	C:\u005cWindows\u005csystem32\u005cinetsrv\u005capphostsvc.dll
+service	AppIDSvc	Application Identity	Stopped	Manual	NT Authority\u005cLocalService	Share Process	0	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalServiceNetworkRestricted -p	C:\u005cWindows\u005cSystem32\u005cappidsvc.dll
+service	Appinfo	Application Information	Stopped	Manual	LocalSystem	Share Process	0	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p	C:\u005cWindows\u005cSystem32\u005cappinfo.dll
+service	AppMgmt	Application Management	Stopped	Manual	LocalSystem	Share Process	0	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p	C:\u005cWindows\u005cSystem32\u005cappmgmts.dll
+service	AppReadiness	App Readiness	Running	Manual	LocalSystem	Share Process	2360	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k AppReadiness -p	C:\u005cWindows\u005csystem32\u005cAppReadiness.dll
+service	AppVClient	Microsoft App-V Client	Stopped	Disabled	LocalSystem	Own Process	0	C:\u005cWindows\u005csystem32\u005cAppVClient.exe	
+service	AppXSvc	AppX Deployment Service (AppXSVC)	Running	Manual	LocalSystem	Share Process	5184	C:\u005cWindows\u005csystem32\u005csvchost.exe -k wsappx -p	C:\u005cWindows\u005csystem32\u005cappxdeploymentserver.dll
+service	aspnet_state	ASP.NET State Service	Stopped	Manual	NT AUTHORITY\u005cNetworkService	Own Process	0	C:\u005cWindows\u005cMicrosoft.NET\u005cFramework64\u005cv4.0.30319\u005caspnet_state.exe	
+service	AudioEndpointBuilder	Windows Audio Endpoint Builder	Stopped	Manual	LocalSystem	Share Process	0	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalSystemNetworkRestricted -p	C:\u005cWindows\u005cSystem32\u005cAudioEndpointBuilder.dll
+service	Audiosrv	Windows Audio	Stopped	Manual	NT AUTHORITY\u005cLocalService	Own Process	0	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalServiceNetworkRestricted -p	C:\u005cWindows\u005cSystem32\u005cAudiosrv.dll
+service	AxInstSV	ActiveX Installer (AxInstSV)	Stopped	Disabled	LocalSystem	Share Process	0	C:\u005cWindows\u005csystem32\u005csvchost.exe -k AxInstSVGroup	C:\u005cWindows\u005cSystem32\u005cAxInstSV.dll
+service	BDESVC	BitLocker Drive Encryption Service	Stopped	Manual	localSystem	Share Process	0	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k netsvcs -p	C:\u005cWindows\u005cSystem32\u005cbdesvc.dll
+service	BFE	Base Filtering Engine	Running	Auto	NT AUTHORITY\u005cLocalService	Share Process	3056	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalServiceNoNetworkFirewall -p	C:\u005cWindows\u005cSystem32\u005cbfe.dll
+service	BITS	Background Intelligent Transfer Service	Stopped	Manual	LocalSystem	Share Process	0	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k netsvcs -p	C:\u005cWindows\u005cSystem32\u005cqmgr.dll
+service	BrokerInfrastructure	Background Tasks Infrastructure Service	Running	Auto	LocalSystem	Share Process	1016	C:\u005cWindows\u005csystem32\u005csvchost.exe -k DcomLaunch -p	C:\u005cWindows\u005cSystem32\u005cpsmsrv.dll
+service	bthserv	Bluetooth Support Service	Stopped	Manual	NT AUTHORITY\u005cLocalService	Share Process	0	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalService -p	C:\u005cWindows\u005csystem32\u005cbthserv.dll
+service	camsvc	Capability Access Manager Service	Running	Manual	LocalSystem	Share Process	6676	C:\u005cWindows\u005csystem32\u005csvchost.exe -k appmodel -p	C:\u005cWindows\u005csystem32\u005cCapabilityAccessManager.dll
+service	CDPSvc	Connected Devices Platform Service	Running	Auto	NT AUTHORITY\u005cLocalService	Share Process	3044	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalService -p	C:\u005cWindows\u005cSystem32\u005cCDPSvc.dll
+service	CertPropSvc	Certificate Propagation	Running	Manual	LocalSystem	Share Process	2312	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs	C:\u005cWindows\u005cSystem32\u005ccertprop.dll
+service	ClipSVC	Client License Service (ClipSVC)	Stopped	Manual	LocalSystem	Share Process	0	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k wsappx -p	C:\u005cWindows\u005cSystem32\u005cClipSVC.dll
+service	COMSysApp	COM+ System Application	Stopped	Manual	LocalSystem	Own Process	0	C:\u005cWindows\u005csystem32\u005cdllhost.exe /Processid:{02D4B3F1-FD88-11D1-960D-00805FC79235}	
+service	CoreMessagingRegistrar	CoreMessaging	Running	Auto	NT AUTHORITY\u005cLocalService	Share Process	2364	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalServiceNoNetwork -p	C:\u005cWindows\u005csystem32\u005ccoremessaging.dll
+service	CryptSvc	Cryptographic Services	Running	Auto	NT Authority\u005cNetworkService	Share Process	3352	C:\u005cWindows\u005csystem32\u005csvchost.exe -k NetworkService -p	C:\u005cWindows\u005csystem32\u005ccryptsvc.dll
+service	CscService	Offline Files	Stopped	Disabled	LocalSystem	Share Process	0	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k LocalSystemNetworkRestricted -p	C:\u005cWindows\u005cSystem32\u005ccscsvc.dll
+service	DcomLaunch	DCOM Server Process Launcher	Running	Auto	LocalSystem	Share Process	1016	C:\u005cWindows\u005csystem32\u005csvchost.exe -k DcomLaunch -p	C:\u005cWindows\u005csystem32\u005crpcss.dll
+service	dcsvc	Declared Configuration(DC) service	Stopped	Manual	LocalSystem	Own Process	0	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p	C:\u005cWindows\u005csystem32\u005cdcsvc.dll
+service	defragsvc	Optimize drives	Stopped	Manual	localSystem	Own Process	0	C:\u005cWindows\u005csystem32\u005csvchost.exe -k defragsvc	C:\u005cWindows\u005cSystem32\u005cdefragsvc.dll
+service	DeviceAssociationService	Device Association Service	Stopped	Manual	LocalSystem	Share Process	0	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalSystemNetworkRestricted -p	C:\u005cWindows\u005csystem32\u005cdas.dll
+service	DeviceInstall	Device Install Service	Stopped	Manual	LocalSystem	Share Process	0	C:\u005cWindows\u005csystem32\u005csvchost.exe -k DcomLaunch -p	C:\u005cWindows\u005csystem32\u005cumpnpmgr.dll
+service	DevQueryBroker	DevQuery Background Discovery Broker	Stopped	Manual	LocalSystem	Share Process	0	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalSystemNetworkRestricted -p	C:\u005cWindows\u005csystem32\u005cDevQueryBroker.dll
+service	Dhcp	DHCP Client	Running	Auto	NT Authority\u005cLocalService	Share Process	1732	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalServiceNetworkRestricted -p	C:\u005cWindows\u005csystem32\u005cdhcpcore.dll
+service	diagnosticshub.standardcollector.service	Microsoft (R) Diagnostics Hub Standard Collector Service	Stopped	Manual	LocalSystem	Own Process	0	C:\u005cWindows\u005csystem32\u005cDiagSvcs\u005cDiagnosticsHub.StandardCollector.Service.exe	
+service	DiagTrack	Connected User Experiences and Telemetry	Stopped	Disabled	LocalSystem	Own Process	0	C:\u005cWindows\u005cSystem32\u005csvchost.exe -k utcsvc -p	C:\u005cWindows\u005csystem32\u005cdiagtrack.dll
+service	DispBrokerDesktopSvc	Display Policy Service	Running	Auto	NT AUTHORITY\u005cLocalService	Share Process	4176	C:\u005cWindows\u005csystem32\u005csvchost.exe -k LocalService -p	C:\u005cWindows\u005cSystem32\u005cDispBroker.Desktop.dll
+service	DmEnrollmentSvc	Device Management Enrollment Service	Stopped	Manual	LocalSystem	Own Process	0	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p	C:\u005cWindows\u005csystem32\u005cWindows.Internal.Management.dll
+service	dmwappushservice	Device Management Wireless Application Protocol (WAP) Push message Routing Service	Stopped	Disabled	LocalSystem	Share Process	0	C:\u005cWindows\u005csystem32\u005csvchost.exe -k netsvcs -p	C:\u005cWindows\u005csystem32\u005cdmwappushsvc.dll
+service	Dnscache	DNS Client	Running	Auto	NT AUTHORITY\u005cNetworkService	Share Process	1924	C:\u005cWindows\u005csystem32\u005csvchost.exe -k NetworkService -p	C:\u005cWindows\u005cSystem32\u005cdnsrslvr.dll
+DKEND 40
+DKSTEP win-drivers
+driver	1394ohci	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005c1394ohci.sys			
+driver	3ware	Running	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005c3ware.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	ACPI	Running	Boot	C:\u005cWindows\u005csystem32\u005cdrivers\u005cACPI.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	AcpiDev	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005cAcpiDev.sys			
+driver	acpiex	Running	Boot	C:\u005cWindows\u005csystem32\u005cDrivers\u005cacpiex.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	acpipagr	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005cacpipagr.sys			
+driver	AcpiPmi	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005cacpipmi.sys			
+driver	acpitime	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005cacpitime.sys			
+driver	Acx01000	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005cAcx01000.sys			
+driver	ADP80XX	Running	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005cADP80XX.SYS	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	AFD	Running	System	C:\u005cWindows\u005csystem32\u005cdrivers\u005cafd.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	afunix	Running	System	C:\u005cWindows\u005csystem32\u005cdrivers\u005cafunix.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	ahcache	Running	System	C:\u005cWindows\u005csystem32\u005cDRIVERS\u005cahcache.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	AmdK8	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005camdk8.sys			
+driver	AmdPPM	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005camdppm.sys			
+driver	amdsata	Running	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005camdsata.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	amdsbs	Running	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005camdsbs.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	amdxata	Running	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005camdxata.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	AppID	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005cappid.sys			
+driver	applockerfltr	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005capplockerfltr.sys			
+driver	AppvStrm	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005cAppvStrm.sys			
+driver	AppvVemgr	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005cAppvVemgr.sys			
+driver	AppvVfs	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005cAppvVfs.sys			
+driver	arcsas	Running	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005carcsas.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	AsyncMac	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005casyncmac.sys			
+driver	atapi	Running	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005catapi.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	AziHSMDevice	Stopped	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005cAziHsmVf.sys			
+driver	b06bdrv	Running	Manual	C:\u005cWindows\u005csystem32\u005cdrivers\u005cbxvbda.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	bam	Running	System	C:\u005cWindows\u005csystem32\u005cdrivers\u005cbam.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+driver	BasicDisplay	Running	System	C:\u005cWindows\u005csystem32\u005cDriverStore\u005cFileRepository\u005cbasicdisplay.inf_amd64_b26caf0bbe283af9\u005cBasicDisplay.sys	Valid	CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US	True
+DKEND 30
+DKSTEP win-tasks
+task	\u005cHostedComputeAgent	4		runneradmin		3	1	False	
+action	\u005cHostedComputeAgent	MSFT_TaskExecAction	C:\u005cProgramData\u005cGitHub\u005cHostedComputeAgent\u005chosted-compute-agent			
+task	\u005cMicrosoftEdgeUpdateBrowserReplacementTask	1		SYSTEM		5	1	False	
+action	\u005cMicrosoftEdgeUpdateBrowserReplacementTask	MSFT_TaskExecAction	C:\u005cProgram Files (x86)\u005cMicrosoft\u005cEdgeUpdate\u005cMicrosoftEdgeUpdate.exe	/browserreplacement		
+trigger	\u005cMicrosoftEdgeUpdateBrowserReplacementTask	MSFT_TaskBootTrigger	True		
+task	\u005cMicrosoftEdgeUpdateTaskMachineCore{A3B34DD5-9F88-45FC-9734-C176359F9F86}	1		SYSTEM		5	1	False	
+action	\u005cMicrosoftEdgeUpdateTaskMachineCore{A3B34DD5-9F88-45FC-9734-C176359F9F86}	MSFT_TaskExecAction	C:\u005cProgram Files (x86)\u005cMicrosoft\u005cEdgeUpdate\u005cMicrosoftEdgeUpdate.exe	/c		
+trigger	\u005cMicrosoftEdgeUpdateTaskMachineCore{A3B34DD5-9F88-45FC-9734-C176359F9F86}	MSFT_TaskLogonTrigger	True		
+trigger	\u005cMicrosoftEdgeUpdateTaskMachineCore{A3B34DD5-9F88-45FC-9734-C176359F9F86}	MSFT_TaskDailyTrigger	True	2026-12-13T21:48:01	
+task	\u005cMicrosoftEdgeUpdateTaskMachineUA{3BE371FA-FF82-436E-9664-F090141A7169}	1		SYSTEM		5	1	False	
+action	\u005cMicrosoftEdgeUpdateTaskMachineUA{3BE371FA-FF82-436E-9664-F090141A7169}	MSFT_TaskExecAction	C:\u005cProgram Files (x86)\u005cMicrosoft\u005cEdgeUpdate\u005cMicrosoftEdgeUpdate.exe	/ua /installsource scheduler		
+trigger	\u005cMicrosoftEdgeUpdateTaskMachineUA{3BE371FA-FF82-436E-9664-F090141A7169}	MSFT_TaskDailyTrigger	True	2026-12-13T21:18:01	PT1H
+task	\u005cprimer	3		SYSTEM		5	1	False	
+action	\u005cprimer	MSFT_TaskExecAction	C:\u005cProgramData\u005cGitHub\u005cPrimer\u005cprimer.exe			
+trigger	\u005cprimer	MSFT_TaskBootTrigger	True		
+task	\u005cGoogleSystem\u005cGoogleUpdater\u005cGoogleUpdaterTaskSystem159.0.8140.0{BC898D5F-D33A-4C31-9819-D6B407B5DADA}	3	NT AUTHORITY\u005cSYSTEM	SYSTEM		5	1	True	
+action	\u005cGoogleSystem\u005cGoogleUpdater\u005cGoogleUpdaterTaskSystem159.0.8140.0{BC898D5F-D33A-4C31-9819-D6B407B5DADA}	MSFT_TaskExecAction	"C:\u005cProgram Files (x86)\u005cGoogle\u005cGoogleUpdater\u005c159.0.8140.0\u005cupdater.exe"	--wake --system		
+trigger	\u005cGoogleSystem\u005cGoogleUpdater\u005cGoogleUpdaterTaskSystem159.0.8140.0{BC898D5F-D33A-4C31-9819-D6B407B5DADA}	MSFT_TaskLogonTrigger	True		
+trigger	\u005cGoogleSystem\u005cGoogleUpdater\u005cGoogleUpdaterTaskSystem159.0.8140.0{BC898D5F-D33A-4C31-9819-D6B407B5DADA}	MSFT_TaskDailyTrigger	True	2026-12-14T00:08:20+00:00	PT1H
+task	\u005cMicrosoft\u005cVisualStudio\u005cVSIX Auto Update	1	Microsoft VisualStudio	SYSTEM		5	0	True	
+action	\u005cMicrosoft\u005cVisualStudio\u005cVSIX Auto Update	MSFT_TaskExecAction	C:\u005cProgram Files (x86)\u005cMicrosoft Visual Studio\u005cInstaller\u005cresources\u005capp\u005cServiceHub\u005cServices\u005cMicrosoft.VisualStudio.Setup.Service\u005cVSIXAutoUpdate.exe			
+trigger	\u005cMicrosoft\u005cVisualStudio\u005cVSIX Auto Update	MSFT_TaskDailyTrigger	True	2026-12-14T02:38:28+00:00	
+task	\u005cMicrosoft\u005cVisualStudio\u005cUpdates\u005cREDACTED(66)	1	Microsoft Visual Studio	installer		3	0	True	
+action	\u005cMicrosoft\u005cVisualStudio\u005cUpdates\u005cREDACTED(66)	MSFT_TaskExecAction	C:\u005cProgram Files (x86)\u005cMicrosoft Visual Studio\u005cInstaller\u005cresources\u005capp\u005cServiceHub\u005cServices\u005cMicrosoft.VisualStudio.Setup.Service\u005cVSIXConfigurationUpdater.exe			
+trigger	\u005cMicrosoft\u005cVisualStudio\u005cUpdates\u005cREDACTED(66)	MSFT_TaskLogonTrigger	True		
+task	\u005cMicrosoft\u005cVisualStudio\u005cUpdates\u005cREDACTED(65)	1	Microsoft Visual Studio	runneradmin		3	0	True	
+action	\u005cMicrosoft\u005cVisualStudio\u005cUpdates\u005cREDACTED(65)	MSFT_TaskExecAction	C:\u005cProgram Files (x86)\u005cMicrosoft Visual Studio\u005cInstaller\u005cresources\u005capp\u005cServiceHub\u005cServices\u005cMicrosoft.VisualStudio.Setup.Service\u005cVSIXConfigurationUpdater.exe			
+trigger	\u005cMicrosoft\u005cVisualStudio\u005cUpdates\u005cREDACTED(65)	MSFT_TaskLogonTrigger	True		
+task	\u005cMicrosoft\u005cWindows\u005cServer Initial Configuration Task	1	$(@%systemroot%\u005csystem32\u005cSrvInitConfig.exe,-100)	SYSTEM		5	1	False	
+action	\u005cMicrosoft\u005cWindows\u005cServer Initial Configuration Task	MSFT_TaskExecAction	%windir%\u005csystem32\u005csrvinitconfig.exe	/disableconfigtask		
+trigger	\u005cMicrosoft\u005cWindows\u005cServer Initial Configuration Task	MSFT_TaskBootTrigger	True		
+task	\u005cMicrosoft\u005cWindows\u005c.NET Framework\u005c.NET Framework NGEN v4.0.30319	1		SYSTEM		5	0	True	2010-09-30T14:53:37.9516706
+action	\u005cMicrosoft\u005cWindows\u005c.NET Framework\u005c.NET Framework NGEN v4.0.30319	MSFT_TaskComHandlerAction				{84F0FAE1-C27B-4F6F-807B-28CF6F96287D}
+task	\u005cMicrosoft\u005cWindows\u005c.NET Framework\u005c.NET Framework NGEN v4.0.30319 64	1		SYSTEM		5	0	True	2010-09-30T14:53:37.9516706
+action	\u005cMicrosoft\u005cWindows\u005c.NET Framework\u005c.NET Framework NGEN v4.0.30319 64	MSFT_TaskComHandlerAction				{429BC048-379E-45E0-80E4-EB1977941B5C}
+task	\u005cMicrosoft\u005cWindows\u005c.NET Framework\u005c.NET Framework NGEN v4.0.30319 64 Critical	1		SYSTEM		5	0	True	2010-09-30T14:53:37.9516706
+action	\u005cMicrosoft\u005cWindows\u005c.NET Framework\u005c.NET Framework NGEN v4.0.30319 64 Critical	MSFT_TaskComHandlerAction				{613FBA38-A3DF-4AB8-9674-5604984A299A}
+trigger	\u005cMicrosoft\u005cWindows\u005c.NET Framework\u005c.NET Framework NGEN v4.0.30319 64 Critical	MSFT_TaskIdleTrigger	True		
+task	\u005cMicrosoft\u005cWindows\u005c.NET Framework\u005c.NET Framework NGEN v4.0.30319 Critical	1		SYSTEM		5	0	True	2010-09-30T14:53:37.9516706
+action	\u005cMicrosoft\u005cWindows\u005c.NET Framework\u005c.NET Framework NGEN v4.0.30319 Critical	MSFT_TaskComHandlerAction				{DE434264-8FE9-4C0B-A83B-89EBEEBFF78E}
+trigger	\u005cMicrosoft\u005cWindows\u005c.NET Framework\u005c.NET Framework NGEN v4.0.30319 Critical	MSFT_TaskIdleTrigger	True		
+task	\u005cMicrosoft\u005cWindows\u005cActive Directory Rights Management Services Client\u005cAD RMS Rights Policy Template Management (Automated)	1	Microsoft Corporation		Everyone	4	0	False	2006-11-10T14:29:55.5851926
+action	\u005cMicrosoft\u005cWindows\u005cActive Directory Rights Management Services Client\u005cAD RMS Rights Policy Template Management (Automated)	MSFT_TaskComHandlerAction				{CF2CF428-325B-48D3-8CA8-7633E36E5A32}
+trigger	\u005cMicrosoft\u005cWindows\u005cActive Directory Rights Management Services Client\u005cAD RMS Rights Policy Template Management (Automated)	MSFT_TaskDailyTrigger	True	2006-11-09T03:00:00	
+trigger	\u005cMicrosoft\u005cWindows\u005cActive Directory Rights Management Services Client\u005cAD RMS Rights Policy Template Management (Automated)	MSFT_TaskLogonTrigger	True		
+task	\u005cMicrosoft\u005cWindows\u005cActive Directory Rights Management Services Client\u005cAD RMS Rights Policy Template Management (Manual)	3	Microsoft Corporation		Everyone	4	0	False	2006-11-10T14:29:55.5851926
+action	\u005cMicrosoft\u005cWindows\u005cActive Directory Rights Management Services Client\u005cAD RMS Rights Policy Template Management (Manual)	MSFT_TaskComHandlerAction				{BF5CB148-7C77-4D8A-A53E-D81C70CF743C}
+trigger	\u005cMicrosoft\u005cWindows\u005cActive Directory Rights Management Services Client\u005cAD RMS Rights Policy Template Management (Manual)	MSFT_TaskLogonTrigger	False		
+task	\u005cMicrosoft\u005cWindows\u005cAppID\u005cEDP Policy Manager	3	Microsoft Corporation	LOCAL SERVICE		5	0	False	2015-02-09T10:54:13.9629482
+action	\u005cMicrosoft\u005cWindows\u005cAppID\u005cEDP Policy Manager	MSFT_TaskComHandlerAction				{DECA92E0-AF85-439E-9204-86679978DA08}
+trigger	\u005cMicrosoft\u005cWindows\u005cAppID\u005cEDP Policy Manager	MSFT_TaskTrigger	True		
+trigger	\u005cMicrosoft\u005cWindows\u005cAppID\u005cEDP Policy Manager	MSFT_TaskTrigger	True		
+task	\u005cMicrosoft\u005cWindows\u005cAppID\u005cPolicyConverter	1	Microsoft Corporation	SYSTEM		5	0	False	
+action	\u005cMicrosoft\u005cWindows\u005cAppID\u005cPolicyConverter	MSFT_TaskExecAction	%windir%\u005csystem32\u005cappidpolicyconverter.exe			
+task	\u005cMicrosoft\u005cWindows\u005cAppID\u005cVerifiedPublisherCertStoreCheck	1	Microsoft Corporation	LOCAL SERVICE		5	0	False	
+action	\u005cMicrosoft\u005cWindows\u005cAppID\u005cVerifiedPublisherCertStoreCheck	MSFT_TaskExecAction	%windir%\u005csystem32\u005cappidcertstorecheck.exe			
+trigger	\u005cMicrosoft\u005cWindows\u005cAppID\u005cVerifiedPublisherCertStoreCheck	MSFT_TaskBootTrigger	True		P1D
+task	\u005cMicrosoft\u005cWindows\u005cApplication Experience\u005cMicrosoft Compatibility Appraiser	1	Microsoft Corporation	SYSTEM		5	0	False	
+action	\u005cMicrosoft\u005cWindows\u005cApplication Experience\u005cMicrosoft Compatibility Appraiser	MSFT_TaskExecAction	%windir%\u005csystem32\u005ccompattelrunner.exe			
+trigger	\u005cMicrosoft\u005cWindows\u005cApplication Experience\u005cMicrosoft Compatibility Appraiser	MSFT_TaskTimeTrigger	True	2008-09-01T03:00:00	P1D
+DKEND 60
+DKSTEP win-autoruns
+hive	.DEFAULT
+hive	S-1-5-19
+hive	S-1-5-20
+hive	S-1-5-21-1415638094-3867127699-1520483032-500
+hive	S-1-5-18
+run	Registry::HKEY_LOCAL_MACHINE\u005cSOFTWARE\u005cMicrosoft\u005cWindows\u005cCurrentVersion\u005cRun	SecurityHealth	C:\u005cWindows\u005csystem32\u005cSecurityHealthSystray.exe
+run	Registry::HKEY_LOCAL_MACHINE\u005cSOFTWARE\u005cMicrosoft\u005cWindows\u005cCurrentVersion\u005cRun	AzureArcSetup	C:\u005cWindows\u005cAzureArcSetup\u005cSystray\u005cAzureArcSysTray.exe
+winlogon	Registry::HKEY_LOCAL_MACHINE\u005cSOFTWARE\u005cMicrosoft\u005cWindows NT\u005cCurrentVersion\u005cWinlogon	Shell	explorer.exe
+winlogon	Registry::HKEY_LOCAL_MACHINE\u005cSOFTWARE\u005cMicrosoft\u005cWindows NT\u005cCurrentVersion\u005cWinlogon	Userinit	C:\u005cWindows\u005csystem32\u005cuserinit.exe,
+appinit	Registry::HKEY_LOCAL_MACHINE\u005cSOFTWARE\u005cMicrosoft\u005cWindows NT\u005cCurrentVersion\u005cWindows	AppInit_DLLs	
+appinit	Registry::HKEY_LOCAL_MACHINE\u005cSOFTWARE\u005cMicrosoft\u005cWindows NT\u005cCurrentVersion\u005cWindows	LoadAppInit_DLLs	0
+winlogon	Registry::HKEY_LOCAL_MACHINE\u005cSOFTWARE\u005cWOW6432Node\u005cMicrosoft\u005cWindows NT\u005cCurrentVersion\u005cWinlogon	Shell	explorer.exe
+appinit	Registry::HKEY_LOCAL_MACHINE\u005cSOFTWARE\u005cWOW6432Node\u005cMicrosoft\u005cWindows NT\u005cCurrentVersion\u005cWindows	AppInit_DLLs	
+appinit	Registry::HKEY_LOCAL_MACHINE\u005cSOFTWARE\u005cWOW6432Node\u005cMicrosoft\u005cWindows NT\u005cCurrentVersion\u005cWindows	LoadAppInit_DLLs	0
+DKEND 14
+DKSTEP win-wmi
+filter	root/subscription	SCM Event Log Filter	root\u005ccimv2	WQL	select * from MSFT_SCMEventLogEvent
+consumer	root/subscription	NTEventLogEventConsumer	SCM Event Log Consumer					
+binding	root/subscription	SCM Event Log Filter	NTEventLogEventConsumer	SCM Event Log Consumer
+DKEND 3
+DKSTEP win-startup
+startup	C:\u005cProgramData\u005cMicrosoft\u005cWindows\u005cStart Menu\u005cPrograms\u005cStartup\u005cdesktop.ini	174	132649355114671135	CDB11958506A5BA5478E22ED472FA3AE422FE9916D674F290207E1FC29AE5A76
+startup	C:\u005cProgramData\u005cMicrosoft\u005cWindows\u005cStart Menu\u005cPrograms\u005cStartup\u005cService Fabric Local Cluster Manager.lnk	2773	134416771845832072	41A39F42291960AFCEDC9C2F19FA5BD08FAE0A98AF6875C0A5EB0D910EB29099
+startup	C:\u005cUsers\u005crunneradmin\u005cAppData\u005cRoaming\u005cMicrosoft\u005cWindows\u005cStart Menu\u005cPrograms\u005cStartup\u005cdesktop.ini	174	134428621865622923	CDB11958506A5BA5478E22ED472FA3AE422FE9916D674F290207E1FC29AE5A76
+DKEND 3
+DKSTEP win-logons
+logon	134428624746154462	3	S-1-5-21-1415638094-3867127699-1520483032-500	runneradmin	runnervm4wwbs	-	-	C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe	-
+logon	134428624745686018	3	S-1-5-21-1415638094-3867127699-1520483032-500	runneradmin	runnervm4wwbs	-	-	C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe	-
+failed	134428624712932187	8	S-1-0-0	NOUSER	runnervm4wwbs	-	-	C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe	runnervm4wwbs	-1073741715	-1073741724
+logon	134428624712040268	3	S-1-5-21-1415638094-3867127699-1520483032-500	runneradmin	runnervm4wwbs	-	-	C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe	-
+logon	134428624711541710	3	S-1-5-21-1415638094-3867127699-1520483032-500	runneradmin	runnervm4wwbs	-	-	C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe	-
+logon	134428624710961943	3	S-1-5-21-1415638094-3867127699-1520483032-500	runneradmin	runnervm4wwbs	-	-	C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe	-
+logon	134428624679434203	3	S-1-5-21-1415638094-3867127699-1520483032-500	runneradmin	runnervm4wwbs	-	-	C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe	-
+logon	134428624678868513	3	S-1-5-21-1415638094-3867127699-1520483032-500	runneradmin	runnervm4wwbs	-	-	C:\u005cWindows\u005cSystem32\u005cOpenSSH\u005csshd.exe	-
+logon	134428622322990706	3	S-1-5-21-1415638094-3867127699-1520483032-500	runneradmin	runnervm4wwbs	fe80::793e:668:a325:45a2	51430	-	runnervm4wwbs
+logon	134428622322471168	3	S-1-5-21-1415638094-3867127699-1520483032-500	runneradmin	runnervm4wwbs	fe80::793e:668:a325:45a2	51429	-	runnervm4wwbs
+logon	134428622322303623	3	S-1-5-21-1415638094-3867127699-1520483032-500	runneradmin	runnervm4wwbs	fe80::793e:668:a325:45a2	51428	-	runnervm4wwbs
+logon	134428622322103188	3	S-1-5-21-1415638094-3867127699-1520483032-500	runneradmin	runnervm4wwbs	fe80::793e:668:a325:45a2	51427	-	runnervm4wwbs
+logon	134428622317577898	3	S-1-5-21-1415638094-3867127699-1520483032-500	runneradmin	runnervm4wwbs	fe80::793e:668:a325:45a2	51426	-	runnervm4wwbs
+logon	134428621762900451	2	S-1-5-21-1415638094-3867127699-1520483032-500	runneradmin	runnervm4wwbs	127.0.0.1	0	C:\u005cWindows\u005cSystem32\u005csvchost.exe	runnervm4wwbs
+logon	134428621739500572	2	S-1-5-90-0-2	DWM-2	Window Manager	-	-	C:\u005cWindows\u005cSystem32\u005cwinlogon.exe	-
+logon	134428621739500194	2	S-1-5-90-0-2	DWM-2	Window Manager	-	-	C:\u005cWindows\u005cSystem32\u005cwinlogon.exe	-
+logon	134428621739287554	2	S-1-5-96-0-2	UMFD-2	Font Driver Host	-	-	C:\u005cWindows\u005cSystem32\u005cwinlogon.exe	-
+logon	134428621352923295	2	S-1-5-90-0-1	DWM-1	Window Manager	-	-	C:\u005cWindows\u005cSystem32\u005cwinlogon.exe	-
+logon	134428621352923063	2	S-1-5-90-0-1	DWM-1	Window Manager	-	-	C:\u005cWindows\u005cSystem32\u005cwinlogon.exe	-
+logon	134428621343433669	2	S-1-5-96-0-1	UMFD-1	Font Driver Host	-	-	C:\u005cWindows\u005cSystem32\u005cwinlogon.exe	-
+logon	134428621343429631	2	S-1-5-96-0-0	UMFD-0	Font Driver Host	-	-	C:\u005cWindows\u005cSystem32\u005cwininit.exe	-
+DKEND 21
+DKSTEP win-sshlog
+ssh	134428624745995423	4	4	1044	sshd	Accepted publickey for runneradmin from 127.0.0.1 port 51581 ssh2: ED25519 SHA256:REDACTED(43)
+ssh	134428624713087132	4	4	1408	sshd	Connection closed by invalid user driftkey-nobody 127.0.0.1 port 51580 [preauth]
+ssh	134428624712932795	4	4	1408	sshd	Failed password for invalid user driftkey-nobody from 127.0.0.1 port 51580 ssh2
+ssh	134428624712817698	4	4	1408	sshd	Invalid user driftkey-nobody from 127.0.0.1 port 51580
+ssh	134428624712293870	4	4	1160	sshd	Connection closed by authenticating user runneradmin 127.0.0.1 port 51579 [preauth]
+ssh	134428624711377984	4	4	4576	sshd	Accepted publickey for runneradmin from 127.0.0.1 port 51578 ssh2: ED25519 SHA256:REDACTED(43)
+ssh	134428624679267148	4	4	7208	sshd	Accepted publickey for runneradmin from 127.0.0.1 port 51572 ssh2: ED25519 SHA256:REDACTED(43)
+ssh	134428624667058485	4	4	3448	sshd	Server listening on 127.0.0.1 port 22.
+DKEND 8
+DKSTEP win-cleared
+cleared	Security	1102	134416879503911765	Microsoft-Windows-Eventlog		S-1-5-21-2916874011-1081981629-3919347396-500	packer	pkrvmx1b40imrze
+cleared	System	104	134416879504066618	Microsoft-Windows-Eventlog	S-1-5-21-2916874011-1081981629-3919347396-500	packer	pkrvmx1b40imrze	Setup
+cleared	System	104	134416879503597022	Microsoft-Windows-Eventlog	S-1-5-21-2916874011-1081981629-3919347396-500	packer	pkrvmx1b40imrze	Application
+cleared	System	104	134416879503549782	Microsoft-Windows-Eventlog	S-1-5-21-2916874011-1081981629-3919347396-500	packer	pkrvmx1b40imrze	System
+DKEND 4
+DKSTEP win-protection
+defender	Normal	True	True	False	False	False	134428403410000000
+preference	True	True	True	True
+exclusion	ExclusionPath	C:\u005c
+exclusion	ExclusionPath	D:\u005c
+rdp	0	1
+DKEND 5

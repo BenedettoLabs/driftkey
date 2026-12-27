@@ -4,33 +4,18 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"strings"
 )
 
-// A Windows scan is one PowerShell that reads its scripts from standard
-// input, one per line. Windows writes the command line of every PowerShell to
-// its log about eight times, so one process per script would push older
-// entries, which an investigation may need, out of that log.
-//
-// PowerShell runs each line as it arrives and the last one ends it, so it
-// never waits for the end of its input, which old SSH servers may not pass on.
+// A Windows scan is as few PowerShell processes as its scripts fit in. Windows
+// writes the command line of every PowerShell to its log about eight times, so
+// one process per script would push older entries, which an investigation may
+// need, out of that log. Sending the scripts over standard input instead,
+// which would log less still, hung on every Windows it was tried on.
 
 // winSessionStart sets how long scripts are started at all. With the time each
 // script has, it also bounds what keeps running on the host when the
 // connection breaks, which nothing there notices.
 const winSessionStart = `$stop=(Get-Date).AddMinutes(8);$PSDefaultParameterValues['Get-CimInstance:OperationTimeoutSec']=60;`
-
-// WindowsSession returns the command line of a scan, which is the same under
-// every default shell, and what to send to its standard input.
-func WindowsSession() (line, stdin string) {
-	var b strings.Builder
-	b.WriteString(winPrelude + winSessionStart + "\r\n")
-	for _, s := range WindowsCollectors() {
-		b.WriteString(s.step() + "\r\n")
-	}
-	b.WriteString("exit 0\r\n")
-	return winPowerShellArgs + " -Command -", b.String()
-}
 
 // step is the script as a part of a longer one. The body has a scope of its
 // own, so no variable reaches the next one.
@@ -73,14 +58,14 @@ const winStep = "DKSTEP "
 
 var errNoStep = errors.New("the scan ended before this step")
 
-// WinStep is the result of one script of a session. With an error the rows
+// WinStep is the result of one script of a scan. With an error the rows
 // that did arrive are kept, but something missing from them may exist.
 type WinStep struct {
 	WinOutput
 	Err error
 }
 
-// ParseWindowsSession splits the output of a session by script. Every script
+// ParseWindowsSession splits the output of a scan by script. Every script
 // is in the result, also one that never ran.
 func ParseWindowsSession(out []byte) map[string]WinStep {
 	res := map[string]WinStep{}

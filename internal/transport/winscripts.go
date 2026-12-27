@@ -3,7 +3,7 @@ package transport
 import "strings"
 
 // The Windows collectors, in Windows PowerShell 5.1. lab/windows/trial runs them
-// on throwaway machines; no scan uses them yet. WindowsSession sends them.
+// on throwaway machines; no scan uses them yet. WindowsLines sends them.
 //
 // Rules, which winscripts_test.go enforces:
 //   - Every script is a constant with no runtime value in it, and only reads.
