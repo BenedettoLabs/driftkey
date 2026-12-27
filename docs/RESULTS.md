@@ -49,10 +49,14 @@ On GitHub's test machines, over SSH, one attack at a time after a clean scan was
 | Windows Server 2025 | 20 of 20 | |
 | Windows 11 (arm64) | 19 of 19 | 1: the change to the logon screen was gone before the scan, most likely undone by Microsoft Defender |
 
-Two more scans of each clean machine raised no new alert, except once: low alerts about Defender updating itself, which we then
-fixed. The first scans raised four or five alerts. All
+Each run also scanned the clean machine twice more. Over many runs we saw three wrong alerts, and fixed all three: a high one that
+Defender was off, while its service restarted, and low ones about Windows Update's own task and Defender's updates. The last run
+raised none. Expect others on computers with more programs. The first scans raised four or five alerts. All
 described how these machines are set up: exceptions in Defender for whole drives, erased logs, a program that runs
 from a temporary folder and, on the servers, Defender turned off.
+
+The steps that Driftkey suggests against each finding were run for real, and removed what was planted, except where they
+leave the last step to a person or the finding is a record in a log.
 
 Scans over WinRM, by HTTP and by HTTPS, gave the same alerts as over SSH. A wrong password and an account
 without administrator rights were refused with a clear message.
