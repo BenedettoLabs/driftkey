@@ -92,7 +92,11 @@ Each alert comes with steps for looking closer and for removing what was found, 
 
 ## What a scan leaves behind
 
-A scan changes nothing, but Windows notes it in its own logs: a login, the PowerShell scripts (about 260 KB of
+A scan itself changes nothing. It does read programs to check their signatures, and that can make an antivirus
+program notice a harmful one and **remove it, along with the evidence**. The hash of the file is in the scan. If you
+need the file itself, copy it from the antivirus program's quarantine.
+
+Windows notes a scan in its own logs: a login, the PowerShell scripts (about 260 KB of
 text in the PowerShell log) and, on some servers, the use of privileges.
 
 That last one can be a lot. Where Windows records it (the audit setting "Sensitive Privilege Use"), as on our Server 2022 and 2025 test machines, a scan over SSH

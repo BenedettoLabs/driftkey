@@ -131,8 +131,9 @@ $made = @(Get-ChildItem $folder -Filter 'driftkey-*')
 Write-Host "DEFENDER collection script: exit $ended, $($made.Count) file, $($made[0].Length) bytes"
 if ($ended -ne 0 -or $made.Count -ne 1) { $bad += "collection script with Defender on: $($said -join ' | ')" }
 Start-Sleep 5
-# The test text is among what it found, before these scans began.
-$found = @(Get-WinEvent -FilterHashtable @{LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1006, 1015, 1116, 1117, 1121; StartTime = $began } -ErrorAction SilentlyContinue | Where-Object Message -notmatch 'AMSI_Test|MpTest')
+# Not ours: GitHub's machines run provjobd.exe from a temporary folder from the
+# start, and Defender takes it for harmful once a scan reads it.
+$found = @(Get-WinEvent -FilterHashtable @{LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1006, 1015, 1116, 1117, 1121; StartTime = $began } -ErrorAction SilentlyContinue | Where-Object Message -notmatch 'AMSI_Test|MpTest|Temp\\provjobd\.exe\d+\s')
 Write-Host "DEFENDER objected $($found.Count) times"
 foreach ($e in $found) { $bad += "Defender objected: $($e.Message -replace '\s+', ' ')" }
 

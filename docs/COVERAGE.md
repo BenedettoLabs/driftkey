@@ -44,7 +44,8 @@ FreeBSD and macOS targets are not supported.
 | Server 2016, 2019, Windows 10 | | | Not tested; they have the PowerShell Driftkey needs |
 | Server 2012 R2 and older | | | Not supported without PowerShell 5.1; not tested with it |
 
-Those machines are in no domain, and Microsoft Defender was mostly off there. Not tested: a domain
+Those machines are in no domain. They come with Microsoft Defender off or told to skip whole drives; with it fully
+on, scans over SSH and WinRM and the collection script worked and it did not object to them. Not tested: a domain
 network and its accounts, other antivirus programs (one may object to PowerShell scripts started from afar),
 Windows in another language, and ordinary people's computers with their many programs. How to connect,
 and what Driftkey does not see on Windows, is in [WINDOWS.md](WINDOWS.md).
