@@ -44,7 +44,7 @@ func TestLaterSourcesAreCoveredApart(t *testing.T) {
 
 	now := coveredNow(covered, nil, []error{errors.New("systemd: cut off")})
 	for _, l := range now {
-		if strings.HasPrefix(l, "unit:") {
+		if strings.HasPrefix(l, "unit:") && !strings.HasPrefix(l, "unit:win-") {
 			t.Errorf("failed collector covered %s", l)
 		}
 	}

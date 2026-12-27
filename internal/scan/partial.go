@@ -18,6 +18,7 @@ type scanView struct {
 	lostRoot   bool            // no root now, though an earlier scan had it
 	unfinished map[string]bool // coverage labels never yet read completely
 	installs   *baseline.Installs
+	hives      map[string]bool // the accounts whose settings a Windows host had loaded
 }
 
 // sortsOnly is the collector that finds which package a change came with. A
@@ -56,6 +57,9 @@ var readableWithoutRoot = map[string]bool{baseline.KindUser: true, baseline.Kind
 func (v scanView) cannotTell(it baseline.Item) bool {
 	if v.lostRoot && !readableWithoutRoot[it.Kind] {
 		return true
+	}
+	if h := it.Data["hive"]; h != "" && !v.hives[h] {
+		return true // that person is not logged on
 	}
 	if it.Kind != baseline.KindFinding {
 		return v.failed[labelCollector(coverageLabel(it))]

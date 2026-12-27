@@ -229,6 +229,10 @@ func Derive(f collect.Facts, findings []checks.Finding) []Item {
 		})
 	}
 
+	if f.Windows != nil {
+		deriveWindows(f.Windows, add)
+	}
+
 	if f.Kube != nil {
 		for _, c := range f.Kube.Containers {
 			if it, ok := containerItem(c); ok {

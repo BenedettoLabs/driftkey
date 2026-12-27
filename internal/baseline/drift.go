@@ -30,10 +30,10 @@ const (
 // attacker's is a detection.
 func IsDrift(f checks.Finding) bool {
 	ev := f.Evidence
-	if ev["risky"] != "" || RiskyFileContent(ev["content"]) ||
+	if ev["os"] != windowsOS && (ev["risky"] != "" || RiskyFileContent(ev["content"]) ||
 		// A finding shows the content of these files as its lines.
 		(f.CheckID == CheckProfile || f.CheckID == CheckSudoers) && RiskyFileContent(ev["lines"]) || f.CheckID == CheckCron && riskyCommand(ev["command"]) ||
-		f.CheckID == CheckUnit && RiskyUnit(Item{Kind: KindUnit, Data: ev}, nil) {
+		f.CheckID == CheckUnit && RiskyUnit(Item{Kind: KindUnit, Data: ev}, nil)) {
 		return false
 	}
 	switch f.CheckID {
@@ -86,6 +86,9 @@ func DriftCheckID(kind string) string {
 // a direct check already reports (the preload list, set-user-id files in
 // odd places) get no second finding.
 func driftID(it Item) string {
+	if OnWindows(it) {
+		return DriftCheckID(it.Kind)
+	}
 	switch it.Kind {
 	case KindFile:
 		p := it.Data["path"]
@@ -122,6 +125,9 @@ var riskyDirs = []string{"/tmp/", "/dev/shm/", "/var/tmp/"}
 // accounts, ports open to the network, and anything running from a
 // temporary or deleted file. Detections are never low risk.
 func LowRisk(it Item) bool {
+	if OnWindows(it) {
+		return winLowRisk(it)
+	}
 	d := it.Data
 	switch it.Kind {
 	case KindFinding, KindSSHKey, KindContainer:
@@ -291,6 +297,10 @@ func DriftFinding(it Item, old *Item) (f checks.Finding, ok bool) {
 			f.Evidence[k] = v
 		}
 	}
+	if OnWindows(it) {
+		winFinding(it, old, &f)
+		return f, true
+	}
 	if oddFinding(it, &f) || autorunFinding(it, old, &f) {
 		return f, true
 	}
@@ -413,6 +423,9 @@ func orUnknown(s string) string {
 // Question phrases an item as a plain-English triage question.
 func Question(it Item) string {
 	d := it.Data
+	if OnWindows(it) {
+		return winQuestion(it)
+	}
 	if q := oddQuestion(it); q != "" {
 		return q
 	}

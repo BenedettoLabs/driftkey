@@ -51,6 +51,11 @@ func init() {
 	for _, g := range baseline.AutorunGroups {
 		groupCollector[baseline.KindFile+":"+g] = "autorun"
 	}
+	for kind, steps := range baseline.WindowsSteps {
+		for _, id := range steps {
+			groupCollector[kind+":"+id] = id
+		}
+	}
 	for _, g := range baseline.KubeGroups {
 		groupCollector[baseline.KindFile+":"+g] = "kubernetes"
 	}

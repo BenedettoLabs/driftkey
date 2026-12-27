@@ -126,6 +126,12 @@ func Process(ctx context.Context, st *store.Store, m Meta, facts collect.Facts, 
 		reviewAll := m.ReviewAll || prev.ReviewAll && awaitingDecision(base)
 		rootSeen := rootBefore || prev.Root || prev.HadRoot
 		view := scanView{failed: failedCollectors(errs), unfinished: map[string]bool{}, lostRoot: rootSeen && !facts.Host.Root, installs: installs}
+		if facts.Windows != nil {
+			view.hives = map[string]bool{}
+			for _, h := range facts.Windows.Hives {
+				view.hives[h] = true
+			}
+		}
 		for _, label := range prev.Unfinished {
 			view.unfinished[label] = true
 		}
@@ -498,6 +504,9 @@ func planScan(base []store.Item, current []baseline.Item, pf []checks.Finding, a
 // else, a watched file whose content changed, a set-user-id file with new
 // rights or an SSH key with other options.
 func contentMoved(old, cur baseline.Item) bool {
+	if baseline.OnWindows(cur) {
+		return baseline.WindowsMoved(old, cur)
+	}
 	switch cur.Kind {
 	case baseline.KindUnit:
 		return unitMoved(old, cur)

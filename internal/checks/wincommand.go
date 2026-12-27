@@ -216,3 +216,26 @@ func textHash(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:8])
 }
+
+// WinRisk says why a command on a Windows host looks like an attacker's, ""
+// when it does not.
+func WinRisk(cmd string) string { return winRisk(cmd) }
+
+// WinSplit gives the program of a Windows command line and the rest of it.
+func WinSplit(cmd string) (program, args string) { return winSplit(cmd) }
+
+// WinPath writes a path of a Windows host one way, for comparing.
+func WinPath(p string) string { return winLower(p) }
+
+var winInstalled = regexp.MustCompile(`^[a-z]:\\(?:windows|program files|program files \(x86\)|programdata\\microsoft\\windows defender)\\`)
+
+// WinInstalled reports a path in a folder that only administrators and Windows
+// itself can write to.
+func WinInstalled(p string) bool {
+	low := winLower(p)
+	return winInstalled.MatchString(low) && !winPlaces.MatchString(low) && !strings.Contains(low, `\..\`)
+}
+
+// WinRunsOthers reports a program that runs what its arguments name, so its
+// own place says nothing.
+func WinRunsOthers(p string) bool { n := winBase(winLower(p)); return winShells[n] || winLoaders[n] }

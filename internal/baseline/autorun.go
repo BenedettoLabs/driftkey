@@ -553,6 +553,9 @@ func fromSkel(items []Item) {
 // so is one that looks like an attacker's. The first scan accepts such files
 // on its own, so accepted also says whether that is enough for this copy.
 func StockCopy(it Item, accepted func(id string) (Item, bool)) bool {
+	if OnWindows(it) {
+		return false
+	}
 	src := it.Data["same_as"]
 	if it.Kind != KindFile || src == "" || RiskyFileContent(it.Data["content"]) {
 		return false

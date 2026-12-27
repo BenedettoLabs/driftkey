@@ -31,6 +31,9 @@ var newSUIDDirs = []string{"/etc/", "/run/", "/boot/", "/mnt/", "/media/"}
 // always collected.
 func SourceGroup(it Item) string {
 	d := it.Data
+	if OnWindows(it) {
+		return d["from"]
+	}
 	switch it.Kind {
 	case KindFile:
 		g := AutorunGroup(d["path"])
@@ -76,6 +79,9 @@ func SourceGroup(it Item) string {
 // Driftkey looks where it is, on a host it already knows.
 func RiskyFirstLook(it Item) bool {
 	d := it.Data
+	if OnWindows(it) {
+		return false // what is dangerous there is a finding of its own
+	}
 	switch it.Kind {
 	case KindFile:
 		if SourceGroup(it) == GroupShellMore {
@@ -106,6 +112,9 @@ func RiskyFirstLook(it Item) bool {
 // Driftkey, so only what runs something from a bad place, or does what
 // attackers' lines do, counts; the rest waits for review without an alert.
 func RiskyFirstScan(it Item) bool {
+	if OnWindows(it) {
+		return false
+	}
 	if LowRisk(it) {
 		return false
 	}

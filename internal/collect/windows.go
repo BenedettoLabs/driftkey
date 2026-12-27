@@ -34,8 +34,12 @@ type Windows struct {
 	Autoruns  []WinAutorun  `json:"autoruns"`
 	WMI       []WinConsumer `json:"wmi"`
 	Startup   []WinFile     `json:"startup"`
-	Logons    []WinLogon    `json:"logons"`
-	Cleared   []WinCleared  `json:"cleared"`
+	// Hives are the accounts whose own settings were loaded, by SID. Those of
+	// someone who is not logged on cannot be read.
+	Hives []string `json:"hives"`
+
+	Logons  []WinLogon   `json:"logons"`
+	Cleared []WinCleared `json:"cleared"`
 	// Protection is nil when it could not be read.
 	Protection *WinProtection `json:"protection,omitempty"`
 }
@@ -320,6 +324,8 @@ var winReaders = map[string]func(*Windows, []winRow){
 	"win-autoruns": func(w *Windows, rows []winRow) {
 		for _, r := range rows {
 			switch r[0] {
+			case "hive":
+				w.Hives = append(w.Hives, r.s(1))
 			case "run", "winlogon", "appinit", "ifeo":
 				if v := r.s(3); v != "" {
 					w.Autoruns = append(w.Autoruns, WinAutorun{Kind: r[0], Key: strings.TrimPrefix(r.s(1), "Registry::"), Name: r.s(2), Value: v})

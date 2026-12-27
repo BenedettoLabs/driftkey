@@ -198,6 +198,7 @@ var techniques = map[string]string{
 	"T1070.003": "Clear Command History",
 	"T1070.004": "File Deletion",
 	"T1562.001": "Disable or Modify Tools",
+	"T1098":     "Account Manipulation",
 	"T1098.004": "SSH Authorized Keys",
 	"T1036.005": "Match Legitimate Resource Name or Location",
 	"T1554":     "Compromise Host Software Binary",
