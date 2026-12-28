@@ -31,6 +31,9 @@ jobs:
           go build -o driftkey.exe ./cmd/driftkey
           go build -o helper.exe ./lab/windows/helper
           go build -o checks.exe ./lab/windows/checks
+      - name: Test the script that waits for Defender
+        shell: pwsh
+        run: go test -count=1 -v -run '^TestWindowsProtectionWaits$' ./internal/transport
       - name: Start the SSH server
         shell: powershell
         timeout-minutes: 25

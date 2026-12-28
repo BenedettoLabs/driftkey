@@ -172,10 +172,12 @@ func TestWindowsDefenderStopped(t *testing.T) {
 	for _, c := range transport.WindowsCollectors() {
 		steps[c.ID()] = transport.WinStep{}
 	}
-	steps["win-protection"] = transport.WinStep{WinOutput: transport.WinOutput{
-		Problems: []string{"HRESULT 0x800106ba,Microsoft.Management: Operation failed with the following error: 0x800106ba"}}}
-	_, errs := WindowsFacts(steps)
-	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "Defender's service is not running") {
-		t.Errorf("got %v", errs)
+	for code, known := range map[string]bool{"0x800106ba": true, "0x800106b5": true, "0x8001071a": true, "0x800106BE": true, "0x80041003": false} {
+		steps["win-protection"] = transport.WinStep{WinOutput: transport.WinOutput{
+			Problems: []string{"HRESULT " + code + ",Microsoft.Management: Operation failed"}}}
+		_, errs := WindowsFacts(steps)
+		if len(errs) != 1 || strings.Contains(errs[0].Error(), "Defender's service did not answer") != known {
+			t.Errorf("%s: got %v", code, errs)
+		}
 	}
 }

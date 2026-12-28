@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -251,8 +252,8 @@ func WindowsFacts(steps map[string]transport.WinStep) (*Windows, []error) {
 				errs = append(errs, fmt.Errorf("%s: and %d more", id, len(s.Problems)-i))
 				break
 			}
-			if id == "win-protection" && strings.Contains(strings.ToLower(p), "800106ba") {
-				p = "Microsoft Defender's service is not running, so its exceptions could not be read"
+			if id == "win-protection" && defenderGone.MatchString(p) {
+				p = "Microsoft Defender's service did not answer, so its settings or state could not be read"
 			}
 			errs = append(errs, fmt.Errorf("%s: %s", id, clean(p)))
 		}
@@ -266,6 +267,9 @@ func WindowsFacts(steps map[string]transport.WinStep) (*Windows, []error) {
 	}
 	return w, errs
 }
+
+// defenderGone matches the codes that the script behind win-protection waits for.
+var defenderGone = regexp.MustCompile(`(?i)0x80010(6b[5aef]|71a)`)
 
 var winReaders = map[string]func(*Windows, []winRow){
 	"win-host": func(w *Windows, rows []winRow) {
