@@ -185,7 +185,10 @@ foreach ($a in $attacks) {
     elseif ($a.defended -and -not $why -and (Get-MpComputerStatus).RealTimeProtectionEnabled) { Write-Host "SKIP  $($a.name): Defender is on and undid it" }
     else { $failed += $a.name; Write-Host "FAIL  $($a.name) (found: $ids, missing: $missing) $why" }
     # What an attack leaves in the logs belongs to that attack alone.
-    $about = @($new | Where-Object { $_.check_id -in $a.want })
+    # An update of Defender that ends during a scan is not part of it either: its
+    # program is gone before its signature can be read, so it raises a low alert.
+    $about = @($new | Where-Object { $_.check_id -in $a.want -and -not ($_.check_id -eq 'X1' -and $_.severity -eq 'low' -and
+        $_.title -match '(C:\\Windows\\SystemTemp\\[0-9A-F-]{36}MpCommU\\mpam-fe_bd\.exe)$' -and -not (Test-Path -LiteralPath $Matches[1])) })
     foreach ($f in $about) {
         Write-Host "      $($f.severity) $($f.title)"
         $g = $fixes[$f.key]

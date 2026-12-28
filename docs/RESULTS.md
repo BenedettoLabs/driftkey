@@ -51,7 +51,8 @@ On GitHub's test machines, over SSH, one attack at a time after a clean scan was
 
 Each run also scanned the clean machine twice more. Over many runs we saw three wrong alerts, and fixed all three: a high one that
 Defender was off, while its service restarted, and low ones about Windows Update's own task and Defender's updates. The last run
-raised none. Expect others on computers with more programs. The first scans raised four or five alerts. All
+raised none. One can still come back: when an update of Defender ends during a scan, its program is gone before Driftkey
+can check who signed it, and that raises a low alert. Expect others on computers with more programs. The first scans raised four or five alerts. All
 described how these machines are set up: exceptions in Defender for whole drives, erased logs, a program that runs
 from a temporary folder and, on the servers, Defender turned off.
 
